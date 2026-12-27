@@ -112,7 +112,7 @@ pub(crate) fn read(bytes: &[u8]) -> (Option<Vec<Diagnostic>>, AllocationInfo) {
     let info = measure(|| result = Some(import_cxf(bytes, &ResolveOptions::default())));
     match result.expect("the read ran") {
         Ok(_) => (None, info),
-        Err(CxfError::Validation { 0: diagnostics, .. }) => (Some(diagnostics), info),
+        Err(CxfError::Validation { diagnostics, .. }) => (Some(diagnostics), info),
         Err(other) => panic!("not a validation refusal: {other}"),
     }
 }

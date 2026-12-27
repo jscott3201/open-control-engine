@@ -211,14 +211,14 @@ fn content_id_refuses_before_a_load_while_edits_are_pending_and_after_a_failed_l
     assert!(matches!(
         engine.content_id(),
         Err(OcError::State {
-            0: EngineStateError::NoLoadedModel,
+            source: EngineStateError::NoLoadedModel,
             ..
         })
     ));
     assert!(matches!(
         engine.canonical_content_bytes(),
         Err(OcError::State {
-            0: EngineStateError::NoLoadedModel,
+            source: EngineStateError::NoLoadedModel,
             ..
         })
     ));
@@ -226,7 +226,7 @@ fn content_id_refuses_before_a_load_while_edits_are_pending_and_after_a_failed_l
     assert!(matches!(
         engine.content_id(),
         Err(OcError::State {
-            0: EngineStateError::NoLoadedModel,
+            source: EngineStateError::NoLoadedModel,
             ..
         })
     ));
@@ -242,14 +242,14 @@ fn content_id_refuses_before_a_load_while_edits_are_pending_and_after_a_failed_l
     assert!(matches!(
         engine.content_id(),
         Err(OcError::State {
-            0: EngineStateError::PendingParameterEdits,
+            source: EngineStateError::PendingParameterEdits,
             ..
         })
     ));
     assert!(matches!(
         engine.compile_blob(),
         Err(OcError::State {
-            0: EngineStateError::PendingParameterEdits,
+            source: EngineStateError::PendingParameterEdits,
             ..
         })
     ));

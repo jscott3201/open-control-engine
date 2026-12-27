@@ -41,7 +41,7 @@ fn builder_accepts_128_bytes_and_refuses_129_for_every_name_entry_point() {
                 error,
                 expected!(BuildError::InvalidName {
                     name: name.clone(),
-                    error: expected!(IdentifierError::TooLong { 0: 129 }),
+                    error: expected!(IdentifierError::TooLong { bytes: 129 }),
                 })
             );
         }
@@ -83,7 +83,7 @@ fn malformed_and_duplicate_names_are_refused() {
             .err(),
         expected!(BuildError::InvalidName {
             name: "x.y".to_owned(),
-            error: expected!(IdentifierError::BadCharacter { 0: 1 })
+            error: expected!(IdentifierError::BadCharacter { offset: 1 })
         })
     );
     assert_eq!(
@@ -249,7 +249,7 @@ fn assignments_need_a_declared_block_and_references_a_declared_parameter() {
         b.clone().assign("c", "k.x", Literal::Real(1.0)).err(),
         expected!(BuildError::InvalidParameterName {
             name: "k.x".to_owned(),
-            error: expected!(IdentifierError::BadCharacter { 0: 1 })
+            error: expected!(IdentifierError::BadCharacter { offset: 1 })
         })
     );
     let b = b

@@ -51,27 +51,38 @@ impl std::fmt::Display for RecordFault {
 pub enum EvidenceError {
     /// Invalid provenance, model or acknowledgement.
     #[non_exhaustive]
-    Invalid(String),
+    Invalid {
+        /// What is wrong, for a person to read.
+        problem: String,
+    },
     /// A record failed the shared codec.
     #[non_exhaustive]
-    Record(RecordFault),
+    Record {
+        /// The record and what is wrong with it.
+        source: RecordFault,
+    },
     /// Engineering settings failed the shared codec.
     #[non_exhaustive]
-    Io(crate::IoFault),
+    Io {
+        /// The settings and what is wrong with them.
+        source: crate::IoFault,
+    },
 }
 
 impl From<&str> for EvidenceError {
     fn from(reason: &str) -> Self {
-        Self::Invalid(reason.to_owned())
+        Self::Invalid {
+            problem: reason.to_owned(),
+        }
     }
 }
 
 impl std::fmt::Display for EvidenceError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Invalid(reason) => f.write_str(reason),
-            Self::Record(error) => error.fmt(f),
-            Self::Io(error) => error.fmt(f),
+            Self::Invalid { problem } => f.write_str(problem),
+            Self::Record { source } => source.fmt(f),
+            Self::Io { source } => source.fmt(f),
         }
     }
 }
@@ -105,15 +116,14 @@ impl Sequence {
                 return Err("stale or mismatched originSubject".into());
             }
         }
-        b.io_json(direction, io).map_err(|e| {
-            EvidenceError::Io(crate::IoFault::new(
-                &self.io_subject(Some(b.name.as_str())),
-                e,
-            ))
+        b.io_json(direction, io).map_err(|e| EvidenceError::Io {
+            source: crate::IoFault::new(&self.io_subject(Some(b.name.as_str())), e),
         })?;
         budget.check(&b.records).map_err(|e| {
             let iri = format!("{}{}.{}", self.namespace(), self.qualified_name(), b.name);
-            EvidenceError::Record(RecordFault::new(iri, e))
+            EvidenceError::Record {
+                source: RecordFault::new(iri, e),
+            }
         })?;
         Ok(())
     }
@@ -136,8 +146,13 @@ impl Sequence {
         }
         let mut budget = RecordBudget::default();
         let mut io = oce_api::engineering::IoBudget::default();
-        self.root_json(&mut io)
-            .map_err(|e| (Anchor::Sequence, "sequence".into(), EvidenceError::Io(e)))?;
+        self.root_json(&mut io).map_err(|e| {
+            (
+                Anchor::Sequence,
+                "sequence".into(),
+                EvidenceError::Io { source: e },
+            )
+        })?;
         let mut seen = BTreeSet::new();
         for (direction, list) in [(Dir::In, &self.inputs), (Dir::Out, &self.outputs)] {
             for (index, b) in list.iter().enumerate() {
@@ -192,15 +207,15 @@ impl Sequence {
             .into_iter()
             .find(|f| f.severity == crate::Severity::Error)
         {
-            return Err(EvidenceError::Invalid(f.detail));
+            return Err(EvidenceError::Invalid { problem: f.detail });
         }
         for b in self.inputs.iter().chain(&self.outputs) {
             let iri = format!("{old}.{}", b.name);
             for (i, r) in b.records.iter().enumerate() {
                 if !acknowledge(&iri, i, r) {
-                    return Err(EvidenceError::Invalid(format!(
-                        "unacknowledged {iri} record {i}"
-                    )));
+                    return Err(EvidenceError::Invalid {
+                        problem: format!("unacknowledged {iri} record {i}"),
+                    });
                 }
             }
         }

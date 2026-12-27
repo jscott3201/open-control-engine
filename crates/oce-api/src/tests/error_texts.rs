@@ -30,28 +30,28 @@ fn an_error_about_one_path_keeps_its_text_and_has_no_cause() {
     let path = || "urn:site#plant.TSup".to_owned();
     for (error, text) in [
         (
-            OcError::UnknownPoint { 0: path() },
+            OcError::UnknownPoint { path: path() },
             "unknown point/connector 'urn:site#plant.TSup'",
         ),
         (
-            OcError::InputType { 0: path() },
+            OcError::InputType { path: path() },
             "input type mismatch for 'urn:site#plant.TSup'",
         ),
         (
-            OcError::FrameDuplicateInput { 0: path() },
+            OcError::FrameDuplicateInput { path: path() },
             "duplicate frame input 'urn:site#plant.TSup'",
         ),
         (
-            OcError::FrameMissingInput { 0: path() },
+            OcError::FrameMissingInput { path: path() },
             "missing frame input 'urn:site#plant.TSup'",
         ),
         (
-            OcError::InputNonFinite { 0: path() },
+            OcError::InputNonFinite { path: path() },
             "non-finite Real value for input 'urn:site#plant.TSup'; the host must substitute a \
              finite value",
         ),
         (
-            OcError::InputDomain { 0: path() },
+            OcError::InputDomain { path: path() },
             "input value outside declared domain for 'urn:site#plant.TSup'",
         ),
     ] {
@@ -66,7 +66,7 @@ fn an_error_about_one_path_keeps_its_text_and_has_no_cause() {
 fn a_refusal_whose_text_is_that_of_the_error_in_it_reports_no_cause() {
     assert_texts(
         &OcError::CheckedFrame {
-            0: FrameRefusal::FrameTainted.into(),
+            source: FrameRefusal::FrameTainted.into(),
         },
         "checked frame refused: a previous frame unwound during evaluation",
         &[],
@@ -92,7 +92,7 @@ fn a_refusal_whose_text_is_that_of_the_error_in_it_reports_no_cause() {
     );
     assert_texts(
         &ReplayError::DescriptorMismatch {
-            0: CompatibilityMismatch::Build,
+            source: CompatibilityMismatch::Build,
         },
         "replay descriptor: OCE package version mismatch",
         &[],
@@ -103,7 +103,7 @@ fn a_refusal_whose_text_is_that_of_the_error_in_it_reports_no_cause() {
 fn a_load_error_keeps_its_text_its_causes_and_its_findings() {
     let syntax = oce_cxf::parse_document(b"{").expect_err("this is no JSON");
     assert_texts(
-        &OcError::Cxf { 0: syntax },
+        &OcError::Cxf { source: syntax },
         "CXF ingest error: CXF JSON parse error: EOF while parsing an object at line 1 column 1",
         &[
             "CXF JSON parse error: EOF while parsing an object at line 1 column 1",
@@ -115,7 +115,7 @@ fn a_load_error_keeps_its_text_its_causes_and_its_findings() {
         let finding = Diagnostic::error(DiagCode::UnitQuantityMismatch, "refused");
         oce_validate::ValidationError::from_diagnostics(vec![finding])
     };
-    let validate = OcError::Validate { 0: refused() };
+    let validate = OcError::Validate { source: refused() };
     assert_texts(
         &validate,
         "validation failed: validation failed with 1 shall-level diagnostic(s)",
@@ -150,7 +150,7 @@ fn a_load_error_keeps_its_text_its_causes_and_its_findings() {
     let build = Engine::new()
         .load_cxf(include_bytes!("fixtures/extract_signal_block_loop.jsonld"))
         .expect_err("the document has an algebraic loop");
-    let OcError::Build { 0: cause, .. } = &build else {
+    let OcError::Build { source: cause, .. } = &build else {
         panic!("expected a build error, got {build:?}");
     };
     let text = cause.to_string();
@@ -169,7 +169,7 @@ fn a_load_error_keeps_its_text_its_causes_and_its_findings() {
 fn an_error_of_the_state_the_blob_or_the_content_id_keeps_its_text_and_its_cause() {
     assert_texts(
         &OcError::State {
-            0: EngineStateError::NotPristine,
+            source: EngineStateError::NotPristine,
         },
         &EngineStateError::NotPristine.to_string(),
         &[],
@@ -177,13 +177,13 @@ fn an_error_of_the_state_the_blob_or_the_content_id_keeps_its_text_and_its_cause
     let blob = oce_graph::blob::decode(b"OCEB").err();
     let blob = blob.expect("this is no blob");
     assert_texts(
-        &OcError::Blob { 0: blob },
+        &OcError::Blob { source: blob },
         "compiled-schedule blob: malformed blob at byte 4: Truncated",
         &["malformed blob at byte 4: Truncated"],
     );
     assert_texts(
         &OcError::ContentId {
-            0: ContentIdError::MalformedModel,
+            source: ContentIdError::MalformedModel,
         },
         "canonical content id: the model's references are inconsistent",
         &["the model's references are inconsistent"],

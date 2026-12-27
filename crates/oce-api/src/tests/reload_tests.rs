@@ -119,7 +119,7 @@ fn prepared(state: u8) -> Engine {
 }
 
 fn terminal(error: &OcError) -> &OcError {
-    if matches!(error, OcError::LoadContext(_)) {
+    if matches!(error, OcError::LoadContext { .. }) {
         std::error::Error::source(error)
             .unwrap()
             .downcast_ref()
@@ -171,12 +171,12 @@ fn load_refusals_preserve_fresh_advanced_and_dirty_run_images() {
                     DiagnosticStage::Import if bytes.len() > crate::MAX_CXF_BYTES => {
                         assert!(matches!(error, OcError::CxfTooLarge { .. }))
                     }
-                    DiagnosticStage::Import => assert!(matches!(error, OcError::Cxf(_))),
+                    DiagnosticStage::Import => assert!(matches!(error, OcError::Cxf { .. })),
                     DiagnosticStage::AttributeUnification | DiagnosticStage::Validation => {
-                        assert!(matches!(terminal(&error), OcError::Validate(_)))
+                        assert!(matches!(terminal(&error), OcError::Validate { .. }))
                     }
                     DiagnosticStage::Schedule => {
-                        assert!(matches!(terminal(&error), OcError::Build(_)))
+                        assert!(matches!(terminal(&error), OcError::Build { .. }))
                     }
                     _ => unreachable!(),
                 }
@@ -218,7 +218,7 @@ fn private_build_tail_refusals_preserve_the_run_image() {
             assert!(
                 matches!(
                     failure.error(),
-                    OcError::ContentId(crate::ContentIdError::UnregisteredClass { class_path })
+                    OcError::ContentId { source: crate::ContentIdError::UnregisteredClass { class_path } }
                         if class_path == "unregistered:class"
                 ),
                 "{:?}",
@@ -290,7 +290,7 @@ fn successful_reload_replaces_model_bound_caches_but_not_host_policy() {
     );
     assert!(matches!(
         engine.get_output("http://example.org#MinLoop.yAlarm"),
-        Err(OcError::UnknownPoint(_))
+        Err(OcError::UnknownPoint { .. })
     ));
     let definitions = engine.input_definitions().unwrap();
     assert_eq!(definitions.len(), 1);

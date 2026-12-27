@@ -181,7 +181,7 @@ fn loaded_writer_refuses_overlong_output_without_allocating_it() {
         let info = measure(|| {
             let error = oce_cxf::export(&graph).unwrap_err();
             assert!(
-                matches!(error,oce_cxf::CxfError::Validation { 0: d, .. } if d[0].code==DiagCode::ResourceLimitExceeded)
+                matches!(error,oce_cxf::CxfError::Validation { diagnostics: d, .. } if d[0].code==DiagCode::ResourceLimitExceeded)
             );
         });
         assert!(info.bytes_max < 64 * 1024, "{info:?}");
@@ -198,7 +198,7 @@ fn dto_size_refusal_does_not_materialize_the_extension() {
         let info = measure(|| {
             let error = oce_cxf::write_document(doc).unwrap_err();
             assert!(
-                matches!(error,oce_cxf::CxfError::Validation { 0: d, .. } if d[0].code==DiagCode::ResourceLimitExceeded && d[0].message.contains("8 MiB"))
+                matches!(error,oce_cxf::CxfError::Validation { diagnostics: d, .. } if d[0].code==DiagCode::ResourceLimitExceeded && d[0].message.contains("8 MiB"))
             );
         });
         assert!(info.bytes_total < 64 * 1024, "{info:?}");
@@ -243,8 +243,10 @@ fn dense_dto_extensions_cross_the_reader_budget_before_tree_allocation() {
     }
     let info = measure(|| {
         let err = oce_cxf::write_document(&doc).unwrap_err();
-        assert!(matches!(err,oce_cxf::CxfError::Validation { 0: ref d, .. }
-            if d[0].code==DiagCode::ResourceLimitExceeded && d[0].message.contains("values as plain JSON")));
+        assert!(
+            matches!(err,oce_cxf::CxfError::Validation { diagnostics: ref d, .. }
+            if d[0].code==DiagCode::ResourceLimitExceeded && d[0].message.contains("values as plain JSON"))
+        );
     });
     // One compact source buffer for reader admission, not a map per object.
     let source_bytes = u64::try_from(2 * dense.len()).unwrap();

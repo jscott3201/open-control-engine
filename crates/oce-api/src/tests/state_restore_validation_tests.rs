@@ -44,7 +44,9 @@ fn assert_atomic_refusal(engine: &mut Engine, checkpoint: EngineCheckpoint) {
     let outputs = output_image(engine);
     assert!(matches!(
         engine.restore_checkpoint(&checkpoint),
-        Err(OcError::State(EngineStateError::InvalidBlockState { .. }))
+        Err(OcError::State {
+            source: EngineStateError::InvalidBlockState { .. }
+        })
     ));
     assert!(
         engine
@@ -178,11 +180,13 @@ fn a_latch_precedes_checked_numeric_validation_of_an_overflowing_deadline() {
     let _ = target.load_cxf(doc.as_bytes()).unwrap();
     let clean = target.checkpoint().unwrap();
     assert!(matches!(target.restore_checkpoint(&latched),
-        Err(OcError::State(EngineStateError::InvalidBlockState { block, detail }))
+        Err(OcError::State { source: EngineStateError::InvalidBlockState { block, detail } })
         if block.ends_with("offGrid") && detail.contains("positive hold")));
     assert!(matches!(
         target.restore_checkpoint(&overflow),
-        Err(OcError::State(EngineStateError::Numeric { .. }))
+        Err(OcError::State {
+            source: EngineStateError::Numeric { .. }
+        })
     ));
     assert!(target.durable_restore_ready);
     target.restore_checkpoint(&clean).unwrap();
@@ -250,7 +254,7 @@ fn a_latched_checkpoint_fails_at_the_first_bad_slot_without_rewinding() {
                 source.state_snapshot().map(drop),
             ] {
                 assert!(matches!(capture,
-                    Err(OcError::State(EngineStateError::InvalidBlockState { block, detail }))
+                    Err(OcError::State { source: EngineStateError::InvalidBlockState { block, detail } })
                     if block == subject(0) && detail.contains("positive hold")));
             }
             assert_eq!(source.verification_words(), latched);
@@ -269,7 +273,7 @@ fn a_latched_checkpoint_fails_at_the_first_bad_slot_without_rewinding() {
                 let offset = first * 7;
                 incoming.words[offset..].copy_from_slice(&latched[offset..]);
                 assert!(matches!(target.restore_checkpoint(&incoming),
-                    Err(OcError::State(EngineStateError::InvalidBlockState { block, detail }))
+                    Err(OcError::State { source: EngineStateError::InvalidBlockState { block, detail } })
                     if block == subject(first) && detail.contains("positive hold")));
                 assert_eq!(
                     target.state_snapshot().unwrap().as_bytes(),
@@ -316,7 +320,10 @@ fn invalid_state_errors_bound_hostile_block_identity() {
     let mut checkpoint = engine.checkpoint().unwrap();
     checkpoint.words[4] = 2;
     let error = engine.restore_checkpoint(&checkpoint).unwrap_err();
-    let OcError::State(EngineStateError::InvalidBlockState { block, .. }) = error else {
+    let OcError::State {
+        source: EngineStateError::InvalidBlockState { block, .. },
+    } = error
+    else {
         panic!("invalid state returned the wrong error: {error:?}")
     };
     assert!(block.len() <= 259, "{}", block.len());
@@ -353,7 +360,9 @@ fn a_latch_event_word_with_an_undefined_bit_refuses_atomically() {
             let mut checkpoint = captured.clone();
             checkpoint.words[1] = hostile;
             let error = engine.restore_checkpoint(&checkpoint).unwrap_err();
-            let OcError::State(EngineStateError::InvalidBlockState { block, detail }) = error
+            let OcError::State {
+                source: EngineStateError::InvalidBlockState { block, detail },
+            } = error
             else {
                 panic!("{class_path} {hostile}: the wrong error: {error:?}")
             };
@@ -521,7 +530,9 @@ fn resigned_future_first_order_history_refuses_durable_restore_atomically() {
 
     assert!(matches!(
         target.restore_state(&corrupted),
-        Err(OcError::State(EngineStateError::InvalidBlockState { .. }))
+        Err(OcError::State {
+            source: EngineStateError::InvalidBlockState { .. }
+        })
     ));
     assert!(Arc::ptr_eq(&target.model, &model));
     assert_eq!(format!("{:?}", target.schedule), schedule);
@@ -590,7 +601,7 @@ fn restore_refuses_a_clock_beyond_the_frame_time_limit_and_accepts_the_limit() {
             assert!(
                 matches!(
                     result,
-                    Err(OcError::State(EngineStateError::InvalidBlockState { ref detail, .. }))
+                    Err(OcError::State { source: EngineStateError::InvalidBlockState { ref detail, .. } })
                         if detail == "model time exceeds MAX_FRAME_TIME_MAGNITUDE"
                 ),
                 "{time:e}: {result:?}"

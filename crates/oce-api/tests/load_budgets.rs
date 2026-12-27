@@ -369,7 +369,9 @@ fn a_validator_refusal_is_reported_before_the_label_budget() {
 /// The terminal error behind any retained load context.
 fn error_source(error: &OcError) -> &OcError {
     match error {
-        OcError::LoadContext { 0: context, .. } => std::error::Error::source(context)
+        OcError::LoadContext {
+            source: context, ..
+        } => std::error::Error::source(context)
             .and_then(|source| source.downcast_ref::<OcError>())
             .unwrap_or(error),
         other => other,

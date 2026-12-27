@@ -66,7 +66,7 @@ impl ModelStore for Adapter<'_> {
             .as_ref()
             .filter(|m| &m.model_id == id)
             .cloned()
-            .ok_or_else(|| StoreError::ModelNotLoaded(id.clone()))
+            .ok_or_else(|| StoreError::ModelNotLoaded { key: id.clone() })
     }
 
     fn list_models(&self) -> StoreResult<Vec<DomainKey>> {
@@ -81,7 +81,7 @@ impl ModelStore for Adapter<'_> {
     }
 
     fn delete_model(&self, _: &DomainKey) -> StoreResult<()> {
-        Err(StoreError::Unsupported("delete"))
+        Err(StoreError::Unsupported { detail: "delete" })
     }
 }
 
@@ -107,14 +107,16 @@ impl PointSnapshot for Snapshot {
 impl PointStore for Adapter<'_> {
     fn resolve_points(&self, keys: &[DomainKey]) -> StoreResult<Vec<PointHandle>> {
         if self.live.lock().unwrap().model.is_none() {
-            return Err(StoreError::Validation("resolve before model save".into()));
+            return Err(StoreError::Validation {
+                detail: "resolve before model save".into(),
+            });
         }
         keys.iter()
             .map(|key| {
                 if key.as_str() == POINT {
                     Ok(HANDLE)
                 } else {
-                    Err(StoreError::NotFound(key.clone()))
+                    Err(StoreError::NotFound { key: key.clone() })
                 }
             })
             .collect()
@@ -128,7 +130,9 @@ impl PointStore for Adapter<'_> {
         let mut live = self.live.lock().unwrap();
         for write in batch {
             if write.key.as_str() != POINT {
-                return Err(StoreError::NotFound(write.key.clone()));
+                return Err(StoreError::NotFound {
+                    key: write.key.clone(),
+                });
             }
             let sample = &write.sample;
             let point = Some((sample.value.clone(), sample.status, sample.at_unix_nanos));
@@ -165,7 +169,9 @@ impl SemanticStore for Adapter<'_> {
 
     fn add_relation(&self, rel: &RelationDto) -> StoreResult<()> {
         if rel.kind != RelationKind::HasPoint {
-            return Err(StoreError::Unsupported("relation kind"));
+            return Err(StoreError::Unsupported {
+                detail: "relation kind",
+            });
         }
         self.live.lock().unwrap().relation = Some(rel.clone());
         Ok(())
@@ -226,7 +232,9 @@ impl SemanticStore for Adapter<'_> {
                 .filter(|e| e.tags_json == *containment_json)
                 .map(|e| RetrievalHit::new(e.key.clone(), 1.0))
                 .collect()),
-            _ => Err(StoreError::RetrievalUnsupported("only exact tags")),
+            _ => Err(StoreError::RetrievalUnsupported {
+                detail: "only exact tags",
+            }),
         }
     }
 
@@ -431,7 +439,9 @@ fn semantic_requests_and_returned_rows_use_the_public_adapter_contract() -> Stor
     };
     assert!(matches!(
         store.retrieve(&query),
-        Err(StoreError::RetrievalUnsupported("only exact tags"))
+        Err(StoreError::RetrievalUnsupported {
+            detail: "only exact tags"
+        })
     ));
     let req = TemplatePointReq::new(PointValueType::Real, PointDirection::In)
         .with_quantity("Temperature");

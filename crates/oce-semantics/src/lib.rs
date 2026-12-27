@@ -116,9 +116,12 @@ pub struct ResolvedSemantics {
 #[non_exhaustive]
 pub enum SemanticsError {
     /// A vendor annotation was malformed.
-    #[error("annotation parse error: {0}")]
+    #[error("annotation parse error: {detail}")]
     #[non_exhaustive]
-    Annotation(String),
+    Annotation {
+        /// What is malformed.
+        detail: String,
+    },
 }
 
 /// Resolve a model's vendor annotations into effective per-point metadata (resolved once at
@@ -192,7 +195,7 @@ mod tests {
     #[test]
     fn an_annotation_error_keeps_its_text_and_has_no_cause() {
         let error = SemanticsError::Annotation {
-            0: "missing `]`".to_owned(),
+            detail: "missing `]`".to_owned(),
         };
         assert_eq!(error.to_string(), "annotation parse error: missing `]`");
         assert!(std::error::Error::source(&error).is_none());

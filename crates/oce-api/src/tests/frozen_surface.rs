@@ -137,8 +137,14 @@ fn empty_engine_surface_is_inert_not_panicking() {
     assert_eq!(eng.io_summary().total, 0);
     assert_eq!(eng.params().iter().count(), 0);
     assert_eq!(eng.point_list().len(), 0);
-    assert!(matches!(eng.get_output("x"), Err(OcError::UnknownPoint(_))));
-    assert!(matches!(eng.get_param("x"), Err(OcError::UnknownPoint(_))));
+    assert!(matches!(
+        eng.get_output("x"),
+        Err(OcError::UnknownPoint { .. })
+    ));
+    assert!(matches!(
+        eng.get_param("x"),
+        Err(OcError::UnknownPoint { .. })
+    ));
     assert_eq!(eng.mode(), RunMode::Running);
     assert!(eng.export_cxf().is_err());
     assert!(eng.topology().blocks.is_empty());
@@ -157,7 +163,7 @@ fn complete_observations_resolve_without_coercion_or_internal_input_access() {
                 ("conn#1", Value::Real(2.0))
             ]
         ),
-        Err(OcError::InputType(_))
+        Err(OcError::InputType { .. })
     ));
     advance(
         &mut eng,
@@ -194,7 +200,7 @@ fn get_output_on_input_point_is_unknown_point() {
     .unwrap();
     assert!(matches!(
         eng.get_output("conn#0"),
-        Err(OcError::UnknownPoint(_))
+        Err(OcError::UnknownPoint { .. })
     ));
 }
 
@@ -236,7 +242,7 @@ fn param_lifecycle_halt_set_resume_refolds() {
     ));
     assert!(matches!(
         eng.set_param("nope.x", Value::Real(1.0)),
-        Err(OcError::UnknownPoint(_))
+        Err(OcError::UnknownPoint { .. })
     ));
     // Correct set, then resume folds it into block state and re-instantiates.
     eng.set_param("b0.k", Value::Real(9.0)).unwrap();

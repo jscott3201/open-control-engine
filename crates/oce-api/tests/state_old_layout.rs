@@ -181,7 +181,7 @@ fn host_restore_path_stops_at_decode_for_the_unstamped_snapshot() {
     let loaded = target.state_snapshot().unwrap().into_bytes();
     match restore_from_bytes(&mut target, &unstamped_snapshot()) {
         Err(OcError::State {
-            0:
+            source:
                 EngineStateError::EngineVersionMismatch {
                     found, expected, ..
                 },

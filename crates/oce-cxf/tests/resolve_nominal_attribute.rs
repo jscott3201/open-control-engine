@@ -56,9 +56,9 @@ fn boundary_nominal(graph: &ModelGraph) -> Option<f64> {
 
 fn resolve_errors(bytes: &[u8]) -> Vec<Diagnostic> {
     match import(bytes) {
-        Err(CxfError::Validation { 0: diags, .. }) => {
-            diags.into_iter().filter(|d| d.is_error()).collect()
-        }
+        Err(CxfError::Validation {
+            diagnostics: diags, ..
+        }) => diags.into_iter().filter(|d| d.is_error()).collect(),
         other => panic!("expected a resolver refusal, got {other:?}"),
     }
 }

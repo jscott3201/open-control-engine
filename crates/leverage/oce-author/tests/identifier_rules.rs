@@ -25,20 +25,20 @@ fn identifier_syntax() {
     assert_eq!(check_identifier_syntax("9"), Err(IdentifierError::BadStart));
     assert_eq!(
         check_identifier_syntax("a.b"),
-        expected!(IdentifierError::BadCharacter { 0: 1 })
+        expected!(IdentifierError::BadCharacter { offset: 1 })
     );
     assert_eq!(
         check_identifier_syntax("a-b"),
-        expected!(IdentifierError::BadCharacter { 0: 1 })
+        expected!(IdentifierError::BadCharacter { offset: 1 })
     );
     assert_eq!(
         check_identifier_syntax("ab c"),
-        expected!(IdentifierError::BadCharacter { 0: 2 })
+        expected!(IdentifierError::BadCharacter { offset: 2 })
     );
     assert_eq!(check_identifier_syntax("é"), Err(IdentifierError::BadStart));
     assert_eq!(
         check_identifier_syntax("aé"),
-        expected!(IdentifierError::BadCharacter { 0: 1 })
+        expected!(IdentifierError::BadCharacter { offset: 1 })
     );
 }
 
@@ -50,7 +50,7 @@ fn identifiers_accept_the_limit_and_report_both_lengths_one_byte_past_it() {
     let past = format!("{at_limit}b");
     assert_eq!(
         check_declared_name(&past),
-        expected!(IdentifierError::TooLong { 0: 129 })
+        expected!(IdentifierError::TooLong { bytes: 129 })
     );
     let mut s = econ_enable();
     s.blocks[0].name = Identifier::unchecked(past.as_str());
@@ -201,13 +201,16 @@ fn provenance_id_grammar() {
         ("cxf:", expected!(ProvenanceIdError::EmptyBody)),
         (
             "cxf:a b",
-            expected!(ProvenanceIdError::BadCharacter { 0: 5 }),
+            expected!(ProvenanceIdError::BadCharacter { offset: 5 }),
         ),
         (
             "cxf:a\tb",
-            expected!(ProvenanceIdError::BadCharacter { 0: 5 }),
+            expected!(ProvenanceIdError::BadCharacter { offset: 5 }),
         ),
-        ("cxf:é", expected!(ProvenanceIdError::BadCharacter { 0: 4 })),
+        (
+            "cxf:é",
+            expected!(ProvenanceIdError::BadCharacter { offset: 4 }),
+        ),
     ];
     for (id, expected) in cases {
         assert_eq!(ProvenanceId::new(id), expected, "{id:?}");
@@ -217,6 +220,6 @@ fn provenance_id_grammar() {
     let past = format!("{at_limit}a");
     assert_eq!(
         ProvenanceId::new(&past),
-        expected!(ProvenanceIdError::TooLong { 0: 257 })
+        expected!(ProvenanceIdError::TooLong { bytes: 257 })
     );
 }

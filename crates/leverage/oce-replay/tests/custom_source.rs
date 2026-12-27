@@ -116,7 +116,7 @@ fn a_row_of_the_wrong_width_is_a_typed_error() {
         matches!(
             error,
             ReplayError::Source {
-                0: SourceError::RowWidth { row: 2 },
+                source: SourceError::RowWidth { row: 2 },
                 ..
             }
         ),

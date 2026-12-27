@@ -723,6 +723,6 @@ fn string_escapes_are_read_as_the_lexer_reads_them_today() {
     }
     assert!(matches!(
         eval_str(r#""a\" == "a""#, &scope()),
-        Err(ExprError::Parse(_))
+        Err(ExprError::Parse { .. })
     ));
 }

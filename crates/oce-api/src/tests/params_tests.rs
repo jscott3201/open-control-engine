@@ -333,7 +333,7 @@ fn enum_parameters_reject_out_of_descriptor_ordinals_at_load_and_edit() {
     let mut invalid = Engine::new();
     assert!(matches!(
         invalid.build_model_in_memory(pid_model(99), None),
-        Err(OcError::Validate(_))
+        Err(OcError::Validate { .. })
     ));
 
     let mut engine = Engine::new();
@@ -384,7 +384,7 @@ fn structural_vector_width_params_are_not_editable_at_rest() {
     // cell is a value edit.
     assert!(matches!(
         eng.set_param("b0.nout", Value::Integer(3)),
-        Err(OcError::UnknownPoint(_))
+        Err(OcError::UnknownPoint { .. })
     ));
     eng.set_param("b0.K_1_1", Value::Real(2.0))
         .expect("MatrixGain K entries are value-only coefficient edits");

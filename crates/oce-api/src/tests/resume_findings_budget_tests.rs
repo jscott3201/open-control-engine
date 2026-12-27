@@ -57,7 +57,7 @@ fn resume_past_the_text_budget_keeps_every_change_pending_and_works_once_they_ar
 
     set_all(&mut engine, TOO_LONG);
     let refused = engine.resume().unwrap_err();
-    assert!(matches!(refused, OcError::Validate(_)), "{refused:?}");
+    assert!(matches!(refused, OcError::Validate { .. }), "{refused:?}");
     let codes = |error: &OcError| {
         let codes = error.diagnostics().iter().map(|found| found.code);
         codes.collect::<Vec<_>>()
@@ -68,7 +68,9 @@ fn resume_past_the_text_budget_keeps_every_change_pending_and_works_once_they_ar
     assert!(all_are(&engine, TOO_LONG), "every change is pending");
     assert!(matches!(
         advance(&mut engine, 0.0, &[]),
-        Err(OcError::State(EngineStateError::PendingParameterEdits))
+        Err(OcError::State {
+            source: EngineStateError::PendingParameterEdits
+        })
     ));
     let held = |block: &oce_model::BlockInstance| block.params.values[1].1.clone();
     assert!(

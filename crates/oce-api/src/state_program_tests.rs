@@ -127,7 +127,7 @@ fn a_resume_the_record_refuses_puts_the_parameters_back() {
         engine.stage_unchecked(PID, Value::Enum { class, ordinal: 99 });
         assert!(matches!(
             engine.resume(),
-            Err(OcError::State(EngineStateError::IneligibleModel { detail, .. }))
+            Err(OcError::State { source: EngineStateError::IneligibleModel { detail, .. } })
                 if detail == "enum ordinal 99 is outside its canonical descriptor"
         ));
         assert_eq!(engine.mode(), RunMode::Halted);

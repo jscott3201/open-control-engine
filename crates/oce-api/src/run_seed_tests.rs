@@ -51,7 +51,12 @@ fn refused(engine: Engine) -> Engine {
     let semantic_warnings = engine.semantic_warnings.clone();
     let params = engine.params().to_vec();
     let warnings = engine.slot_warnings.clone();
-    let Err((engine, OcError::State(EngineStateError::NotPristine))) = engine.into_run_seed()
+    let Err((
+        engine,
+        OcError::State {
+            source: EngineStateError::NotPristine,
+        },
+    )) = engine.into_run_seed()
     else {
         panic!("expected the original engine and NotPristine");
     };

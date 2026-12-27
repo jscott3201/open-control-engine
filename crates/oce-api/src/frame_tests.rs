@@ -108,7 +108,7 @@ fn reload_and_cross_engine_identity_refuse_even_identical_model_bytes() {
         other.check_prepared_frame(&plan),
         Err(OcError::StalePreparedFrame)
     ));
-    assert!(matches!(engine.load_cxf(b"{"), Err(OcError::Cxf(_))));
+    assert!(matches!(engine.load_cxf(b"{"), Err(OcError::Cxf { .. })));
     engine.check_prepared_frame(&plan).unwrap();
     for bytes in [ADD, DELAY] {
         let _ = engine.load_cxf(bytes).unwrap();
@@ -157,7 +157,9 @@ fn dirty_resume_invalidates_but_clean_resume_and_compatible_restore_retain_conte
         .unwrap();
     assert!(matches!(
         engine.check_prepared_frame(&plan),
-        Err(OcError::State(EngineStateError::PendingParameterEdits))
+        Err(OcError::State {
+            source: EngineStateError::PendingParameterEdits
+        })
     ));
     // Even a same-value successful edit triggers the dirty rebuild and a new incarnation.
     let _ = engine.resume().unwrap();
@@ -257,7 +259,7 @@ fn integer_domains_are_exact_at_default_limits_and_above_binary64_precision() {
         }
         for value in [min - 1, max + 1, i64::MIN, i64::MAX] {
             assert!(
-                matches!(engine.prepare_frame(0.0, &[("urn:domain:u", Value::Integer(value))]), Err(OcError::InputDomain(p)) if p == "urn:domain:u")
+                matches!(engine.prepare_frame(0.0, &[("urn:domain:u", Value::Integer(value))]), Err(OcError::InputDomain { path: p }) if p == "urn:domain:u")
             );
             assert_eq!(
                 engine.state_snapshot().unwrap().as_bytes(),
@@ -266,7 +268,7 @@ fn integer_domains_are_exact_at_default_limits_and_above_binary64_precision() {
         }
         assert!(matches!(
             engine.prepare_frame(0.0, &[("urn:domain:u", Value::Real(min as f64))]),
-            Err(OcError::InputType(_))
+            Err(OcError::InputType { .. })
         ));
     }
 }

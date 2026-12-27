@@ -204,10 +204,17 @@ fn inject(cause: &str, engine: &mut Engine, frame: &mut PreparedInputFrame) {
 /// The typed error execution must return first for `cause`.
 fn refused_for(cause: &str, error: &OcError) -> bool {
     match cause {
-        "unloaded" => matches!(error, OcError::State(EngineStateError::NoLoadedModel)),
+        "unloaded" => matches!(
+            error,
+            OcError::State {
+                source: EngineStateError::NoLoadedModel
+            }
+        ),
         "dirty" => matches!(
             error,
-            OcError::State(EngineStateError::PendingParameterEdits)
+            OcError::State {
+                source: EngineStateError::PendingParameterEdits
+            }
         ),
         "stale" => matches!(error, OcError::StalePreparedFrame),
         "nan" | "infinity" | "negative-infinity" => matches!(error, OcError::NonFiniteTime { .. }),
@@ -240,7 +247,7 @@ fn the_non_finite_recheck_follows_every_time_and_incarnation_cause_and_precedes_
             let error = engine.execute_frame(frame).unwrap_err();
             if cause == "sequence" {
                 assert!(
-                    matches!(&error, OcError::InputNonFinite(path) if path == "urn:frame:b"),
+                    matches!(&error, OcError::InputNonFinite { path } if path == "urn:frame:b"),
                     "{cause} {bits:#018x}: {error:?}"
                 );
             } else {
@@ -422,7 +429,9 @@ fn interrupt(engine: &mut Engine, slots: &crate::FrameSlots, use_slots: bool) {
 fn assert_tainted<T>(result: Result<T, OcError>) {
     assert!(matches!(
         result,
-        Err(OcError::State(EngineStateError::FrameTainted))
+        Err(OcError::State {
+            source: EngineStateError::FrameTainted
+        })
     ));
 }
 
@@ -509,7 +518,9 @@ fn failed_durable_restore_and_dirty_resume_preserve_taint() {
         interrupt(&mut engine, &slots, false);
         assert!(matches!(
             engine.restore_state(&snapshot),
-            Err(OcError::State(EngineStateError::DurableTargetAdvanced))
+            Err(OcError::State {
+                source: EngineStateError::DurableTargetAdvanced
+            })
         ));
         assert_tainted(engine.get_output("urn:frame:y"));
         assert_tainted(engine.checkpoint());

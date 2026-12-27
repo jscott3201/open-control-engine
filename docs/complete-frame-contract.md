@@ -92,7 +92,7 @@ are specified below; execution retains this prevalidation boundary.
 | Duplicate boundary input | Refuse even if both values are bit-identical; do not use first-wins or last-wins. Fan-out is not a duplicate. |
 | Missing required input | Refuse; no hold-last, zero/false seed or stored-sample fill-in. Apply only explicit executable omission semantics. |
 | Wrong type or declared domain | Refuse the complete candidate, including any otherwise valid prefix. |
-| NaN or either infinite Real input value, bounded or not | By default, refuse with `InputNonFinite(path)`; the host substitutes a finite value or holds the frame. Under explicit `Admit`, unbounded inputs accept it and declared bounds must still hold. |
+| NaN or either infinite Real input value, bounded or not | By default, refuse with `InputNonFinite { path, .. }`; the host substitutes a finite value or holds the frame. Under explicit `Admit`, unbounded inputs accept it and declared bounds must still hold. |
 | NaN or either infinite model time | Refuse. |
 | Finite model time whose magnitude exceeds `MAX_FRAME_TIME_MAGNITUDE` (`f64::MAX / 4`) | Refuse, whatever blocks the model contains. |
 | Finite time below the preceding accepted model time | Refuse. |

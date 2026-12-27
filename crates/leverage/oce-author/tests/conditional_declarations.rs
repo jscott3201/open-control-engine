@@ -376,7 +376,7 @@ fn guards_are_checked_without_specializing_even_for_plain_emission() {
         model.blocks[0].guard = Some(bad.into());
         let expected = [("invalid-guard", "sink".to_owned())];
         assert_eq!(codes(&validate_author_side(&model)), expected, "{bad}");
-        let Err(EmitError::Invalid { 0: findings, .. }) = emit(&model, &EmitOptions::new()) else {
+        let Err(EmitError::Invalid { findings, .. }) = emit(&model, &EmitOptions::new()) else {
             panic!("{bad}: emitted")
         };
         assert_eq!(codes(&findings), expected);

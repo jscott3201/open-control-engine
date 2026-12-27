@@ -280,9 +280,9 @@ impl Findings {
     ) {
         let detail = problem.to_string();
         let (record, io) = match problem {
-            crate::EvidenceError::Invalid(_) => (None, None),
-            crate::EvidenceError::Record(error) => (Some(error), None),
-            crate::EvidenceError::Io(error) => (None, Some(error)),
+            crate::EvidenceError::Invalid { .. } => (None, None),
+            crate::EvidenceError::Record { source: error } => (Some(error), None),
+            crate::EvidenceError::Io { source: error } => (None, Some(error)),
         };
         self.push(Finding {
             record,
@@ -365,7 +365,7 @@ pub fn emit_validated(sequence: &Sequence, options: &EmitOptions) -> Result<Vali
     let namespace = options.resolve(sequence)?;
     let (findings, ports) = author_side_with_ports(sequence, namespace);
     if findings.iter().any(|f| f.severity == Severity::Error) {
-        return Err(EmitError::Invalid(findings));
+        return Err(EmitError::Invalid { findings });
     }
     let bytes = write(sequence, namespace, &ports)?;
     let mut all = findings;
@@ -399,10 +399,10 @@ pub(crate) fn author_side_with_ports(
     names::check(sequence, &mut findings);
     if let Err((anchor, subject, problem)) = sequence.check_evidence() {
         let mut problem = problem;
-        if let crate::EvidenceError::Record(error) = &mut problem {
+        if let crate::EvidenceError::Record { source: error } = &mut problem {
             error.subject = format!("{namespace}{}.{subject}", sequence.qualified_name());
         }
-        if let crate::EvidenceError::Io(error) = &mut problem {
+        if let crate::EvidenceError::Io { source: error } = &mut problem {
             let mut id = format!("{namespace}{}", sequence.qualified_name());
             if anchor != Anchor::Sequence {
                 id.push('.');

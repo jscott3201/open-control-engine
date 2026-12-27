@@ -1,5 +1,5 @@
-//! Every public error can grow without breaking a host, and a host that drops a report hears about
-//! it from the compiler (issue #1379).
+//! Every public error can grow without breaking a host, each field of its cases has a name (issue
+//! #1387), and a host that drops a report hears about it from the compiler (issue #1379).
 //!
 //! `tests/fixtures/public_errors_and_reports.tsv` lists every public type of the published crates
 //! and of the crates above the facade that is an error or a report, or that looks like one and is
@@ -8,6 +8,7 @@
 //! - a type that looks like an error or a report is not in the list;
 //! - an error enum, or a variant of one with fields, has no `#[non_exhaustive]`, or an error struct
 //!   with public fields has none;
+//! - a field of an error has no name, so that a host takes it by its number;
 //! - a report has no `#[must_use]` that says what it can hold;
 //! - a row names a type that is gone.
 //!
@@ -23,13 +24,18 @@
 //!
 //! It reads sources and is no compiler:
 //!
-//! - the arms of a macro (`matches!`), and `if let` and `let else`, which have no arm for each case.
-//!   A place that decides something about an error is a `match`;
+//! - the arms of a macro (`matches!`), a `match` inside the arguments of a macro, and `if let` and
+//!   `let else`, which have no arm for each case. A place that decides something about an error is a
+//!   `match`;
 //! - which `match` of a function takes a case: two over the same error count as one, because the last
 //!   arm of the first is often the second;
-//! - an error behind a type alias, and one that `use other_crate::*` brings in when the crate has a
-//!   type of the same name;
+//! - where a case stands in a pattern: `Ok(E::A)` beside `Err(E::B)` counts as a `match` that names
+//!   both, although each side leaves the other case to the last arm;
+//! - an error behind a type alias, and one that a `use ...::*` of a module brings in when the crate
+//!   has a type of the same name;
 //! - which enum a case below two `use Enum::*` belongs to: it counts for each that has the case;
+//! - a report that is an enum, unless its name says so: what the cases of an enum hold is read for a
+//!   listed error alone;
 //! - a call that returns its findings as a bare list or a bare `Option`: only a type can say
 //!   `#[must_use]` for each call that returns it.
 

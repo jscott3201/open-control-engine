@@ -100,7 +100,7 @@ fn release_0_5_0_blob_is_refused_by_its_engine_version() {
     // The facade's summary reader refuses it the same way: it describes no other version's bytes.
     assert!(matches!(
         oce_api::inspect_blob(RELEASE_0_5_0),
-        Err(oce_api::OcError::Blob { 0: BlobError::EngineVersionMismatch { found, expected, .. }, .. })
+        Err(oce_api::OcError::Blob { source: BlobError::EngineVersionMismatch { found, expected, .. }, .. })
             if found == ENGINE_0_5_0 && expected == ENGINE_VERSION
     ));
 }
@@ -291,7 +291,7 @@ fn host_restore_path_stops_at_decode_for_the_release_0_5_0_snapshot() {
     let loaded = target.state_snapshot().unwrap().into_bytes();
     match restore_from_bytes(&mut target, &release_0_5_0_snapshot()) {
         Err(OcError::State {
-            0:
+            source:
                 EngineStateError::EngineVersionMismatch {
                     found, expected, ..
                 },

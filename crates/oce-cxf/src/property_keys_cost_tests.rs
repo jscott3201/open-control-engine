@@ -52,7 +52,7 @@ fn counted_with_lookups(bytes: &[u8]) -> (u64, u64, Vec<Diagnostic>) {
     let (comparisons, lookups, result) =
         key_comparisons_counted_by(|| import_cxf(bytes, &ResolveOptions::default()));
     match result {
-        Err(CxfError::Validation(diagnostics)) => (comparisons, lookups, diagnostics),
+        Err(CxfError::Validation { diagnostics }) => (comparisons, lookups, diagnostics),
         Ok(_) => (comparisons, lookups, Vec::new()),
         Err(other) => panic!("not a validation refusal: {other}"),
     }

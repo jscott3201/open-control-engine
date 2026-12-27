@@ -19,15 +19,23 @@ fn an_error_in_another_keeps_its_text_and_is_no_cause() {
     let engine = OcError::StalePreparedFrame;
     let engine_text = format!("engine: {engine}");
     let cases: [(Box<dyn Error>, &str); 4] = [
-        (Box::new(SourceError::Limit { 0: limit.clone() }), &text),
-        (Box::new(ReplayError::Limit { 0: limit }), &text),
+        (
+            Box::new(SourceError::Limit {
+                source: limit.clone(),
+            }),
+            &text,
+        ),
+        (Box::new(ReplayError::Limit { source: limit }), &text),
         (
             Box::new(ReplayError::Source {
-                0: SourceError::Ragged { row: 7 },
+                source: SourceError::Ragged { row: 7 },
             }),
             "row 7 has a different field count",
         ),
-        (Box::new(ReplayError::Engine { 0: engine }), &engine_text),
+        (
+            Box::new(ReplayError::Engine { source: engine }),
+            &engine_text,
+        ),
     ];
     for (error, text) in cases {
         assert_eq!(error.to_string(), text);

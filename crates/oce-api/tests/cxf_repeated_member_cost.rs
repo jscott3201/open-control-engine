@@ -58,7 +58,7 @@ fn a_key_written_many_times_costs_no_more_than_as_many_distinct_keys() {
         let (distinct, read) = parse(&document(keys, |i| format!("k{i:05}")));
         read.expect("distinct keys parse");
         let (repeated, refused) = parse(&document(keys, |_| "k00000".to_owned()));
-        let Err(CxfError::Validation { 0: diagnostics, .. }) = refused else {
+        let Err(CxfError::Validation { diagnostics, .. }) = refused else {
             panic!("{keys}: refused");
         };
         assert_eq!(diagnostics.len(), 1, "{keys}");
@@ -90,7 +90,7 @@ fn a_million_repeats_are_refused_within_the_refusal_lists_budget() {
     let end = MODEL.rfind('}').expect("the document ends");
     let bytes = format!("{},\n\"x\": [{objects}]\n}}", MODEL[..end].trim_end()).into_bytes();
     let (info, refused) = parse(&bytes);
-    let Err(CxfError::Validation { 0: diagnostics, .. }) = refused else {
+    let Err(CxfError::Validation { diagnostics, .. }) = refused else {
         panic!("refused");
     };
     let (closing, listed) = diagnostics.split_last().expect("a list");

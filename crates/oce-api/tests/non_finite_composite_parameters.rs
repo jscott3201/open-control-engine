@@ -58,7 +58,7 @@ fn assert_refused(doc: &Json, subject: &str, name: &str, case: &str) {
         matches!(
             &error,
             OcError::Cxf {
-                0: oce_cxf::CxfError::Validation { .. },
+                source: oce_cxf::CxfError::Validation { .. },
                 ..
             }
         ),

@@ -82,7 +82,7 @@ fn controller_frame(
     let values = [Real(e), Real(0.0), Boolean(trigger)];
     match checked.execute_frame(t, &values, &NoopDiagnostics) {
         Ok(_) => Ok(output(&checked.live, 0)),
-        Err(CheckedFrameError::Numeric(fault)) => Err(fault),
+        Err(CheckedFrameError::Numeric { source: fault }) => Err(fault),
         Err(other) => panic!("{other:?}"),
     }
 }
@@ -112,11 +112,15 @@ fn a_non_finite_input_is_refused_and_the_state_stays_bit_identical() {
         for slot in 0..8 {
             let mut bad = all(0.4);
             bad[slot] = Real(value);
-            let gate = CheckedFrameError::Admission(FrameRefusal::InputNonFinite { slot });
-            let numeric = CheckedFrameError::Numeric(NumericFault {
-                kind,
-                origin: NumericOrigin::BoundaryInput { slot },
-            });
+            let gate = CheckedFrameError::Admission {
+                source: FrameRefusal::InputNonFinite { slot },
+            };
+            let numeric = CheckedFrameError::Numeric {
+                source: NumericFault {
+                    kind,
+                    origin: NumericOrigin::BoundaryInput { slot },
+                },
+            };
             for (policy, refusal) in [
                 (NonFiniteInputPolicy::Refuse, &gate),
                 (NonFiniteInputPolicy::Admit, &numeric),
@@ -509,10 +513,12 @@ fn a_refused_frame_moves_no_state_and_holds_no_error() {
     both(&mut checked, &mut reference, 0.5, &frame(1.0, 0.3, false));
     assert!(matches!(
         checked.execute_frame(1.0, &frame(0.0, -70.0, true), &NoopDiagnostics),
-        Err(CheckedFrameError::Numeric(NumericFault {
-            origin: NumericOrigin::Block { index: 0, .. },
-            ..
-        }))
+        Err(CheckedFrameError::Numeric {
+            source: NumericFault {
+                origin: NumericOrigin::Block { index: 0, .. },
+                ..
+            }
+        })
     ));
     same_frame(&checked.live, &reference);
     // The trigger of the refused frame is no history: its rise is still to come.
@@ -597,7 +603,7 @@ fn checked_execution_refuses_non_finite_words_and_changes_nothing() {
             assert!(
                 matches!(
                     checked.restore_state_words(&words),
-                    Err(CheckedStateWordsError::Numeric(_))
+                    Err(CheckedStateWordsError::Numeric { .. })
                 ),
                 "word {word}"
             );

@@ -8,8 +8,9 @@
 //! `ModelGraph` debug rendering plus every diagnostic on success, or the full error on refusal —
 //! against a checked-in golden. The corpus is the `git ls-files` set, so untracked local files never
 //! enter it. The projection below excludes the new provenance sidecar and verifies the nine
-//! newly read QUDT quantities before restoring their historical absence. All other fields and
-//! diagnostics must still match, and no fixture may report `non-finite-parameter`.
+//! newly read QUDT quantities before restoring their historical absence. It also writes a refusal
+//! without the name that its field got later (issue #1387). All other fields and diagnostics must
+//! still match, and no fixture may report `non-finite-parameter`.
 //!
 //! Regenerate deliberately with `OCE_BLESS=1 cargo test -p oce-cxf --test parameter_grounding_corpus`
 //! and explain any diff.
@@ -19,7 +20,7 @@ mod bless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use oce_cxf::{ResolveOptions, import_cxf};
+use oce_cxf::{CxfError, ResolveOptions, import_cxf};
 use sha2::{Digest, Sha256};
 
 fn workspace_root() -> PathBuf {
@@ -104,13 +105,23 @@ fn historical_model(rel: &str, mut graph: oce_model::ModelGraph) -> String {
     format!("{} }}", rendered.strip_suffix(", signals: [] }").unwrap())
 }
 
+/// The debug rendering of a refusal from before its field had a name (issue #1387), which the pins
+/// hold. What the field holds must still match them.
+fn historical_refusal(error: &CxfError) -> String {
+    match error {
+        CxfError::Json { source, .. } => format!("Json({source:?})"),
+        CxfError::Validation { diagnostics, .. } => format!("Validation({diagnostics:?})"),
+        other => format!("{other:?}"),
+    }
+}
+
 fn outcome_line(rel: &str, bytes: &[u8]) -> String {
     let (status, rendered) = match import_cxf(bytes, &ResolveOptions::default()) {
         Ok((graph, report)) => (
             "ok",
             format!("{}\n{:?}", historical_model(rel, graph), report.diagnostics),
         ),
-        Err(error) => ("err", format!("{error:?}")),
+        Err(error) => ("err", historical_refusal(&error)),
     };
     assert!(
         !rendered.contains("NonFiniteParameter"),

@@ -333,7 +333,11 @@ fn admission(bytes: &[u8], over: bool, reason: &str) {
     let direct = oce_cxf::import_cxf(bytes, &Default::default());
     let facade = Engine::new().load_cxf(bytes);
     if over {
-        let Err(oce_cxf::CxfError::Validation { 0: errors, .. }) = direct else {
+        let Err(oce_cxf::CxfError::Validation {
+            diagnostics: errors,
+            ..
+        }) = direct
+        else {
             panic!("expected {reason}")
         };
         assert_eq!(errors.len(), 1);

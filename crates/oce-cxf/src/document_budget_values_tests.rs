@@ -432,7 +432,7 @@ fn a_refusal_is_one_resource_limit_error_with_no_subject_naming_its_budget() {
         ),
     ];
     for (budget, limit, start) in cases {
-        let Err(CxfError::Validation(diagnostics)) =
+        let Err(CxfError::Validation { diagnostics }) =
             super::refuse_past(&bytes, only(budget, limit))
         else {
             panic!("past the budget");
@@ -491,7 +491,7 @@ fn a_list_nested_as_deep_as_the_parse_reads_is_counted() {
         let deeper = nested(key, 125, inner);
         assert!(matches!(
             crate::parse_document(&deeper),
-            Err(CxfError::Json(_))
+            Err(CxfError::Json { .. })
         ));
         assert_eq!(counted(&deeper), at, "{key}");
     }
@@ -513,7 +513,7 @@ fn the_document_budgets_through_import_are_refused_one_past_and_admitted_at() {
         crossed(&zeros(MAX_DOCUMENT_LIST_ELEMENTS), Limits::DOCUMENT),
         None
     );
-    let Err(CxfError::Validation(diagnostics)) = import_cxf(
+    let Err(CxfError::Validation { diagnostics }) = import_cxf(
         &zeros(MAX_DOCUMENT_LIST_ELEMENTS + 1),
         &ResolveOptions::default(),
     ) else {
@@ -537,7 +537,7 @@ fn the_document_budgets_through_import_are_refused_one_past_and_admitted_at() {
         crossed(&held(MAX_DOCUMENT_JSON_VALUES), Limits::DOCUMENT),
         None
     );
-    let Err(CxfError::Validation(diagnostics)) = import_cxf(
+    let Err(CxfError::Validation { diagnostics }) = import_cxf(
         &held(MAX_DOCUMENT_JSON_VALUES + 1),
         &ResolveOptions::default(),
     ) else {

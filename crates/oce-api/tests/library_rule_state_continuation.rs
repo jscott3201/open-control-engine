@@ -529,7 +529,7 @@ fn restore_guards_refuse_advanced_and_foreign_targets_without_mutation() {
     assert!(matches!(
         advanced.restore_state(&snapshot),
         Err(OcError::State {
-            0: EngineStateError::DurableTargetAdvanced,
+            source: EngineStateError::DurableTargetAdvanced,
             ..
         })
     ));
@@ -541,7 +541,7 @@ fn restore_guards_refuse_advanced_and_foreign_targets_without_mutation() {
     assert!(matches!(
         foreign.restore_state(&snapshot),
         Err(OcError::State {
-            0: EngineStateError::ProgramMismatch { .. },
+            source: EngineStateError::ProgramMismatch { .. },
             ..
         })
     ));

@@ -282,17 +282,23 @@ fn descending_range_with_negative_step_counts_down() {
 fn zero_step_is_a_domain_error() {
     assert_eq!(
         run("1:0:5").unwrap_err(),
-        ExprError::DomainError("range step is zero")
+        ExprError::DomainError {
+            detail: "range step is zero"
+        }
     );
     assert_eq!(
         run("1.0:0.0:5.0").unwrap_err(),
-        ExprError::DomainError("range step is zero")
+        ExprError::DomainError {
+            detail: "range step is zero"
+        }
     );
     // -0.0 == 0.0, so a negative-zero Real step is the same domain error.
     let scope = TestScope::new(&[("s", Value::Real(-0.0))]);
     assert_eq!(
         eval_str("1.0:s:5.0", &scope).unwrap_err(),
-        ExprError::DomainError("range step is zero")
+        ExprError::DomainError {
+            detail: "range step is zero"
+        }
     );
 }
 
@@ -560,7 +566,7 @@ fn malformed_array_syntax_is_a_parse_error_never_a_panic() {
     ];
     for s in cases {
         assert!(
-            matches!(run(s), Err(ExprError::Parse(_))),
+            matches!(run(s), Err(ExprError::Parse { .. })),
             "{s:?} should be a parse error, got {:?}",
             run(s)
         );

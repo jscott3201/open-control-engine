@@ -615,8 +615,10 @@ fn repeated_members_are_parse_errors_but_alias_collisions_are_import_errors_in_e
         for pair in [format!("{a},{b}"), format!("{b},{a}")] {
             let bytes = raw(&pair);
             parse_document(&bytes).unwrap();
-            let Err(CxfError::Validation { 0: errors, .. }) =
-                import_cxf(&bytes, &Default::default())
+            let Err(CxfError::Validation {
+                diagnostics: errors,
+                ..
+            }) = import_cxf(&bytes, &Default::default())
             else {
                 panic!("{pair}")
             };
@@ -633,12 +635,19 @@ fn repeated_members_are_parse_errors_but_alias_collisions_are_import_errors_in_e
         r#""S231:hasQuantityKind":"X""#,
     ] {
         let bytes = raw(&format!("{member},{member}"));
-        let Err(CxfError::Validation { 0: errors, .. }) = parse_document(&bytes) else {
+        let Err(CxfError::Validation {
+            diagnostics: errors,
+            ..
+        }) = parse_document(&bytes)
+        else {
             panic!("{member}")
         };
         assert_eq!(errors.len(), 1);
         assert_eq!(errors[0].code, MalformedDocument);
-        let Err(CxfError::Validation { 0: imported, .. }) = import_cxf(&bytes, &Default::default())
+        let Err(CxfError::Validation {
+            diagnostics: imported,
+            ..
+        }) = import_cxf(&bytes, &Default::default())
         else {
             panic!("{member}")
         };

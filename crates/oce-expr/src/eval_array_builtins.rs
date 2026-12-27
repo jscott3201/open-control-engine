@@ -41,9 +41,9 @@ pub(crate) fn eval_array_builtin(b: Builtin, args: &[EvalResult]) -> Result<Eval
         (Builtin::Size, [a]) => size_vector(expect_array(a)?),
         (Builtin::Size, [a, i]) => Ok(EvalResult::Scalar(size_dimension(expect_array(a)?, i)?)),
         (Builtin::Cat, [k, operands @ ..]) if operands.len() >= 2 => cat_arrays(k, operands),
-        _ => Err(ExprError::DomainError(
-            "built-in called with the wrong arity",
-        )),
+        _ => Err(ExprError::DomainError {
+            detail: "built-in called with the wrong arity",
+        }),
     }
 }
 
@@ -95,7 +95,9 @@ fn sum_array(a: &ArrayValue) -> Result<Value, ExprError> {
             }
             i64::try_from(acc)
                 .map(Value::Integer)
-                .map_err(|_| ExprError::DomainError("integer overflow in sum"))
+                .map_err(|_| ExprError::DomainError {
+                    detail: "integer overflow in sum",
+                })
         }
         ValueType::Real => {
             let mut acc = 0.0_f64;
@@ -187,7 +189,9 @@ fn fill_array(x: &EvalResult, n: &EvalResult) -> Result<EvalResult, ExprError> {
     }
     let n = integer_operand(n, "an Integer element count")?;
     if n < 0 {
-        return Err(ExprError::DomainError("negative array size"));
+        return Err(ExprError::DomainError {
+            detail: "negative array size",
+        });
     }
     // Compare in u128, not usize: on a 32-bit target `usize` cannot even represent a large
     // `n`, and the guards must classify it the same way on every target width.
@@ -210,7 +214,9 @@ fn fill_array(x: &EvalResult, n: &EvalResult) -> Result<EvalResult, ExprError> {
 fn length_value(a: &ArrayValue) -> Result<Value, ExprError> {
     i64::try_from(a.len())
         .map(Value::Integer)
-        .map_err(|_| ExprError::DomainError("array length overflows Integer"))
+        .map_err(|_| ExprError::DomainError {
+            detail: "array length overflows Integer",
+        })
 }
 
 /// `size(A)`: the shape vector — a one-element Integer array `{n}` for the 1-D arrays this
@@ -229,12 +235,12 @@ fn size_vector(a: &ArrayValue) -> Result<EvalResult, ExprError> {
 fn size_dimension(a: &ArrayValue, i: &EvalResult) -> Result<Value, ExprError> {
     match integer_operand(i, "an Integer dimension index")? {
         1 => length_value(a),
-        i if i < 1 => Err(ExprError::ShapeMismatch(
-            "array dimension index must be at least 1",
-        )),
-        _ => Err(ExprError::ShapeMismatch(
-            "only dimension 1 exists until 2-D arrays land",
-        )),
+        i if i < 1 => Err(ExprError::ShapeMismatch {
+            detail: "array dimension index must be at least 1",
+        }),
+        _ => Err(ExprError::ShapeMismatch {
+            detail: "only dimension 1 exists until 2-D arrays land",
+        }),
     }
 }
 
@@ -250,14 +256,14 @@ fn cat_arrays(k: &EvalResult, operands: &[EvalResult]) -> Result<EvalResult, Exp
     match integer_operand(k, "an Integer concatenation dimension")? {
         1 => {}
         k if k < 1 => {
-            return Err(ExprError::ShapeMismatch(
-                "concatenation dimension must be at least 1",
-            ));
+            return Err(ExprError::ShapeMismatch {
+                detail: "concatenation dimension must be at least 1",
+            });
         }
         _ => {
-            return Err(ExprError::ShapeMismatch(
-                "concatenation along dimension 2 or higher needs 2-D arrays, which are deferred",
-            ));
+            return Err(ExprError::ShapeMismatch {
+                detail: "concatenation along dimension 2 or higher needs 2-D arrays, which are deferred",
+            });
         }
     }
     let mut arrays = Vec::with_capacity(operands.len());
@@ -266,9 +272,9 @@ fn cat_arrays(k: &EvalResult, operands: &[EvalResult]) -> Result<EvalResult, Exp
     }
     let Some(first) = arrays.first() else {
         // Unreachable: the dispatcher admits `cat` only with two or more operands.
-        return Err(ExprError::DomainError(
-            "built-in called with the wrong arity",
-        ));
+        return Err(ExprError::DomainError {
+            detail: "built-in called with the wrong arity",
+        });
     };
     let elem_type = first.elem_type();
     for a in &arrays {

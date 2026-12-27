@@ -89,7 +89,7 @@ fn arithmetic_commits_complete_values_and_retains_independent_results() {
         assert!(matches!(
             engine.restore_state(&startup),
             Err(OcError::State {
-                0: EngineStateError::DurableTargetAdvanced,
+                source: EngineStateError::DurableTargetAdvanced,
                 ..
             })
         ));

@@ -34,7 +34,7 @@ fn release_blob_is_refused_by_its_engine_version() {
     assert_eq!(decode(blob).err(), mismatch);
     assert_eq!(Executable::from_blob(blob).err(), mismatch);
     assert!(
-        matches!(oce_api::inspect_blob(blob), Err(OcError::Blob { 0: e, .. }) if e == mismatch)
+        matches!(oce_api::inspect_blob(blob), Err(OcError::Blob { source: e, .. }) if e == mismatch)
     );
 }
 
@@ -51,7 +51,7 @@ fn release_snapshot_is_refused_before_restore_changes_the_target() {
     let before = target.state_snapshot().unwrap();
     assert!(matches!(
         restore_from_bytes(&mut target, &bytes),
-        Err(OcError::State { 0: EngineStateError::EngineVersionMismatch { found, expected, .. }, .. })
+        Err(OcError::State { source: EngineStateError::EngineVersionMismatch { found, expected, .. }, .. })
             if found == RELEASE && expected == ENGINE_VERSION
     ));
     assert_eq!(

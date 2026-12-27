@@ -228,8 +228,10 @@ fn a_negation_written_against_a_name_no_longer_joins_it() {
         assert_eq!(graph.blocks.len(), blocks, "{guard}");
     }
     for guard in ["a!and b", "a!<b", "n!<3"] {
-        let Err(CxfError::Validation { 0: refusal, .. }) =
-            import(&guarded_over(declared.clone(), guard))
+        let Err(CxfError::Validation {
+            diagnostics: refusal,
+            ..
+        }) = import(&guarded_over(declared.clone(), guard))
         else {
             panic!("{guard}: expected a refusal");
         };

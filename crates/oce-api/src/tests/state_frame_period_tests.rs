@@ -83,9 +83,9 @@ fn assert_in_step(context: &str, ours: &mut Engine, theirs: &mut Engine, times: 
 
 fn mismatch(result: Result<(), OcError>) -> (Option<FramePeriod>, Option<FramePeriod>) {
     match result {
-        Err(OcError::State(EngineStateError::FramePeriodMismatch { snapshot, target })) => {
-            (snapshot, target)
-        }
+        Err(OcError::State {
+            source: EngineStateError::FramePeriodMismatch { snapshot, target },
+        }) => (snapshot, target),
         other => panic!("expected FramePeriodMismatch, got {other:?}"),
     }
 }
@@ -194,18 +194,22 @@ fn the_period_is_compared_after_the_platform_and_the_abi_and_before_the_program(
         let same_period = load(mode, period(30.0), window(DELTA));
         assert!(matches!(
             target.restore_state(&same_period.state_snapshot().unwrap()),
-            Err(OcError::State(EngineStateError::ProgramMismatch { .. }))
+            Err(OcError::State {
+                source: EngineStateError::ProgramMismatch { .. }
+            })
         ));
         assert!(matches!(
             target.restore_checkpoint(&same_period.checkpoint().unwrap()),
-            Err(OcError::State(EngineStateError::ProgramMismatch { .. }))
+            Err(OcError::State {
+                source: EngineStateError::ProgramMismatch { .. }
+            })
         ));
 
         let mut image = SnapshotImage::of(&snapshot);
         image.execution_revision += 1;
         assert!(matches!(
             target.restore_state(&image.decode().unwrap()),
-            Err(OcError::State(EngineStateError::IncompatibleExecution { subject, .. }))
+            Err(OcError::State { source: EngineStateError::IncompatibleExecution { subject, .. } })
                 if subject == "execution-state ABI revision"
         ));
         image.placement = StatePortability::TargetBound {
@@ -214,9 +218,9 @@ fn the_period_is_compared_after_the_platform_and_the_abi_and_before_the_program(
         };
         assert!(matches!(
             target.restore_state(&image.decode().unwrap()),
-            Err(OcError::State(
-                EngineStateError::TargetDomainMismatch { .. }
-            ))
+            Err(OcError::State {
+                source: EngineStateError::TargetDomainMismatch { .. }
+            })
         ));
     }
 }
@@ -393,7 +397,9 @@ fn many_long_windows_load_for_a_declared_period_and_pass_the_state_budget_withou
     let exceeded = |error: &OcError| {
         matches!(
             error,
-            OcError::Build(oce_graph::BuildError::StateTooLarge { .. })
+            OcError::Build {
+                source: oce_graph::BuildError::StateTooLarge { .. }
+            }
         )
     };
     for mode in MODES {

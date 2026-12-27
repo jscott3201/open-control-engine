@@ -113,19 +113,19 @@ fn raising_any_limit_above_its_maximum_is_refused_everywhere() {
                 .collect()
         };
         assert!(
-            matches!(ColumnarSource::new(&map, time.clone(), cols(), &limits), Err(SourceError::Limit(ref e)) if expected(e))
+            matches!(ColumnarSource::new(&map, time.clone(), cols(), &limits), Err(SourceError::Limit { source: ref e }) if expected(e))
         );
         assert!(
-            matches!(StepSource::new(&map, Vec::new(), &limits), Err(SourceError::Limit(ref e)) if expected(e))
+            matches!(StepSource::new(&map, Vec::new(), &limits), Err(SourceError::Limit { source: ref e }) if expected(e))
         );
         assert!(
-            matches!(CsvSource::new(&map, &b"t\n"[..], CsvFormat::seconds("t"), &limits), Err(SourceError::Limit(ref e)) if expected(e))
+            matches!(CsvSource::new(&map, &b"t\n"[..], CsvFormat::seconds("t"), &limits), Err(SourceError::Limit { source: ref e }) if expected(e))
         );
         let source = ColumnarSource::new(&map, time, cols(), &ReplayLimits::default()).unwrap();
         let mut options = ReplayOptions::new(TimeBase::Recorded);
         options.limits = limits;
         assert!(
-            matches!(Replay::new(engine, map, source, options), Err(ReplayError::Limit { 0: ref e, .. }) if expected(e)),
+            matches!(Replay::new(engine, map, source, options), Err(ReplayError::Limit { source: ref e, .. }) if expected(e)),
             "{name}"
         );
     }
@@ -155,7 +155,7 @@ fn csv(text: &str, limits: ReplayLimits) -> Result<Vec<f64>, SourceError> {
         match replay.advance(1_000) {
             Ok(Progress::More { .. }) => {}
             Ok(_) => return Ok(replay.trace().times().to_vec()),
-            Err(ReplayError::Source { 0: e, .. }) => return Err(e),
+            Err(ReplayError::Source { source: e, .. }) => return Err(e),
             Err(other) => panic!("{other}"),
         }
     }

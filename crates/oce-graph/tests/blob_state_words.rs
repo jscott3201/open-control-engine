@@ -65,7 +65,9 @@ fn a_past_stage_latch_is_refused_atomically_in_both_modes() {
     for t in [-1e300_f64, f64::MIN] {
         exercise!(Executable, t, invalid_block);
         exercise!(CheckedExecutable, t, |error: &_| match error {
-            CheckedStateWordsError::Structural { 0: refusal, .. } => invalid_block(refusal),
+            CheckedStateWordsError::Structural {
+                source: refusal, ..
+            } => invalid_block(refusal),
             _ => None,
         });
     }

@@ -141,7 +141,7 @@ fn empty_and_hostile_corpus_below_cap_keep_json_errors_and_import_stage() {
             matches!(
                 &error,
                 OcError::Cxf {
-                    0: oce_cxf::CxfError::Json { .. },
+                    source: oce_cxf::CxfError::Json { .. },
                     ..
                 }
             ),
@@ -153,7 +153,7 @@ fn empty_and_hostile_corpus_below_cap_keep_json_errors_and_import_stage() {
         assert!(matches!(
             failure.error(),
             OcError::Cxf {
-                0: oce_cxf::CxfError::Json { .. },
+                source: oce_cxf::CxfError::Json { .. },
                 ..
             }
         ));

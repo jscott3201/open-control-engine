@@ -92,7 +92,7 @@ fn a_full_iri_range_is_enforced_on_every_frame() {
             assert!(
                 matches!(
                     engine.prepare_frame(0.0, &[(A, Value::Real(refused)), (B, Value::Real(0.0))]),
-                    Err(OcError::InputDomain { 0: path, .. }) if path == A
+                    Err(OcError::InputDomain { path, .. }) if path == A
                 ),
                 "{refused}"
             );

@@ -10,6 +10,7 @@ use syn::visit::{self, Visit};
 use syn::{Attribute, Pat, PathSegment, Token};
 
 use crate::imports;
+use crate::scan::last;
 
 /// The name under which the cases of a `use Enum::*` are recorded.
 const GLOB: &str = "*";
@@ -27,6 +28,10 @@ pub struct Match {
     pub place: String,
     /// The cases, by the path that stands before them in the pattern.
     pub cases: BTreeMap<String, Cases>,
+    /// The cases without a path before them, and the enums whose cases a `use Enum::*` in scope
+    /// brings in. `Ok`, `Err`, `Some` and `None` are among them, and are cases of neither.
+    pub alone: Cases,
+    pub globs: Vec<String>,
 }
 
 /// Every `match` of `file` that names a case, except in code for tests alone.
@@ -41,6 +46,7 @@ pub fn matches(
         path,
         only_in_tests,
         owner: String::new(),
+        self_path: String::new(),
         function: String::new(),
         globs: Vec::new(),
         found: Vec::new(),
@@ -53,8 +59,9 @@ struct Finder<'a> {
     krate: &'a str,
     path: &'a str,
     only_in_tests: fn(&[Attribute]) -> bool,
-    /// The type of the `impl` around the function.
+    /// The type of the `impl` around the function, and the path that `Self` stands for there.
     owner: String,
+    self_path: String,
     function: String,
     /// The enums whose cases a `use Enum::*` names alone.
     globs: Vec<String>,
@@ -77,18 +84,30 @@ impl Finder<'_> {
 impl<'ast> Visit<'ast> for Finder<'_> {
     fn visit_item_mod(&mut self, module: &'ast syn::ItemMod) {
         if !(self.only_in_tests)(&module.attrs) {
+            let outer = self.globs.len();
             visit::visit_item_mod(self, module);
+            self.globs.truncate(outer);
         }
     }
 
+    fn visit_block(&mut self, block: &'ast syn::Block) {
+        let outer = self.globs.len();
+        visit::visit_block(self, block);
+        self.globs.truncate(outer);
+    }
+
     fn visit_item_impl(&mut self, block: &'ast syn::ItemImpl) {
-        let owner = match &*block.self_ty {
-            syn::Type::Path(path) => path.path.segments.last().map(|last| last.ident.to_string()),
-            _ => None,
+        let path = match &*block.self_ty {
+            syn::Type::Path(path) => written(&path.path.segments),
+            _ => String::new(),
         };
-        let outer = std::mem::replace(&mut self.owner, owner.unwrap_or_default());
+        let owner = last(&path).to_owned();
+        let outer = (
+            std::mem::replace(&mut self.owner, owner),
+            std::mem::replace(&mut self.self_path, path),
+        );
         visit::visit_item_impl(self, block);
-        self.owner = outer;
+        (self.owner, self.self_path) = outer;
     }
 
     fn visit_item_fn(&mut self, item: &'ast syn::ItemFn) {
@@ -120,18 +139,16 @@ impl<'ast> Visit<'ast> for Finder<'_> {
         }
         let mut cases = named.of;
         if let Some(own) = cases.remove("Self") {
-            add(&mut cases, &self.owner, &own);
+            add(&mut cases, &self.self_path, &own);
         }
-        if let Some(bare) = cases.remove(GLOB) {
-            for enumeration in &self.globs {
-                add(&mut cases, enumeration, &bare);
-            }
-        }
-        if !cases.is_empty() {
+        let alone = cases.remove(GLOB).unwrap_or_default();
+        if !cases.is_empty() || !(alone.is_empty() || self.globs.is_empty()) {
             self.found.push(Match {
                 krate: self.krate.to_owned(),
                 place: format!("{}::{}", self.path, self.function),
                 cases,
+                alone,
+                globs: self.globs.clone(),
             });
         }
         visit::visit_expr_match(self, found);

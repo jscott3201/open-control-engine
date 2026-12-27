@@ -33,6 +33,8 @@ fn successful_durable_restore_consumes_the_restore_window() {
     target.restore_state(&snapshot).unwrap();
     assert!(matches!(
         target.restore_state(&snapshot),
-        Err(OcError::State(EngineStateError::DurableTargetAdvanced))
+        Err(OcError::State {
+            source: EngineStateError::DurableTargetAdvanced
+        })
     ));
 }

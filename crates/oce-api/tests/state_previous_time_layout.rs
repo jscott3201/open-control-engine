@@ -159,7 +159,7 @@ pub(crate) fn assert_refused_by_the_version_then_by_the_layout(target: &mut Engi
     for bytes in [bytes.to_vec(), with_skipped_total(bytes)] {
         match restore_from_bytes(target, &bytes) {
             Err(OcError::State {
-                0:
+                source:
                     EngineStateError::EngineVersionMismatch {
                         found, expected, ..
                     },
@@ -172,7 +172,7 @@ pub(crate) fn assert_refused_by_the_version_then_by_the_layout(target: &mut Engi
         assert_unchanged(target, &before);
         let restamped = restamp(&bytes, ENGINE_VERSION);
         match restore_from_bytes(target, &restamped) {
-            Err(OcError::State { 0: error, .. }) => {
+            Err(OcError::State { source: error, .. }) => {
                 assert_refused_by_the_layout(&restamped, &error)
             }
             other => panic!("expected a refusal of the layout, got {other:?}"),
@@ -196,7 +196,7 @@ pub(crate) fn assert_refused_by_a_state_length(
     assert_eq!(snapshot.program_identity(), manifest.identity());
     match target.restore_state(&snapshot) {
         Err(OcError::State {
-            0:
+            source:
                 EngineStateError::ProgramMismatch {
                     snapshot: found,
                     target: held,

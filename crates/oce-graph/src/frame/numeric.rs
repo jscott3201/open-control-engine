@@ -179,7 +179,10 @@ pub enum CheckedLoadError {
     Reservation,
     /// Non-finite initialized state or source firing.
     #[non_exhaustive]
-    Numeric(NumericFault),
+    Numeric {
+        /// The first non-finite value.
+        source: NumericFault,
+    },
 }
 
 impl fmt::Display for CheckedLoadError {
@@ -189,7 +192,7 @@ impl fmt::Display for CheckedLoadError {
                 write!(f, "{class} (block {index}) has no inputs")
             }
             Self::Reservation => f.write_str("could not reserve checked execution storage"),
-            Self::Numeric(fault) => fault.fmt(f),
+            Self::Numeric { source } => source.fmt(f),
         }
     }
 }
@@ -200,7 +203,10 @@ impl fmt::Display for CheckedLoadError {
 pub enum CheckedFrameError {
     /// Ordinary frame admission failed before numeric observation.
     #[non_exhaustive]
-    Admission(FrameRefusal),
+    Admission {
+        /// The refusal of the regular driver.
+        source: FrameRefusal,
+    },
     /// First live non-finite value. A corrected frame can retry at the same time, with one
     /// exception. A block that integrates the input held since the last accepted frame can
     /// overflow over the interval that ends at this one. The frame's own inputs have no part in
@@ -209,7 +215,10 @@ pub enum CheckedFrameError {
     /// host inputs alone. Where that does not help, go back to a state from before the block held
     /// that input, or start fresh.
     #[non_exhaustive]
-    Numeric(NumericFault),
+    Numeric {
+        /// The first non-finite value.
+        source: NumericFault,
+    },
     /// A custom emitter exceeded the registry-derived reservation.
     #[non_exhaustive]
     WarningStorage,
@@ -220,7 +229,7 @@ pub enum CheckedFrameError {
 
 impl From<FrameRefusal> for CheckedFrameError {
     fn from(refusal: FrameRefusal) -> Self {
-        Self::Admission(refusal)
+        Self::Admission { source: refusal }
     }
 }
 
@@ -228,8 +237,8 @@ impl From<FrameRefusal> for CheckedFrameError {
 impl fmt::Display for CheckedFrameError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Admission(reason) => reason.fmt(f),
-            Self::Numeric(fault) => fault.fmt(f),
+            Self::Admission { source } => source.fmt(f),
+            Self::Numeric { source } => source.fmt(f),
             Self::WarningStorage => f.write_str("checked frame exceeded its warning reservation"),
             Self::CandidateMismatch => {
                 f.write_str("checked candidate does not match the live state")

@@ -64,7 +64,7 @@ fn emission_checks_the_actual_namespace_before_mapping_diagnostics() {
         emit(&sequence, &options).unwrap_err(),
         emit_validated(&sequence, &options).unwrap_err(),
     ] {
-        let EmitError::Invalid { 0: findings, .. } = error else {
+        let EmitError::Invalid { findings, .. } = error else {
             panic!("{error:?}")
         };
         assert_eq!(
@@ -286,7 +286,7 @@ fn emit_validated_refuses_as_emit_does_and_in_its_order() {
         Err(EmitError::InvalidNamespace { .. })
     ));
     match emit_validated(&s, &EmitOptions::new()) {
-        Err(EmitError::Invalid { 0: findings, .. }) => {
+        Err(EmitError::Invalid { findings, .. }) => {
             assert_eq!(findings, oce_author::validate_author_side(&s));
         }
         other => panic!("{other:?}"),

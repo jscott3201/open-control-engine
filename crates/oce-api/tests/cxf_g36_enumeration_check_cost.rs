@@ -55,7 +55,7 @@ fn refused(bytes: &[u8]) -> (Vec<Diagnostic>, AllocationInfo) {
     let mut result = None;
     let info = measure(|| result = Some(import_cxf(bytes, &ResolveOptions::default())));
     match result.expect("the read ran") {
-        Err(CxfError::Validation { 0: diagnostics, .. }) => (diagnostics, info),
+        Err(CxfError::Validation { diagnostics, .. }) => (diagnostics, info),
         Err(other) => panic!("not a validation refusal: {other}"),
         Ok(_) => panic!("the document read"),
     }

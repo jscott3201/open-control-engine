@@ -144,7 +144,10 @@ fn nested_bound_survives_exactly_one_parse_and_evaluation() {
             }
             continue;
         }
-        let Err(crate::CxfError::Validation(errors)) = result else {
+        let Err(crate::CxfError::Validation {
+            diagnostics: errors,
+        }) = result
+        else {
             panic!("bound lost: leaf={leaf}, fuel={fuel}");
         };
         assert_eq!(errors.len(), 1, "{errors:?}");
@@ -195,7 +198,10 @@ fn unmaterialized_input_cannot_hide_a_comparison_budget_failure() {
             .all(|port| &*port.iri != "urn:F.extra")
     );
     for fuel in [7, 10] {
-        let Err(crate::CxfError::Validation(findings)) = load(fuel) else {
+        let Err(crate::CxfError::Validation {
+            diagnostics: findings,
+        }) = load(fuel)
+        else {
             panic!("discarded comparison failure at {fuel}");
         };
         let errors: Vec<_> = findings.iter().filter(|d| d.is_error()).collect();
@@ -219,7 +225,10 @@ fn peer_bound_budget_failure_is_reported_once() {
             let _ = result.expect("comparison and ordinary connector read both fit");
             continue;
         }
-        let Err(crate::CxfError::Validation(errors)) = result else {
+        let Err(crate::CxfError::Validation {
+            diagnostics: errors,
+        }) = result
+        else {
             panic!("unpaid peer bound, fuel={fuel}");
         };
         assert_eq!(errors.len(), 1, "{errors:?}");

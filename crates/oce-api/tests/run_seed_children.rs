@@ -386,7 +386,7 @@ fn moving_mean(window: &str) -> String {
 fn assert_state_too_large<T>(context: &str, result: Result<T, OcError>) {
     match result {
         Err(OcError::Build {
-            0: BuildError::StateTooLarge { .. },
+            source: BuildError::StateTooLarge { .. },
             ..
         }) => (),
         Err(error) => panic!("{context}: expected StateTooLarge, got {error}"),

@@ -36,7 +36,9 @@ fn bytes(engine: &Engine) -> Vec<u8> {
 
 fn assert_refused(result: Result<(), OcError>, total: f64) {
     match result {
-        Err(OcError::State(EngineStateError::InvalidBlockState { block, detail })) => {
+        Err(OcError::State {
+            source: EngineStateError::InvalidBlockState { block, detail },
+        }) => {
             assert_eq!(block, "<engine>", "{total}");
             assert!(detail.contains("skipped total"), "{total}: {detail}");
         }

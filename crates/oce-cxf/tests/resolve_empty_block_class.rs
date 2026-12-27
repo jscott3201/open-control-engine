@@ -40,7 +40,9 @@ fn context() -> Json {
 fn refusal(doc: &Json) -> Vec<Diagnostic> {
     let bytes = serde_json::to_vec(doc).expect("serialize");
     match import_cxf(&bytes, &ResolveOptions::default()) {
-        Err(CxfError::Validation { 0: diags, .. }) => diags,
+        Err(CxfError::Validation {
+            diagnostics: diags, ..
+        }) => diags,
         other => panic!("expected a refusal, got {other:?}"),
     }
 }

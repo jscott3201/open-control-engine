@@ -454,12 +454,14 @@ impl Engine {
             });
         }
         if let Some(index) = duplicate {
-            return Err(OcError::FrameDuplicateInput(
-                definitions[index].path.clone(),
-            ));
+            return Err(OcError::FrameDuplicateInput {
+                path: definitions[index].path.clone(),
+            });
         }
         if let Some(index) = values.iter().position(Option::is_none) {
-            return Err(OcError::FrameMissingInput(definitions[index].path.clone()));
+            return Err(OcError::FrameMissingInput {
+                path: definitions[index].path.clone(),
+            });
         }
         let mut inputs = Vec::with_capacity(definitions.len());
         for (slot, (definition, value)) in definitions.iter().zip(values).enumerate() {
@@ -544,16 +546,20 @@ impl Engine {
             // omission; a long one has no input to name.
             FrameRefusal::InputCount {
                 expected, found, ..
-            } if found < expected => OcError::FrameMissingInput(path(found)),
+            } if found < expected => OcError::FrameMissingInput { path: path(found) },
             FrameRefusal::InputCount {
                 expected, found, ..
             } => OcError::FrameExtraInputs { expected, found },
-            FrameRefusal::InputType { slot, .. } => OcError::InputType(path(slot)),
-            FrameRefusal::InputNonFinite { slot, .. } => OcError::InputNonFinite(path(slot)),
-            FrameRefusal::InputDomain { slot, .. } => OcError::InputDomain(path(slot)),
+            FrameRefusal::InputType { slot, .. } => OcError::InputType { path: path(slot) },
+            FrameRefusal::InputNonFinite { slot, .. } => {
+                OcError::InputNonFinite { path: path(slot) }
+            }
+            FrameRefusal::InputDomain { slot, .. } => OcError::InputDomain { path: path(slot) },
             FrameRefusal::SequenceExhausted => OcError::FrameSequenceExhausted,
             // `oce-cli`'s `public_errors_and_reports` test holds that every refusal is named above.
-            other => OcError::CheckedFrame(other.into()),
+            other => OcError::CheckedFrame {
+                source: other.into(),
+            },
         }
     }
 }

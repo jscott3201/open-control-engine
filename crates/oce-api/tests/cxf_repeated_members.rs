@@ -26,14 +26,14 @@ fn refused(document: &[u8]) -> Vec<(DiagCode, Option<String>, String)> {
         matches!(
             error,
             OcError::Cxf {
-                0: CxfError::Validation { .. },
+                source: CxfError::Validation { .. },
                 ..
             }
         ),
         "{error:?}"
     );
     let parsed = match oce_cxf::parse_document(document) {
-        Err(CxfError::Validation { 0: diagnostics, .. }) => diagnostics,
+        Err(CxfError::Validation { diagnostics, .. }) => diagnostics,
         other => panic!("the parse refuses it: {:?}", other.map(|_| ())),
     };
     assert_eq!(error.diagnostics(), parsed.as_slice());
@@ -99,7 +99,7 @@ fn a_modeled_key_written_twice_is_still_the_parse_error_it_was() {
     );
     let error = Engine::new().load_cxf(&document).expect_err("refused");
     let OcError::Cxf {
-        0: CxfError::Json { 0: parse, .. },
+        source: CxfError::Json { source: parse, .. },
         ..
     } = &error
     else {

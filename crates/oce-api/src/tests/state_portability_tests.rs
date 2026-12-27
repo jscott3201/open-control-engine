@@ -188,9 +188,7 @@ fn every_target_bound_class_round_trips_policy_and_refuses_each_foreign_target_c
             let parsed = image.decode().unwrap();
             assert_eq!(parsed.portability(), &image.placement);
             assert!(
-                matches!(engine.restore_state(&parsed), Err(OcError::State(
-                EngineStateError::TargetDomainMismatch { snapshot_arch, snapshot_os, target_arch, target_os }
-            )) if snapshot_arch == expected_arch && snapshot_os == expected_os
+                matches!(engine.restore_state(&parsed), Err(OcError::State { source: EngineStateError::TargetDomainMismatch { snapshot_arch, snapshot_os, target_arch, target_os } }) if snapshot_arch == expected_arch && snapshot_os == expected_os
                 && target_arch == std::env::consts::ARCH && target_os == std::env::consts::OS),
                 "{class}"
             );
@@ -226,7 +224,7 @@ fn a_placement_that_contradicts_the_identity_is_refused_and_changes_nothing() {
         image.placement = forged;
         assert!(matches!(
             engine.restore_state(&image.decode().unwrap()),
-            Err(OcError::State(EngineStateError::IncompatibleExecution { subject, .. }))
+            Err(OcError::State { source: EngineStateError::IncompatibleExecution { subject, .. } })
                 if subject == "arithmetic portability"
         ));
         assert_eq!(
@@ -294,8 +292,8 @@ fn foreign_matrix_target_snapshot_refuses_restore_when_supplied() {
         .unwrap();
     assert!(matches!(
         target.restore_state(&snapshot),
-        Err(OcError::State(
-            EngineStateError::TargetDomainMismatch { .. }
-        ))
+        Err(OcError::State {
+            source: EngineStateError::TargetDomainMismatch { .. }
+        })
     ));
 }

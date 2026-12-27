@@ -7,10 +7,12 @@ use oce_semantics::records::{Fault, MAX_ARRAY, PROPERTY, RecordBudget, RecordErr
 use std::collections::BTreeMap;
 
 pub(crate) fn invalid(id: &str, reason: &str) -> CxfError {
-    CxfError::Validation(vec![
-        Diagnostic::error(DiagCode::SemanticPlacement, format!("{PROPERTY}: {reason}"))
-            .with_subject(oce_diag::quoted_identifier(id)),
-    ])
+    CxfError::Validation {
+        diagnostics: vec![
+            Diagnostic::error(DiagCode::SemanticPlacement, format!("{PROPERTY}: {reason}"))
+                .with_subject(oce_diag::quoted_identifier(id)),
+        ],
+    }
 }
 
 pub(crate) fn diagnostic(id: &str, e: RecordError) -> Diagnostic {
@@ -35,22 +37,22 @@ pub(crate) fn read(
     b: &mut RecordBudget,
 ) -> Result<(Vec<SemanticRecord>, Projection), CxfError> {
     if v.is_string() && v.as_str().len() > MAX_ARRAY + 2 {
-        return Err(CxfError::Validation(vec![diagnostic(
-            id,
-            RecordError::new(Fault::Limit, 0, "array"),
-        )]));
+        return Err(CxfError::Validation {
+            diagnostics: vec![diagnostic(id, RecordError::new(Fault::Limit, 0, "array"))],
+        });
     }
-    let text = v.as_string().ok_or_else(|| {
-        CxfError::Validation(vec![
+    let text = v.as_string().ok_or_else(|| CxfError::Validation {
+        diagnostics: vec![
             Diagnostic::error(
                 DiagCode::SemanticShape,
                 "semantic-records: expected a JSON string",
             )
             .with_subject(oce_diag::quoted_identifier(id)),
-        ])
+        ],
     })?;
-    b.decode(&text)
-        .map_err(|e| CxfError::Validation(vec![diagnostic(id, e)]))
+    b.decode(&text).map_err(|e| CxfError::Validation {
+        diagnostics: vec![diagnostic(id, e)],
+    })
 }
 
 /// Check the outer spelling before even the generic budget visitor unescapes
@@ -60,7 +62,9 @@ pub(crate) fn preflight(bytes: &[u8]) -> Result<(), CxfError> {
         && let Err(d) = scan(bytes, None)
         && matches!(d.code, DiagCode::ResourceLimitExceeded | DiagCode::IoLimit)
     {
-        return Err(CxfError::Validation(vec![d]));
+        return Err(CxfError::Validation {
+            diagnostics: vec![d],
+        });
     }
     Ok(())
 }
@@ -246,7 +250,9 @@ pub(crate) fn write(doc: &CxfDocument) -> Result<Vec<u8>, CxfError> {
             &doc.context,
             &mut crate::authored_diagnostics::AuthoredDiagnostics::new(),
         );
-        placement(doc, &bytes, &table).map_err(|e| CxfError::Validation(vec![e]))?;
+        placement(doc, &bytes, &table).map_err(|e| CxfError::Validation {
+            diagnostics: vec![e],
+        })?;
         return Ok(bytes);
     }
     // The resolver owns first refusal: it expands subjects and visits inputs,
@@ -265,9 +271,12 @@ pub(crate) fn write(doc: &CxfDocument) -> Result<Vec<u8>, CxfError> {
         }
         if let Some(value) = n.other.remove(PROPERTY) {
             let (records, _) = read(&n.id, &value, &mut RecordBudget::default())?;
-            if let Some(text) = RecordBudget::default()
-                .encode(&records)
-                .map_err(|e| CxfError::Validation(vec![diagnostic(&n.id, e)]))?
+            if let Some(text) =
+                RecordBudget::default()
+                    .encode(&records)
+                    .map_err(|e| CxfError::Validation {
+                        diagnostics: vec![diagnostic(&n.id, e)],
+                    })?
             {
                 n.other.insert(PROPERTY, JsonText::string(&text));
             }
@@ -288,10 +297,9 @@ const MAX_OUTPUT: usize = 8 * 1024 * 1024;
 const OUTPUT_LIMIT: &str =
     "semantic-records: annotated DTO source spelling and canonical CXF output must each fit 8 MiB";
 fn limit(reason: &str) -> CxfError {
-    CxfError::Validation(vec![Diagnostic::error(
-        DiagCode::ResourceLimitExceeded,
-        reason,
-    )])
+    CxfError::Validation {
+        diagnostics: vec![Diagnostic::error(DiagCode::ResourceLimitExceeded, reason)],
+    }
 }
 impl ByteCount {
     pub(crate) fn charge(&mut self, bytes: usize) {

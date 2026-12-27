@@ -222,7 +222,9 @@ fn a_label_written_twice_on_one_node_is_refused_like_any_repeated_key() {
     );
     assert_ne!(text, MINIMAL_LOOP);
     match import_cxf(text.as_bytes(), &ResolveOptions::default()) {
-        Err(CxfError::Validation { 0: diags, .. }) => {
+        Err(CxfError::Validation {
+            diagnostics: diags, ..
+        }) => {
             assert_eq!(diags.len(), 1, "{diags:?}");
             assert_eq!(diags[0].code, DiagCode::MalformedDocument);
             assert_eq!(diags[0].subject.as_deref(), Some(ROOT));

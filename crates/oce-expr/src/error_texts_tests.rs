@@ -11,31 +11,31 @@ fn a_named_field_leaves_the_text_and_adds_no_cause() {
     for (error, text) in [
         (
             ExprError::Parse {
-                0: "trailing input after expression".to_string(),
+                detail: "trailing input after expression".to_string(),
             },
             "expression parse error: trailing input after expression",
         ),
         (
             ExprError::UnsupportedFunction {
-                0: "Modelica.Math.asin".to_string(),
+                name: "Modelica.Math.asin".to_string(),
             },
             "unsupported function in binding: Modelica.Math.asin",
         ),
         (
             ExprError::UnknownIdent {
-                0: "missing".to_string(),
+                name: "missing".to_string(),
             },
             "unknown identifier: missing",
         ),
         (
             ExprError::DomainError {
-                0: "sqrt of a negative value",
+                detail: "sqrt of a negative value",
             },
             "domain error: sqrt of a negative value",
         ),
         (
             ExprError::ShapeMismatch {
-                0: "array dimension index must be at least 1",
+                detail: "array dimension index must be at least 1",
             },
             "shape mismatch: array dimension index must be at least 1",
         ),

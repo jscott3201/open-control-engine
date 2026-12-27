@@ -43,7 +43,10 @@ fn names_and_iris_are_bounded_before_escaping_in_rejections_and_deferrals() {
                 let port = format!("\t{}{tail}", "e".repeat(507));
                 let shown_port = format!("\\u{{0009}}{}{shown_tail}", "e".repeat(507));
                 source.endpoints[endpoint].as_mut().unwrap().iri = port.into();
-                let Err(CxfError::Validation(errors)) = crate::export_with_report(&graph) else {
+                let Err(CxfError::Validation {
+                    diagnostics: errors,
+                }) = crate::export_with_report(&graph)
+                else {
                     panic!("a captured endpoint cannot be dropped");
                 };
                 assert_eq!(errors.len(), 1);
@@ -52,7 +55,7 @@ fn names_and_iris_are_bounded_before_escaping_in_rejections_and_deferrals() {
                 graph.interface = None;
             }
             let findings = match crate::export_with_report(&graph) {
-                Err(CxfError::Validation(list)) => list,
+                Err(CxfError::Validation { diagnostics: list }) => list,
                 Ok(report) => report.warnings,
                 Err(other) => panic!("{other:?}"),
             };

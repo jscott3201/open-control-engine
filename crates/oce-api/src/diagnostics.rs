@@ -421,10 +421,10 @@ impl DiagnosticCapture {
             Ok(warnings)
         } else {
             // OperationFailure captures the terminal errors once, after the listed warnings.
-            Err(
-                OcError::Validate(oce_validate::ValidationError::from_diagnostics(errors))
-                    .with_load_context(warnings),
-            )
+            Err(OcError::Validate {
+                source: oce_validate::ValidationError::from_diagnostics(errors),
+            }
+            .with_load_context(warnings))
         }
     }
 
@@ -537,7 +537,7 @@ impl DiagnosticCapture {
             }
             self.record_owned(list);
         }
-        OcError::Build(error)
+        OcError::Build { source: error }
     }
     fn finish(self) -> DiagnosticReceipt {
         let mut records = self.records.unwrap_or_default();

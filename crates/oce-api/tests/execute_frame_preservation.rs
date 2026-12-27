@@ -71,7 +71,7 @@ fn context_readiness_and_time_refusals_preserve_public_images() {
                 "dirty" => matches!(
                     error,
                     OcError::State {
-                        0: EngineStateError::PendingParameterEdits,
+                        source: EngineStateError::PendingParameterEdits,
                         ..
                     }
                 ),
@@ -127,7 +127,7 @@ fn unloaded_target_refuses_a_moved_plan_and_failed_load_preserves_a_usable_plan(
     assert!(matches!(
         target.execute_frame(plan),
         Err(OcError::State {
-            0: EngineStateError::NoLoadedModel,
+            source: EngineStateError::NoLoadedModel,
             ..
         })
     ));

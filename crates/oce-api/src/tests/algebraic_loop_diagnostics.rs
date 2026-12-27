@@ -254,7 +254,7 @@ pub(super) fn build_message(failure: &OperationFailure) -> String {
     let terminal = std::error::Error::source(failure.error())
         .and_then(|source| source.downcast_ref::<OcError>())
         .unwrap_or(failure.error());
-    let OcError::Build(build) = terminal else {
+    let OcError::Build { source: build } = terminal else {
         panic!("terminal error must be a build refusal, got {terminal:?}")
     };
     build.to_string()
@@ -403,7 +403,10 @@ fn self_loop_refusal_reports_one_algebraic_loop_error_per_member_at_schedule() {
 #[test]
 fn coded_records_leave_the_legacy_error_chain_unchanged() {
     let failure = refuse(&self_loop());
-    assert!(matches!(failure.error(), OcError::Build(_)), "{failure:?}");
+    assert!(
+        matches!(failure.error(), OcError::Build { .. }),
+        "{failure:?}"
+    );
     assert!(failure.error().diagnostics().is_empty());
     assert_eq!(failure.error().all_diagnostics().count(), 0);
     assert_eq!(failure.to_string(), failure.error().to_string());
@@ -411,7 +414,7 @@ fn coded_records_leave_the_legacy_error_chain_unchanged() {
     let legacy = Engine::new()
         .load_cxf(&self_loop())
         .expect_err("legacy load must refuse the same loop");
-    assert!(matches!(legacy, OcError::Build(_)), "{legacy:?}");
+    assert!(matches!(legacy, OcError::Build { .. }), "{legacy:?}");
     assert_eq!(legacy.to_string(), failure.error().to_string());
 }
 
@@ -469,7 +472,7 @@ fn prior_warning_and_loop_records_match_the_golden() {
     assert_eq!(failure.stage(), DiagnosticStage::Schedule);
     assert_eq!(render(failure.diagnostics()), LOOP_AFTER_WARNING_GOLDEN);
     // The warning still contextualizes the terminal failure exactly as before.
-    assert!(matches!(failure.error(), OcError::LoadContext(_)));
+    assert!(matches!(failure.error(), OcError::LoadContext { .. }));
     assert!(failure.error().diagnostics().is_empty());
     assert_eq!(failure.error().all_diagnostics().count(), 1);
 }
@@ -633,7 +636,10 @@ fn block_granularity_loop_from_cxf_names_member_instances() {
         "{}",
         records[0].message()
     );
-    assert!(matches!(failure.error(), OcError::Build(_)), "{failure:?}");
+    assert!(
+        matches!(failure.error(), OcError::Build { .. }),
+        "{failure:?}"
+    );
 }
 
 #[test]

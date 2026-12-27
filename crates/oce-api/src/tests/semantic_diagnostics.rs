@@ -119,10 +119,10 @@ fn prior_and_admitted_warnings_flatten_before_the_terminal_semantic_error() {
         .semantic_warnings(warnings(9))
         .unwrap_err()
         .with_load_context(prior);
-    assert!(matches!(error, OcError::LoadContext(_)));
+    assert!(matches!(error, OcError::LoadContext { .. }));
     assert!(matches!(
         error.source().and_then(|e| e.downcast_ref::<OcError>()),
-        Some(OcError::Validate(_))
+        Some(OcError::Validate { .. })
     ));
     let failure = OperationFailure::new(error, capture);
     assert_eq!(failure.stage(), DiagnosticStage::Semantics);
@@ -175,7 +175,7 @@ fn first_oversized_semantic_warning_leaves_validation_failure_unwrapped() {
             .semantic_warnings(vec![warning])
             .unwrap_err()
             .with_load_context(vec![]);
-        assert!(matches!(error, OcError::Validate(_)));
+        assert!(matches!(error, OcError::Validate { .. }));
         let [closing] = error.diagnostics() else {
             panic!("expected only the omission count")
         };

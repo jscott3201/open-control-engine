@@ -126,7 +126,7 @@ fn a_missing_determinant_refuses_and_never_reuses_a_prior_value() {
     // Omitting B is a refusal, never a frame that silently reuses the 2.0 seen before.
     assert!(
         matches!(engine.prepare_frame(1.0, &[(A, Value::Real(5.0))]),
-        Err(OcError::FrameMissingInput { 0: path, .. }) if path == B)
+        Err(OcError::FrameMissingInput { path, .. }) if path == B)
     );
     assert_eq!(
         before.as_bytes(),

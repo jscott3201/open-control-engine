@@ -107,7 +107,7 @@ fn deferral_warnings() -> Vec<Diagnostic> {
 
 fn rejection(graph: &ModelGraph) -> Vec<Diagnostic> {
     match export(graph) {
-        Err(CxfError::Validation { 0: diagnostics, .. }) => diagnostics,
+        Err(CxfError::Validation { diagnostics, .. }) => diagnostics,
         other => panic!("expected validation rejection, got {other:?}"),
     }
 }

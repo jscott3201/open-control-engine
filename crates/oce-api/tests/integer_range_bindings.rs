@@ -73,7 +73,7 @@ fn out_of_range_integer_parameter_bindings_refuse_the_load() {
             matches!(
                 &error,
                 OcError::Cxf {
-                    0: oce_cxf::CxfError::Validation { .. },
+                    source: oce_cxf::CxfError::Validation { .. },
                     ..
                 }
             ),

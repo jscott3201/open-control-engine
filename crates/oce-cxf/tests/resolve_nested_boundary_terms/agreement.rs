@@ -8,7 +8,7 @@ fn import(doc: &Json) -> Result<String, Vec<Diagnostic>> {
     let bytes = serde_json::to_vec(doc).unwrap();
     let (mut graph, report) =
         import_cxf(&bytes, &ResolveOptions::default()).map_err(|error| match error {
-            CxfError::Validation { 0: diagnostics, .. } => diagnostics,
+            CxfError::Validation { diagnostics, .. } => diagnostics,
             other => panic!("expected findings, got {other:?}"),
         })?;
     assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);

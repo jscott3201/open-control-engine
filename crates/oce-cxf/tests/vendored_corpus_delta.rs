@@ -134,7 +134,9 @@ fn capture(path: &Path) -> (Vec<Diagnostic>, DocCapture) {
         .unwrap_or_else(|e| panic!("vendored document {} must be readable: {e}", path.display()));
     let diags = match import_cxf(&bytes, &ResolveOptions::default()) {
         Ok((_, report)) => report.diagnostics,
-        Err(CxfError::Validation { 0: diags, .. }) => diags,
+        Err(CxfError::Validation {
+            diagnostics: diags, ..
+        }) => diags,
         Err(other) => panic!(
             "{}: non-validation import failure: {other:?}",
             path.display()
@@ -379,7 +381,9 @@ fn building_33_translation_is_refused_by_the_undefined_parameter_values() {
     let path = corpus_root()
         .join("Buildings/Utilities/Plotters/Examples/BaseClasses/CoolingCoilValve.jsonld");
     let bytes = std::fs::read(&path).expect("vendored Building 33 translation is readable");
-    let Err(CxfError::Validation { 0: diags, .. }) = import_cxf(&bytes, &ResolveOptions::default())
+    let Err(CxfError::Validation {
+        diagnostics: diags, ..
+    }) = import_cxf(&bytes, &ResolveOptions::default())
     else {
         panic!("the vendored CoolingCoilValve translation is refused until issue #760 is closed");
     };

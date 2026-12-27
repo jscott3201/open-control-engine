@@ -356,7 +356,7 @@ fn a_summary_with_no_refusal_is_exactly_a_blob_the_decoder_accepts() {
     assert!(matches!(
         oce_api::inspect_blob(&bytes),
         Err(OcError::Blob {
-            0: BlobError::UnknownClass { class: 0, .. },
+            source: BlobError::UnknownClass { class: 0, .. },
             ..
         })
     ));

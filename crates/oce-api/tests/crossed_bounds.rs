@@ -162,7 +162,7 @@ fn equal_bounds_load_and_admit_exactly_that_value() {
                 assert!(
                     matches!(
                         engine.prepare_frame(0.0, &[(A, Value::Real(value)), (B, Value::Real(0.0))]),
-                        Err(OcError::InputDomain { 0: p, .. }) if p == A
+                        Err(OcError::InputDomain { path: p, .. }) if p == A
                     ),
                     "{edits:?} {value}"
                 );

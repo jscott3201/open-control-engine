@@ -252,7 +252,7 @@ fn version_refusal_names_both_versions_and_wraps_into_the_facade_error() {
     let facade = OcError::from(error);
     assert!(matches!(
         facade,
-        OcError::State { 0: EngineStateError::EngineVersionMismatch { found: f, expected: e, .. }, .. }
+        OcError::State { source: EngineStateError::EngineVersionMismatch { found: f, expected: e, .. }, .. }
             if f == found && e == ENGINE_VERSION
     ));
 }
@@ -269,7 +269,7 @@ fn host_restore_path_stops_at_decode_for_another_version_and_commits_this_one() 
     for found in [patch_differs(), minor_differs(), major_differs()] {
         match restore_from_bytes(&mut target, &restamp(&genuine, found)) {
             Err(OcError::State {
-                0:
+                source:
                     EngineStateError::EngineVersionMismatch {
                         found: named,
                         expected,
@@ -290,7 +290,7 @@ fn host_restore_path_stops_at_decode_for_another_version_and_commits_this_one() 
     assert!(matches!(
         restore_from_bytes(&mut target, &genuine),
         Err(OcError::State {
-            0: EngineStateError::DurableTargetAdvanced,
+            source: EngineStateError::DurableTargetAdvanced,
             ..
         })
     ));
@@ -337,7 +337,7 @@ fn version_field_patched_with_a_new_trailer_is_another_program() {
         );
         match target.restore_state(&snapshot) {
             Err(OcError::State {
-                0:
+                source:
                     EngineStateError::ProgramMismatch {
                         snapshot: found,
                         target: held,

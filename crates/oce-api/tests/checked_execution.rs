@@ -194,7 +194,7 @@ fn checked_restore_refuses_a_non_finite_reference_output_before_installation() {
             checked.restore_checkpoint(&checkpoint)
         };
         assert!(matches!(result,
-            Err(OcError::State { 0: EngineStateError::Numeric { fault: NumericFault {
+            Err(OcError::State { source: EngineStateError::Numeric { fault: NumericFault {
                 kind: NumericKind::PositiveInfinity, origin: NumericOrigin::Block {
                     pass: NumericPass::StateEntry, class: "CDL.Reals.Divide", site: NumericSite::Output(0), ..
                 }, ..
@@ -216,7 +216,7 @@ fn ordinary_and_receipted_load_name_each_zero_input_extremum_before_install() {
         let bytes = reference.compile_blob().unwrap().bytes;
         Executable::from_blob(&bytes).unwrap();
         assert!(matches!(CheckedExecutable::from_blob(&bytes),
-            Err(CheckedBlobError::Checked { 0: CheckedLoadError::EmptyExtremum { class: found, index: 0, .. }, .. }) if found == class));
+            Err(CheckedBlobError::Checked { source: CheckedLoadError::EmptyExtremum { class: found, index: 0, .. }, .. }) if found == class));
         let mut checked = loaded(ExecutionMode::Checked);
         let before = checked.state_snapshot().unwrap();
         for receipt in [false, true] {
@@ -268,7 +268,9 @@ fn checked_errors_bound_and_escape_the_displayed_iri_but_retain_its_identity() {
     let mut load = engine.load_cxf(pulse_overflow().as_bytes()).unwrap_err();
     let OcError::CheckedLoad {
         subject: load_subject,
-        reason: CheckedLoadError::Numeric { 0: load_fault, .. },
+        reason: CheckedLoadError::Numeric {
+            source: load_fault, ..
+        },
         ..
     } = &mut load
     else {
@@ -279,7 +281,7 @@ fn checked_errors_bound_and_escape_the_displayed_iri_but_retain_its_identity() {
         .restore_state(&overflowed().state_snapshot().unwrap())
         .unwrap_err();
     let OcError::State {
-        0:
+        source:
             EngineStateError::Numeric {
                 subject: restore_subject,
                 fault: restore_fault,
@@ -349,7 +351,7 @@ fn a_pulse_overflow_during_seeding_is_refused_by_all_checked_loaders() {
     let blob = reference.compile_blob().unwrap();
     Executable::from_blob(&blob.bytes).unwrap();
     let Err(CheckedBlobError::Checked {
-        0: CheckedLoadError::Numeric { 0: seed, .. },
+        source: CheckedLoadError::Numeric { source: seed, .. },
         ..
     }) = CheckedExecutable::from_blob(&blob.bytes)
     else {
@@ -385,7 +387,7 @@ fn a_pulse_overflow_during_seeding_is_refused_by_all_checked_loaders() {
             "checked load at http://example.org#S.blk: positive infinity in CDL.Reals.Sources.Pulse (block 0), seed, output port 0"
         );
         assert!(
-            matches!(error, OcError::CheckedLoad { reason: CheckedLoadError::Numeric { 0: fault, .. }, subject: Some(iri), .. } if fault == seed && &*iri == "http://example.org#S.blk")
+            matches!(error, OcError::CheckedLoad { reason: CheckedLoadError::Numeric { source: fault, .. }, subject: Some(iri), .. } if fault == seed && &*iri == "http://example.org#S.blk")
         );
         assert_eq!(
             checked.state_snapshot().unwrap().as_bytes(),

@@ -327,7 +327,7 @@ fn duplicate_keys_and_namespace_excerpts_escape_before_display() {
     assert_eq!(
         err.kind,
         expected!(ImportErrorKind::NotStrictJson {
-            0: expected!(oce_author::StrictJson::DuplicateKey { key: shown })
+            source: expected!(oce_author::StrictJson::DuplicateKey { key: shown })
         })
     );
     let mut doc = golden();

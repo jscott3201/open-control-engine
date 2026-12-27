@@ -26,6 +26,8 @@ pub type Reader<'a> = dyn Fn(&str) -> Option<String> + 'a;
 pub struct Variant {
     pub name: String,
     pub has_fields: bool,
+    /// Whether the fields have no names, so that a host takes them by their numbers.
+    pub unnamed: bool,
     pub non_exhaustive: bool,
 }
 
@@ -78,8 +80,8 @@ pub struct Scan {
     pub returned_by_implementers: BTreeMap<(String, String), BTreeSet<String>>,
     /// `(crate, new name)` to what it stands for, for every `use ... as ...`.
     renames: BTreeMap<(String, String), String>,
-    /// `(crate, name)` to what it stands for, for every `pub use` in the root of a crate.
-    exports: BTreeMap<(String, String), String>,
+    /// `(module, name)` to what it stands for, for every `use` in a module.
+    imports: BTreeMap<(String, String), String>,
     /// Every `match` over the cases of an enum.
     pub matches: Vec<Match>,
 }
@@ -132,42 +134,68 @@ impl Scan {
         }
     }
 
-    /// The public types that `name` can mean in `krate`. A path that starts with another crate
-    /// means what that crate hands out, whatever `krate` has under the same name, and nothing when
-    /// that crate was not read (`std`). Any other name means a type of `krate`, else what an import
-    /// there gives that name, else every type that has it.
+    /// The public types that `name` can mean in `krate`. A path that starts at the root of a crate
+    /// means the type in the module that it names, or what that module imports under the name, and
+    /// nothing when the crate was not read (`std`). Any other name goes by its last part.
     pub fn named(&self, krate: &str, name: &str) -> Vec<&PublicType> {
-        let (from, last) = match name.rsplit_once("::") {
-            None => (krate, name),
-            Some((before, last)) => {
-                let first = before.split("::").next().unwrap_or(before);
-                let own = matches!(first, "crate" | "self" | "super")
-                    || self.modules.contains(&(krate.to_owned(), first.to_owned()));
-                match self.crates.get(&first.replace('_', "-")) {
-                    _ if own => (krate, last),
-                    Some(other) => (other.as_str(), last),
-                    None => return Vec::new(),
-                }
-            }
+        self.follow(krate, name, &mut BTreeSet::new())
+    }
+
+    /// [`Scan::named`] with the names on the way, because two modules can import from each other.
+    fn follow(
+        &self,
+        krate: &str,
+        name: &str,
+        seen: &mut BTreeSet<(String, String)>,
+    ) -> Vec<&PublicType> {
+        if !seen.insert((krate.to_owned(), name.to_owned())) {
+            return Vec::new();
+        }
+        let Some((before, last)) = name.rsplit_once("::") else {
+            return self.by_name(krate, name, seen);
         };
-        let key = (from.to_owned(), last.to_owned());
-        if from != krate
-            && let Some(path) = self.exports.get(&key)
-        {
-            let handed_on = self.named(from, path);
+        let mut modules = before.split("::");
+        let first = modules.next().unwrap_or(before);
+        let from = if first == "crate" {
+            krate
+        } else if self.modules.contains(&(krate.to_owned(), first.to_owned())) {
+            return self.by_name(krate, last, seen); // a module that a `use ...::*` brings in
+        } else if let Some(other) = self.crates.get(&first.replace('_', "-")) {
+            other
+        } else {
+            return Vec::new();
+        };
+        let module = modules.fold(from.to_owned(), |all, module| format!("{all}::{module}"));
+        let path = format!("{module}::{last}");
+        if let Some(found) = self.types.iter().find(|found| found.path == path) {
+            return vec![found];
+        }
+        if let Some(path) = self.imports.get(&(module, last.to_owned())) {
+            let handed_on = self.follow(from, path, seen);
             if !handed_on.is_empty() {
                 return handed_on;
             }
         }
-        let of = |found: &&PublicType| found.krate == from && found.name == last;
+        self.by_name(from, last, seen)
+    }
+
+    /// The types of `krate` with the name `name`, else what an import there gives that name, else
+    /// every type that has it.
+    fn by_name(
+        &self,
+        krate: &str,
+        name: &str,
+        seen: &mut BTreeSet<(String, String)>,
+    ) -> Vec<&PublicType> {
+        let of = |found: &&PublicType| found.krate == krate && found.name == name;
         let here: Vec<_> = self.types.iter().filter(of).collect();
         if !here.is_empty() {
             return here;
         }
-        if let Some(path) = self.renames.get(&key) {
-            return self.named(from, path);
+        if let Some(path) = self.renames.get(&(krate.to_owned(), name.to_owned())) {
+            return self.follow(krate, path, seen);
         }
-        self.types.iter().filter(|t| t.name == last).collect()
+        self.types.iter().filter(|t| t.name == name).collect()
     }
 }
 
@@ -183,7 +211,7 @@ impl Walk<'_> {
     fn file(&mut self, module: &str, path: &str, children: &str) {
         let text = (self.read)(path).unwrap_or_else(|| panic!("{module} has no file {path}"));
         let mut file = syn::parse_file(&text).unwrap_or_else(|error| panic!("{path}: {error}"));
-        imports::write_out(&mut file);
+        imports::write_out(&mut file, module);
         let found = matches::matches(self.krate, path, &file, only_in_tests);
         self.scan.matches.extend(found);
         self.items(module, path, children, &file.items);
@@ -216,6 +244,7 @@ impl Walk<'_> {
                     let variants = declared.variants.iter().map(|variant| Variant {
                         name: variant.ident.to_string(),
                         has_fields: !variant.fields.is_empty(),
+                        unnamed: matches!(variant.fields, Fields::Unnamed(_)),
                         non_exhaustive: has(&variant.attrs, "non_exhaustive"),
                     });
                     let shape = Shape::Enum(variants.collect());
@@ -351,17 +380,17 @@ impl Walk<'_> {
     }
 
     fn import(&mut self, module: &str, import: &syn::ItemUse) {
-        let exported = module == self.krate && is_public(&import.vis);
         imports::each_name(&import.tree, &mut |name, path| {
-            let renamed = name != "*" && path.last() != Some(&name);
-            let key = (self.krate.to_owned(), name);
+            if name == "*" {
+                return;
+            }
+            let renamed = path.last() != Some(&name);
             let path = path.join("::");
             if renamed {
-                self.scan.renames.insert(key.clone(), path.clone());
+                let key = (self.krate.to_owned(), name.clone());
+                self.scan.renames.insert(key, path.clone());
             }
-            if exported {
-                self.scan.exports.insert(key, path);
-            }
+            self.scan.imports.insert((module.to_owned(), name), path);
         });
     }
 }

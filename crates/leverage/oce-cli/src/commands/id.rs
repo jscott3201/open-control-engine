@@ -205,9 +205,7 @@ pub(crate) fn document(
         ..
     } = match emit_validated(&parsed.sequence, &options) {
         Ok(validated) => validated,
-        Err(EmitError::Invalid {
-            0: mut findings, ..
-        }) => {
+        Err(EmitError::Invalid { mut findings, .. }) => {
             if let Some(spans) = &parsed.spans {
                 spans.apply(&parsed.sequence, &mut findings);
             }

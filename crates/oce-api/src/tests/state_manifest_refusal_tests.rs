@@ -346,7 +346,7 @@ fn every_manifest_field_refuses_deterministically_without_mutating_the_engine() 
                 assert!(
                     matches!(
                         &result,
-                        Err(OcError::State(EngineStateError::ProgramMismatch { snapshot, target }))
+                        Err(OcError::State { source: EngineStateError::ProgramMismatch { snapshot, target } })
                             if snapshot.identity == identity
                                 && target.identity == before.program_identity()
                                 && snapshot.model_id == before.model_id()

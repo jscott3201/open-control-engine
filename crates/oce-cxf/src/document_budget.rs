@@ -158,7 +158,9 @@ enum Budget {
 /// Refuse `bytes` when it crosses one of `limits`.
 fn refuse_past(bytes: &[u8], limits: Limits) -> Result<(), CxfError> {
     match crossed(bytes, limits) {
-        Some(budget) => Err(CxfError::Validation(vec![refusal(budget, limits)])),
+        Some(budget) => Err(CxfError::Validation {
+            diagnostics: vec![refusal(budget, limits)],
+        }),
         None => Ok(()),
     }
 }

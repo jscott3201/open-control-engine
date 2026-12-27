@@ -404,7 +404,7 @@ fn driver_errors_surface_facade_unknown_point_before_any_silent_trace() {
     let err = drive_trace(FREE_ADD.as_bytes(), &config, &reference)
         .expect_err("unknown output must propagate as a typed facade error");
     assert!(
-        matches!(err, DriverError::Engine(OcError::UnknownPoint { 0: point, .. })
+        matches!(err, DriverError::Engine(OcError::UnknownPoint { path: point, .. })
         if point == "http://example.org#DriverAdd.noSuchOutput")
     );
 }

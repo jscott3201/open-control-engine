@@ -297,7 +297,7 @@ fn the_parity_bypass_refuses_an_incomplete_probe_list() {
     )
     .unwrap();
     assert!(matches!(emit_unchecked(&seq, &EmitOptions::default()),
-        Err(crate::EmitError::Invalid(fs)) if fs.len() == 1 && fs[0].code == crate::RESOURCE_LIMIT_EXCEEDED));
+        Err(crate::EmitError::Invalid { findings: fs }) if fs.len() == 1 && fs[0].code == crate::RESOURCE_LIMIT_EXCEEDED));
 }
 
 #[test]

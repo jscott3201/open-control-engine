@@ -152,9 +152,9 @@ pub fn parse_text_with_spans(text: &str) -> Result<(Sequence, SourceMap), ParseE
                 _ => parsed.1.sequence,
             };
             match detail {
-                crate::EvidenceError::Record(e) => ParseError::from_record(at, e),
-                crate::EvidenceError::Io(e) => ParseError::from_io(at, e),
-                crate::EvidenceError::Invalid(reason) => {
+                crate::EvidenceError::Record { source: e } => ParseError::from_record(at, e),
+                crate::EvidenceError::Io { source: e } => ParseError::from_io(at, e),
+                crate::EvidenceError::Invalid { problem: reason } => {
                     ParseError::new(STRAY_TOKEN, at, format!("{subject}: {reason}"))
                 }
             }

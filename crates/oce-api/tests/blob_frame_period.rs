@@ -82,7 +82,12 @@ fn declared_refusal(bytes: &[u8], requested: Option<FramePeriod>) -> Option<Blob
             assert_eq!(checked.declared_frame_period(), requested);
             None
         }
-        (Err(live), Err(CheckedBlobError::Decode { 0: checked, .. })) => {
+        (
+            Err(live),
+            Err(CheckedBlobError::Decode {
+                source: checked, ..
+            }),
+        ) => {
             assert_eq!(live, checked);
             Some(live)
         }

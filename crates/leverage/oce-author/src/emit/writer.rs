@@ -54,7 +54,9 @@ fn write_guard(
                 |detail| {
                     let mut findings = Findings::default();
                     findings.error(anchor, INVALID_GUARD, name, detail);
-                    EmitError::Invalid(findings.finish())
+                    EmitError::Invalid {
+                        findings: findings.finish(),
+                    }
                 },
             )?;
         entries.push(("S231:isConditionalComponent".into(), Json::boolean(true)));
@@ -244,8 +246,14 @@ fn write_io(
     let refuse = |e| {
         let mut findings = Findings::default();
         let fault = crate::IoFault::new(iri, e);
-        findings.evidence(at, subject.into(), crate::EvidenceError::Io(fault));
-        EmitError::Invalid(findings.finish())
+        findings.evidence(
+            at,
+            subject.into(),
+            crate::EvidenceError::Io { source: fault },
+        );
+        EmitError::Invalid {
+            findings: findings.finish(),
+        }
     };
     if let (Json::Obj(entries), Some(raw)) = (node, settings.map_err(refuse)?) {
         let size = crate::json::wire_string_len(&raw);
@@ -388,9 +396,13 @@ fn boundary_node(
         findings.evidence(
             at,
             boundary.name.to_string(),
-            crate::EvidenceError::Record(crate::RecordFault::new(iri.to_owned(), e)),
+            crate::EvidenceError::Record {
+                source: crate::RecordFault::new(iri.to_owned(), e),
+            },
         );
-        EmitError::Invalid(findings.finish())
+        EmitError::Invalid {
+            findings: findings.finish(),
+        }
     })? {
         entries.push((oce_api::semantic::PROPERTY.to_owned(), Json::str(&array)));
     }

@@ -63,7 +63,7 @@ impl TargetLimit {
 impl From<TargetLimit> for PrintError {
     fn from(limit: TargetLimit) -> Self {
         if let Some(fault) = limit.io {
-            return Self::Io(*fault);
+            return Self::Io { source: *fault };
         }
         Self::Unspellable {
             subject: limit.subject,

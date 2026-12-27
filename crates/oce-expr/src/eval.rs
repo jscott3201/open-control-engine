@@ -139,7 +139,9 @@ fn eval_node_unchecked(ast: &ExprAst, scope: &dyn Scope) -> Result<EvalResult, E
                 crate::fuel::charge(a.len())?;
                 Ok(EvalResult::Array(a.canonicalized_clone()))
             }
-            None => Err(ExprError::UnknownIdent(name.to_string())),
+            None => Err(ExprError::UnknownIdent {
+                name: name.to_string(),
+            }),
         },
         other => Ok(EvalResult::Scalar(eval_scalar(other, scope)?)),
     }
@@ -207,7 +209,9 @@ fn eval_scalar_unchecked(ast: &ExprAst, scope: &dyn Scope) -> Result<Value, Expr
 fn eval_enum_ref(name: &str, scope: &dyn Scope) -> Result<Value, ExprError> {
     let (class_name, literal) = name
         .rsplit_once('.')
-        .ok_or_else(|| ExprError::UnknownIdent(name.to_owned()))?;
+        .ok_or_else(|| ExprError::UnknownIdent {
+            name: name.to_owned(),
+        })?;
     let class = scope.enum_class(class_name).ok_or_else(|| {
         // The class is resolved by its canonical path alone (issue #762); a path whose last
         // segment names a known enumeration is refused naming the spelling expected.
@@ -217,22 +221,27 @@ fn eval_enum_ref(name: &str, scope: &dyn Scope) -> Result<Value, ExprError> {
                 canonical: row.qualified_path,
                 member: literal.to_owned(),
             },
-            None => ExprError::UnknownIdent(class_name.to_owned()),
+            None => ExprError::UnknownIdent {
+                name: class_name.to_owned(),
+            },
         }
     })?;
     let ordinal = scope
         .enum_ordinal(class, literal)
-        .ok_or_else(|| ExprError::UnknownIdent(name.to_owned()))?;
+        .ok_or_else(|| ExprError::UnknownIdent {
+            name: name.to_owned(),
+        })?;
     Ok(Value::Enum { class, ordinal })
 }
 
 fn eval_unary(op: UnOp, v: &Value) -> Result<Value, ExprError> {
     match op {
         UnOp::Neg => match num_of(v)? {
-            Num::I(i) => Ok(Value::Integer(
-                i.checked_neg()
-                    .ok_or(ExprError::DomainError("integer overflow in unary minus"))?,
-            )),
+            Num::I(i) => Ok(Value::Integer(i.checked_neg().ok_or(
+                ExprError::DomainError {
+                    detail: "integer overflow in unary minus",
+                },
+            )?)),
             Num::R(r) => Ok(real(-r)),
         },
         UnOp::Not => Ok(Value::Boolean(!bool_of(v)?)),
@@ -324,9 +333,9 @@ fn arith(op: BinOp, a: Num, b: Num) -> Result<Value, ExprError> {
                 BinOp::Sub => x.checked_sub(y),
                 _ => x.checked_mul(y),
             };
-            Ok(Value::Integer(
-                r.ok_or(ExprError::DomainError("integer overflow"))?,
-            ))
+            Ok(Value::Integer(r.ok_or(ExprError::DomainError {
+                detail: "integer overflow",
+            })?))
         }
         _ => {
             let (x, y) = (a.as_f64(), b.as_f64());
@@ -434,18 +443,19 @@ fn eval_scalar_call(b: Builtin, vals: &[Value]) -> Result<Value, ExprError> {
         (Builtin::Rem, [x, y]) => builtin_rem(num_of(x)?, num_of(y)?),
         (Builtin::MinScalar, [x, y]) => Ok(min_max(num_of(x)?, num_of(y)?, true)),
         (Builtin::MaxScalar, [x, y]) => Ok(min_max(num_of(x)?, num_of(y)?, false)),
-        _ => Err(ExprError::DomainError(
-            "built-in called with the wrong arity",
-        )),
+        _ => Err(ExprError::DomainError {
+            detail: "built-in called with the wrong arity",
+        }),
     }
 }
 
 fn builtin_abs(v: &Value) -> Result<Value, ExprError> {
     match num_of(v)? {
-        Num::I(i) => Ok(Value::Integer(
-            i.checked_abs()
-                .ok_or(ExprError::DomainError("integer overflow in abs"))?,
-        )),
+        Num::I(i) => Ok(Value::Integer(i.checked_abs().ok_or(
+            ExprError::DomainError {
+                detail: "integer overflow in abs",
+            },
+        )?)),
         Num::R(r) => Ok(real(r.abs())),
     }
 }
@@ -466,7 +476,9 @@ fn builtin_sign(n: Num) -> i64 {
 fn builtin_sqrt(n: Num) -> Result<Value, ExprError> {
     let f = n.as_f64();
     if f < 0.0 {
-        Err(ExprError::DomainError("sqrt of a negative value"))
+        Err(ExprError::DomainError {
+            detail: "sqrt of a negative value",
+        })
     } else {
         Ok(real(math::sqrt(f)))
     }
@@ -496,9 +508,9 @@ fn builtin_integer(n: Num) -> Result<i64, ExprError> {
                 // In range and integral, so the cast is exact.
                 Ok(floored as i64)
             } else {
-                Err(ExprError::DomainError(
-                    "integer() argument is outside the Integer range [-2^63, 2^63)",
-                ))
+                Err(ExprError::DomainError {
+                    detail: "integer() argument is outside the Integer range [-2^63, 2^63)",
+                })
             }
         }
     }
@@ -513,7 +525,9 @@ fn builtin_div(x: Num, y: Num) -> Result<Value, ExprError> {
             }
             a.checked_div(b)
                 .map(Value::Integer)
-                .ok_or(ExprError::DomainError("integer overflow in div"))
+                .ok_or(ExprError::DomainError {
+                    detail: "integer overflow in div",
+                })
         }
         _ => {
             let (a, b) = (x.as_f64(), y.as_f64());
@@ -559,7 +573,9 @@ fn builtin_rem(x: Num, y: Num) -> Result<Value, ExprError> {
             }
             a.checked_rem(b)
                 .map(Value::Integer)
-                .ok_or(ExprError::DomainError("integer overflow in rem"))
+                .ok_or(ExprError::DomainError {
+                    detail: "integer overflow in rem",
+                })
         }
         _ => {
             let (a, b) = (x.as_f64(), y.as_f64());

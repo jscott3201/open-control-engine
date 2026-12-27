@@ -184,7 +184,7 @@ fn empty_array_edge_normalizes_to_absent() {
 #[test]
 fn parse_document_rejects_invalid_json() {
     let err = parse_document(b"{ this is not json").unwrap_err();
-    assert!(matches!(err, CxfError::Json(_)));
+    assert!(matches!(err, CxfError::Json { .. }));
 }
 
 #[test]
@@ -194,6 +194,6 @@ fn cxf_error_validation_wraps_shared_diagnostics() {
         oce_diag::DiagCode::DuplicateId,
         "duplicate @id",
     )];
-    let err = CxfError::Validation(diags);
+    let err = CxfError::Validation { diagnostics: diags };
     assert!(err.to_string().contains("1 diagnostic"));
 }

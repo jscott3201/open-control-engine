@@ -197,17 +197,17 @@ fn caller_order_duplicates_and_first_error_are_preserved() {
 
     assert!(matches!(
         engine.watch(&["conn#0", "bogus", "conn#4"]),
-        Err(OcError::UnknownPoint(path)) if path == "bogus"
+        Err(OcError::UnknownPoint { path }) if path == "bogus"
     ));
     assert!(matches!(
         engine.watch(&["bogus-a", "bogus-b"]),
-        Err(OcError::UnknownPoint(path)) if path == "bogus-a"
+        Err(OcError::UnknownPoint { path }) if path == "bogus-a"
     ));
     // Reverse-sorted pair: distinguishes caller order from alphabetical order (a resolver
     // erroring over a sorted copy of the keys passes the pair above but names bogus-a here).
     assert!(matches!(
         engine.watch(&["bogus-b", "bogus-a"]),
-        Err(OcError::UnknownPoint(path)) if path == "bogus-b"
+        Err(OcError::UnknownPoint { path }) if path == "bogus-b"
     ));
     assert_eq!(
         engine.model.connectors[1].dir,
@@ -216,7 +216,7 @@ fn caller_order_duplicates_and_first_error_are_preserved() {
     );
     assert!(matches!(
         engine.watch(&["conn#1"]),
-        Err(OcError::UnknownPoint(path)) if path == "conn#1"
+        Err(OcError::UnknownPoint { path }) if path == "conn#1"
     ));
     assert!(
         engine
@@ -228,7 +228,7 @@ fn caller_order_duplicates_and_first_error_are_preserved() {
     let unloaded = Engine::new();
     assert!(matches!(
         unloaded.watch(&["conn#0"]),
-        Err(OcError::UnknownPoint(path)) if path == "conn#0"
+        Err(OcError::UnknownPoint { path }) if path == "conn#0"
     ));
 }
 

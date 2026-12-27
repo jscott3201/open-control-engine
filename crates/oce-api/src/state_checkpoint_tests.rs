@@ -80,7 +80,7 @@ fn a_refused_capture_leaves_the_checkpoint_it_was_given_bit_for_bit() {
     type Spoil = fn(&mut Engine);
     fn state(error: &OcError) -> &EngineStateError {
         match error {
-            OcError::State(error) => error,
+            OcError::State { source: error } => error,
             other => panic!("{other:?}"),
         }
     }
@@ -132,7 +132,9 @@ fn a_refused_capture_leaves_the_checkpoint_it_was_given_bit_for_bit() {
         let before = contents(&kept);
         assert!(matches!(
             Engine::with_execution_mode(mode).checkpoint_into(&mut kept),
-            Err(OcError::State(EngineStateError::NoLoadedModel))
+            Err(OcError::State {
+                source: EngineStateError::NoLoadedModel
+            })
         ));
         assert_eq!(contents(&kept), before);
         for (name, document, spoil, refusal) in cases {
@@ -181,12 +183,16 @@ fn a_program_whose_manifest_passes_the_cap_captures_encodes_and_restores() {
         let before = bytes(&other);
         assert!(matches!(
             other.restore_checkpoint(&kept),
-            Err(OcError::State(EngineStateError::ProgramMismatch { .. }))
+            Err(OcError::State {
+                source: EngineStateError::ProgramMismatch { .. }
+            })
         ));
         assert_eq!(bytes(&other), before);
         assert!(matches!(
             source.program_manifest(),
-            Err(OcError::State(EngineStateError::SnapshotTooLarge { .. }))
+            Err(OcError::State {
+                source: EngineStateError::SnapshotTooLarge { .. }
+            })
         ));
     }
 }
@@ -396,7 +402,9 @@ fn a_program_with_its_state_slots_elsewhere_refuses_the_checkpoint() {
     let before = bytes(&target);
     assert!(matches!(
         target.restore_checkpoint(&checkpoint),
-        Err(OcError::State(EngineStateError::ProgramMismatch { .. }))
+        Err(OcError::State {
+            source: EngineStateError::ProgramMismatch { .. }
+        })
     ));
     assert_eq!(bytes(&target), before);
     assert_eq!(first_difference(&source, &target), "state slots");
@@ -428,9 +436,9 @@ fn children_of_one_seed_with_different_parameters_refuse_each_others_checkpoints
                         [from, to].map(|index| engines[index].program().unwrap().identity);
                     assert!(
                         matches!(&restored,
-                            Err(OcError::State(EngineStateError::ProgramMismatch {
+                            Err(OcError::State { source: EngineStateError::ProgramMismatch {
                                 snapshot: theirs, target: ours,
-                            })) if (theirs.identity, ours.identity) == (snapshot, target)),
+                            } }) if (theirs.identity, ours.identity) == (snapshot, target)),
                         "{from} into {to}: {restored:?}"
                     );
                     assert_eq!(
@@ -463,7 +471,9 @@ fn a_checkpoint_from_before_an_edited_resume_no_longer_restores_and_still_encode
         tune(&mut engine, GAIN, Value::Real(3.0));
         assert!(matches!(
             engine.restore_checkpoint(&kept),
-            Err(OcError::State(EngineStateError::ProgramMismatch { .. }))
+            Err(OcError::State {
+                source: EngineStateError::ProgramMismatch { .. }
+            })
         ));
         assert_eq!(kept.to_snapshot().unwrap().as_bytes(), snapshot);
         // The next capture into it belongs to the edited program.

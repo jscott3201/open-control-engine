@@ -127,10 +127,16 @@ pub enum ImportErrorKind {
     },
     /// The strict reader refused the bytes.
     #[non_exhaustive]
-    NotStrictJson(StrictJson),
+    NotStrictJson {
+        /// What the reader refused.
+        source: StrictJson,
+    },
     /// A v0 depth, list length or string length bound.
     #[non_exhaustive]
-    LimitExceeded(Limit),
+    LimitExceeded {
+        /// The bound that the document is over.
+        source: Limit,
+    },
     /// A property, top-level key or `@context` term the form does not define.
     #[non_exhaustive]
     UnknownKey {
@@ -240,12 +246,18 @@ pub enum ImportErrorKind {
     MalformedConnection,
     /// A boundary record failed the shared codec.
     #[non_exhaustive]
-    Record(crate::RecordFault),
+    Record {
+        /// The record and what is wrong with it.
+        source: crate::RecordFault,
+    },
     /// The reserved property is aliased or outside a boundary declaration.
     SemanticPlacement,
     /// Engineering settings failed admission.
     #[non_exhaustive]
-    Io(crate::IoFault),
+    Io {
+        /// The settings and what is wrong with them.
+        source: crate::IoFault,
+    },
 }
 
 /// Every [`ImportErrorKind::code`], in declaration order.
@@ -292,8 +304,8 @@ impl ImportErrorKind {
     pub fn code(&self) -> &'static str {
         match self {
             Self::TooLarge { .. } => "too-large",
-            Self::NotStrictJson(_) => "not-strict-json",
-            Self::LimitExceeded(_) => "limit-exceeded",
+            Self::NotStrictJson { .. } => "not-strict-json",
+            Self::LimitExceeded { .. } => "limit-exceeded",
             Self::UnknownKey { .. } => "unknown-key",
             Self::NamespaceMismatch { .. } => "namespace-mismatch",
             Self::MissingKey { .. } => "missing-key",
@@ -322,8 +334,8 @@ impl ImportErrorKind {
             Self::ArrayShape => "array-shape",
             Self::StringValue => "string-value",
             Self::MalformedConnection => "malformed-connection",
-            Self::Io(_) => crate::IO_SETTINGS,
-            Self::Record(_) => crate::SEMANTIC_RECORD,
+            Self::Io { .. } => crate::IO_SETTINGS,
+            Self::Record { .. } => crate::SEMANTIC_RECORD,
             Self::SemanticPlacement => "semantic-placement",
         }
     }
@@ -335,8 +347,8 @@ impl fmt::Display for ImportErrorKind {
             Self::TooLarge { bytes, limit } => {
                 write!(f, "the document is {bytes} bytes; at most {limit} are read")
             }
-            Self::NotStrictJson(why) => write!(f, "not strict JSON: {why}"),
-            Self::LimitExceeded(limit) => write!(f, "over a read bound: {limit}"),
+            Self::NotStrictJson { source } => write!(f, "not strict JSON: {source}"),
+            Self::LimitExceeded { source } => write!(f, "over a read bound: {source}"),
             Self::UnknownKey { key } => write!(f, "`{key}` is not defined here"),
             Self::NamespaceMismatch {
                 term,
@@ -440,8 +452,8 @@ impl fmt::Display for ImportErrorKind {
                 f.write_str("the array's sizes, rank or catalog template disagree with its value")
             }
             Self::StringValue => f.write_str("a v0 string parameter value is not carried"),
-            Self::Io(e) => e.fmt(f),
-            Self::Record(e) => e.fmt(f),
+            Self::Io { source } => source.fmt(f),
+            Self::Record { source } => source.fmt(f),
             Self::SemanticPlacement => {
                 f.write_str("use the literal semantic property only on a root boundary")
             }
@@ -507,10 +519,14 @@ mod tests {
     fn every_kind() -> Vec<ImportErrorKind> {
         let all = vec![
             ImportErrorKind::TooLarge { bytes: 1, limit: 0 },
-            ImportErrorKind::NotStrictJson(StrictJson::Syntax {
-                detail: String::new(),
-            }),
-            ImportErrorKind::LimitExceeded(Limit::Depth { limit: 8 }),
+            ImportErrorKind::NotStrictJson {
+                source: StrictJson::Syntax {
+                    detail: String::new(),
+                },
+            },
+            ImportErrorKind::LimitExceeded {
+                source: Limit::Depth { limit: 8 },
+            },
             ImportErrorKind::UnknownKey { key: String::new() },
             ImportErrorKind::NamespaceMismatch {
                 term: String::new(),
@@ -553,24 +569,24 @@ mod tests {
             ImportErrorKind::ArrayShape,
             ImportErrorKind::StringValue,
             ImportErrorKind::MalformedConnection,
-            ImportErrorKind::Record(crate::RecordFault {
-                subject: "urn:s.u".into(),
-                kind: oce_api::semantic::Fault::Shape,
-                ordinal: 0,
-                field: "format",
-            }),
+            ImportErrorKind::Record {
+                source: crate::RecordFault {
+                    subject: "urn:s.u".into(),
+                    kind: oce_api::semantic::Fault::Shape,
+                    ordinal: 0,
+                    field: "format",
+                },
+            },
             ImportErrorKind::SemanticPlacement,
-            ImportErrorKind::Io(crate::IoFault::at(
-                "document",
-                crate::IoFaultKind::Placement,
-                "io",
-            )),
+            ImportErrorKind::Io {
+                source: crate::IoFault::at("document", crate::IoFaultKind::Placement, "io"),
+            },
         ];
         for kind in &all {
             match kind {
                 ImportErrorKind::TooLarge { .. }
-                | ImportErrorKind::NotStrictJson(_)
-                | ImportErrorKind::LimitExceeded(_)
+                | ImportErrorKind::NotStrictJson { .. }
+                | ImportErrorKind::LimitExceeded { .. }
                 | ImportErrorKind::UnknownKey { .. }
                 | ImportErrorKind::NamespaceMismatch { .. }
                 | ImportErrorKind::MissingKey { .. }
@@ -599,8 +615,8 @@ mod tests {
                 | ImportErrorKind::ArrayShape
                 | ImportErrorKind::StringValue
                 | ImportErrorKind::MalformedConnection
-                | ImportErrorKind::Record(_)
-                | ImportErrorKind::Io(_)
+                | ImportErrorKind::Record { .. }
+                | ImportErrorKind::Io { .. }
                 | ImportErrorKind::SemanticPlacement => {}
             }
         }

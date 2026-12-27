@@ -248,7 +248,7 @@ fn slot_incarnation_and_readiness_are_decided_at_submission() {
     assert!(matches!(
         plan.execute(&mut Engine::new(), 1., &values),
         Err(OcError::State {
-            0: EngineStateError::NoLoadedModel,
+            source: EngineStateError::NoLoadedModel,
             ..
         })
     ));
@@ -263,7 +263,7 @@ fn slot_incarnation_and_readiness_are_decided_at_submission() {
     assert!(matches!(
         plan.execute(&mut e, 1., &values),
         Err(OcError::State {
-            0: EngineStateError::PendingParameterEdits,
+            source: EngineStateError::PendingParameterEdits,
             ..
         })
     ));

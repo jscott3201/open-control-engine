@@ -85,10 +85,10 @@ pub(crate) fn eval_comprehension(
     // names the deferral even when the sources are unbound. A zero-clause node cannot come
     // from the parser; the same typed error keeps the hand-built-AST path total.
     let [(name, source)] = iters else {
-        return Err(ExprError::DomainError(
-            "a comprehension binds exactly one iterator \
+        return Err(ExprError::DomainError {
+            detail: "a comprehension binds exactly one iterator \
              (multi-iterator comprehensions are deferred)",
-        ));
+        });
     };
     let source = match eval::eval_node(source, scope)? {
         EvalResult::Array(a) => a,

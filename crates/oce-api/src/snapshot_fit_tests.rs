@@ -262,7 +262,7 @@ fn assert_past(error: &OcError, what: &str, length: usize) {
     );
     assert!(matches!(
         error,
-        OcError::Validate(_) | OcError::LoadContext(_)
+        OcError::Validate { .. } | OcError::LoadContext { .. }
     ));
 }
 

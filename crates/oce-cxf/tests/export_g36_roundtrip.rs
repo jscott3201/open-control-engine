@@ -129,7 +129,7 @@ fn export_ok(fixture: &str, g: &ModelGraph) -> ExportReport {
         // survivor-cone oracle below for the *flat*, provenance-free API only.
         for result in [oce_cxf::export(g), export_with_report(g).map(|r| r.bytes)] {
             assert!(
-                matches!(result,Err(oce_cxf::CxfError::Validation { 0: ref d, .. }) if d[0].code==oce_diag::DiagCode::IoIdentityLoss),
+                matches!(result,Err(oce_cxf::CxfError::Validation { diagnostics: ref d, .. }) if d[0].code==oce_diag::DiagCode::IoIdentityLoss),
                 "{fixture}"
             );
         }

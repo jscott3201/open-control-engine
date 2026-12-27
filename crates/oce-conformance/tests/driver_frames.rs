@@ -266,7 +266,7 @@ fn default_integer_domain_is_not_widened_by_either_driver_cadence() {
                 },
             );
             assert!(
-                matches!(result, Err(DriverError::Engine(OcError::InputDomain { 0: ref path, .. })) if path == &integer),
+                matches!(result, Err(DriverError::Engine(OcError::InputDomain { ref path, .. })) if path == &integer),
                 "{result:?}"
             );
         }

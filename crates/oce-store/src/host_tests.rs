@@ -72,7 +72,9 @@ impl Durable for Recorder {
     fn recover(&self) -> StoreResult<()> {
         self.log("recover");
         if self.script.fail_recover {
-            return Err(StoreError::Backend("recover refused".to_owned()));
+            return Err(StoreError::Backend {
+                detail: "recover refused".to_owned(),
+            });
         }
         Ok(())
     }
@@ -82,13 +84,17 @@ impl ModelStore for Recorder {
     fn save_model(&self, model: &ResolvedModel) -> StoreResult<()> {
         self.log(format!("save_model {}", model.model_id.as_str()));
         if self.script.fail_save {
-            return Err(StoreError::Durability("save refused".to_owned()));
+            return Err(StoreError::Durability {
+                detail: "save refused".to_owned(),
+            });
         }
         Ok(())
     }
     fn load_model(&self, model_id: &DomainKey) -> StoreResult<ResolvedModel> {
         self.log("load_model");
-        Err(StoreError::ModelNotLoaded(model_id.clone()))
+        Err(StoreError::ModelNotLoaded {
+            key: model_id.clone(),
+        })
     }
     fn list_models(&self) -> StoreResult<Vec<DomainKey>> {
         self.log("list_models");
@@ -105,14 +111,18 @@ impl PointStore for Recorder {
         let names: Vec<&str> = keys.iter().map(DomainKey::as_str).collect();
         self.log(format!("resolve_points {}", names.join(",")));
         if self.script.fail_resolve {
-            return Err(StoreError::Backend("resolve refused".to_owned()));
+            return Err(StoreError::Backend {
+                detail: "resolve refused".to_owned(),
+            });
         }
         let n = keys.len().saturating_add_signed(self.script.handle_skew);
         Ok((0..n as u64).map(PointHandle).collect())
     }
     fn snapshot(&self) -> StoreResult<Box<dyn PointSnapshot>> {
         self.log("snapshot");
-        Err(StoreError::Unsupported("recorder has no snapshot"))
+        Err(StoreError::Unsupported {
+            detail: "recorder has no snapshot",
+        })
     }
     fn write_points(&self, batch: &[PointWrite]) -> StoreResult<usize> {
         self.log("write_points");
@@ -177,7 +187,7 @@ fn recover_failure_stops_the_sequence_before_any_write() {
         ..Script::default()
     });
     let err = persist_loaded_model(&store, &model("seq:ahu"), INPUTS).unwrap_err();
-    assert!(matches!(&err, StoreError::Backend(m) if m == "recover refused"));
+    assert!(matches!(&err, StoreError::Backend { detail: m } if m == "recover refused"));
     assert_eq!(store.calls(), ["recover"]);
 }
 
@@ -188,7 +198,7 @@ fn save_failure_propagates_unchanged_and_skips_input_resolution() {
         ..Script::default()
     });
     let err = persist_loaded_model(&store, &model("seq:ahu"), INPUTS).unwrap_err();
-    assert!(matches!(&err, StoreError::Durability(m) if m == "save refused"));
+    assert!(matches!(&err, StoreError::Durability { detail: m } if m == "save refused"));
     assert_eq!(store.calls(), FULL_ORDER[..2]);
 }
 
@@ -199,7 +209,7 @@ fn resolve_failure_propagates_unchanged_after_recover_and_save() {
         ..Script::default()
     });
     let err = persist_loaded_model(&store, &model("seq:ahu"), INPUTS).unwrap_err();
-    assert!(matches!(&err, StoreError::Backend(m) if m == "resolve refused"));
+    assert!(matches!(&err, StoreError::Backend { detail: m } if m == "resolve refused"));
     assert_eq!(store.calls(), FULL_ORDER);
 }
 
@@ -226,7 +236,7 @@ fn too_many_handles_is_a_validation_refusal() {
         ..Script::default()
     });
     let err = validate_inputs(&store, INPUTS).unwrap_err();
-    assert!(matches!(&err, StoreError::Validation(m)
+    assert!(matches!(&err, StoreError::Validation { detail: m }
         if m == "PointStore::resolve_points returned 4 handles for 3 input points"));
 }
 
@@ -237,7 +247,7 @@ fn a_backend_returning_no_handles_for_one_input_is_refused() {
         ..Script::default()
     });
     let err = validate_inputs(&store, [("ahu.TZon", PointValueType::Real)]).unwrap_err();
-    assert!(matches!(err, StoreError::Validation(_)));
+    assert!(matches!(err, StoreError::Validation { .. }));
 }
 
 #[test]

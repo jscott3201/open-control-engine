@@ -58,11 +58,15 @@ fn capture_requires_a_loaded_model() {
     let engine = Engine::new();
     assert!(matches!(
         engine.checkpoint(),
-        Err(OcError::State(EngineStateError::NoLoadedModel))
+        Err(OcError::State {
+            source: EngineStateError::NoLoadedModel
+        })
     ));
     assert!(matches!(
         engine.state_snapshot(),
-        Err(OcError::State(EngineStateError::NoLoadedModel))
+        Err(OcError::State {
+            source: EngineStateError::NoLoadedModel
+        })
     ));
 }
 
@@ -151,17 +155,23 @@ fn anonymous_hand_built_model_is_refused_at_load() {
     assert!(
         matches!(
             error,
-            OcError::ContentId(crate::ContentIdError::UnnamedBlock { block: 0 })
+            OcError::ContentId {
+                source: crate::ContentIdError::UnnamedBlock { block: 0 }
+            }
         ),
         "{error:?}"
     );
     assert!(matches!(
         engine.state_snapshot(),
-        Err(OcError::State(EngineStateError::NoLoadedModel))
+        Err(OcError::State {
+            source: EngineStateError::NoLoadedModel
+        })
     ));
     assert!(matches!(
         engine.content_id(),
-        Err(OcError::State(EngineStateError::NoLoadedModel))
+        Err(OcError::State {
+            source: EngineStateError::NoLoadedModel
+        })
     ));
 }
 
@@ -197,7 +207,9 @@ fn durable_restore_refuses_an_advanced_target() {
     advance(&mut target, 0.0, &LOOP_INPUTS).unwrap();
     assert!(matches!(
         target.restore_state(&snapshot),
-        Err(OcError::State(EngineStateError::DurableTargetAdvanced))
+        Err(OcError::State {
+            source: EngineStateError::DurableTargetAdvanced
+        })
     ));
 }
 
@@ -383,7 +395,7 @@ fn refused_inputs_and_time_keep_the_durable_restore_window_open() {
             0.0,
             &[("http://example.org#MinLoop.uSet", Value::Boolean(true))]
         ),
-        Err(OcError::InputType(_))
+        Err(OcError::InputType { .. })
     ));
     assert!(matches!(
         target.prepare_frame(f64::NAN, &LOOP_INPUTS),
@@ -406,7 +418,9 @@ fn mutation_boundaries_close_the_durable_restore_window() {
     input_target.execute_frame(prepared).unwrap();
     assert!(matches!(
         input_target.restore_state(&snapshot),
-        Err(OcError::State(EngineStateError::DurableTargetAdvanced))
+        Err(OcError::State {
+            source: EngineStateError::DurableTargetAdvanced
+        })
     ));
 
     let mut resume_target = Engine::new();
@@ -418,7 +432,9 @@ fn mutation_boundaries_close_the_durable_restore_window() {
     let _ = resume_target.resume().unwrap();
     assert!(matches!(
         resume_target.restore_state(&snapshot),
-        Err(OcError::State(EngineStateError::DurableTargetAdvanced))
+        Err(OcError::State {
+            source: EngineStateError::DurableTargetAdvanced
+        })
     ));
 
     let mut checkpoint_target = Engine::new();
@@ -427,7 +443,9 @@ fn mutation_boundaries_close_the_durable_restore_window() {
     checkpoint_target.restore_checkpoint(&checkpoint).unwrap();
     assert!(matches!(
         checkpoint_target.restore_state(&snapshot),
-        Err(OcError::State(EngineStateError::DurableTargetAdvanced))
+        Err(OcError::State {
+            source: EngineStateError::DurableTargetAdvanced
+        })
     ));
 }
 
@@ -442,11 +460,15 @@ fn pending_parameter_edits_take_precedence_over_restore_readiness() {
         .unwrap();
     assert!(matches!(
         target.state_snapshot(),
-        Err(OcError::State(EngineStateError::PendingParameterEdits))
+        Err(OcError::State {
+            source: EngineStateError::PendingParameterEdits
+        })
     ));
     assert!(matches!(
         target.restore_state(&snapshot),
-        Err(OcError::State(EngineStateError::PendingParameterEdits))
+        Err(OcError::State {
+            source: EngineStateError::PendingParameterEdits
+        })
     ));
 }
 
@@ -489,7 +511,9 @@ fn checkpoint_refusal_is_bit_atomic() {
 
     assert!(matches!(
         engine.restore_checkpoint(&corrupted),
-        Err(OcError::State(EngineStateError::InvalidBlockState { .. }))
+        Err(OcError::State {
+            source: EngineStateError::InvalidBlockState { .. }
+        })
     ));
     assert_eq!(engine.state.words, words);
     assert!(
@@ -557,7 +581,7 @@ fn changed_parameter_refuses_checkpoint_restore() {
     target.build_model_in_memory(changed, None).unwrap();
     assert!(matches!(
         target.restore_checkpoint(&checkpoint),
-        Err(OcError::State(EngineStateError::ProgramMismatch { snapshot, target: held }))
+        Err(OcError::State { source: EngineStateError::ProgramMismatch { snapshot, target: held } })
             if snapshot.identity == source.program().unwrap().identity
                 && held.identity == target.program().unwrap().identity
     ));

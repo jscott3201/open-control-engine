@@ -104,11 +104,13 @@ pub fn validate_inputs<'a, S: PointStore + ?Sized>(
     }
     let handles = store.resolve_points(&keys)?;
     if handles.len() != keys.len() {
-        return Err(StoreError::Validation(format!(
-            "PointStore::resolve_points returned {} handles for {} input points",
-            handles.len(),
-            keys.len()
-        )));
+        return Err(StoreError::Validation {
+            detail: format!(
+                "PointStore::resolve_points returned {} handles for {} input points",
+                handles.len(),
+                keys.len()
+            ),
+        });
     }
     Ok(handles)
 }

@@ -230,7 +230,7 @@ fn refusal(v: &Value, code: DiagCode) {
             .and_then(|doc| write_document(&doc))
             .unwrap_err(),
     ] {
-        let CxfError::Validation { 0: d, .. } = err else {
+        let CxfError::Validation { diagnostics: d, .. } = err else {
             panic!("{err:?}")
         };
         assert_eq!(d[0].code, code, "{d:?}");
@@ -300,7 +300,7 @@ fn output_context_must_not_rebind_an_absolute_scheme() {
         );
         for result in [export(&model), export_with_report(&model).map(|r| r.bytes)] {
             assert!(
-                matches!(result,Err(CxfError::Validation { 0: ref d, .. }) if d[0].code==DiagCode::IoIdentityLoss),
+                matches!(result,Err(CxfError::Validation { diagnostics: ref d, .. }) if d[0].code==DiagCode::IoIdentityLoss),
                 "{name}: {result:?}"
             );
         }
@@ -329,7 +329,7 @@ fn source_limit_applies_even_when_canonical_records_shrink() {
             assert!(result.unwrap().len() < cap);
         } else {
             assert!(
-                matches!(result,Err(CxfError::Validation { 0: d, .. }) if d[0].code==DiagCode::ResourceLimitExceeded && d[0].message.contains("source spelling"))
+                matches!(result,Err(CxfError::Validation { diagnostics: d, .. }) if d[0].code==DiagCode::ResourceLimitExceeded && d[0].message.contains("source spelling"))
             );
         }
     }
@@ -355,7 +355,7 @@ fn canonical_expansion_admits_exactly_eight_mib_and_refuses_one_more_byte() {
             assert_eq!(bytes.unwrap().len(), cap)
         } else {
             assert!(
-                matches!(bytes,Err(CxfError::Validation { 0: d, .. }) if d[0].code==DiagCode::ResourceLimitExceeded)
+                matches!(bytes,Err(CxfError::Validation { diagnostics: d, .. }) if d[0].code==DiagCode::ResourceLimitExceeded)
             )
         }
     }
@@ -385,7 +385,7 @@ fn only_annotated_exports_require_the_registry_to_admit_the_result() {
         export_with_report(&annotated).unwrap_err(),
     ] {
         assert!(
-            matches!(err,CxfError::Validation { 0: ref d, .. } if d.iter().any(|e|e.code==DiagCode::ClassNotFound)),
+            matches!(err,CxfError::Validation { diagnostics: ref d, .. } if d.iter().any(|e|e.code==DiagCode::ClassNotFound)),
             "{err:?}"
         );
     }
@@ -412,7 +412,7 @@ fn shuffled_failures_choose_the_same_expanded_subject_and_ordinal() {
             export(&model).unwrap_err(),
             export_with_report(&model).unwrap_err(),
         ] {
-            let CxfError::Validation { 0: d, .. } = err else {
+            let CxfError::Validation { diagnostics: d, .. } = err else {
                 panic!("{err:?}")
             };
             assert_eq!(d.len(), 1);
@@ -448,7 +448,7 @@ fn verification_names_the_first_stale_link_even_after_reordering() {
                 export_with_report(&model).unwrap_err(),
             ] {
                 assert!(
-                    matches!(err,CxfError::Validation { 0: ref d, .. } if d.len()==1 && d[0].code==DiagCode::IoIdentityLoss && d[0].subject.as_deref()==Some(expected)),
+                    matches!(err,CxfError::Validation { diagnostics: ref d, .. } if d.len()==1 && d[0].code==DiagCode::IoIdentityLoss && d[0].subject.as_deref()==Some(expected)),
                     "{err:?}"
                 );
             }
@@ -489,7 +489,7 @@ fn partial_deferral_distinguishes_structural_errors_and_annotated_loss() {
                 export(&model).unwrap_err(),
                 export_with_report(&model).unwrap_err(),
             ] {
-                let CxfError::Validation { 0: d, .. } = err else {
+                let CxfError::Validation { diagnostics: d, .. } = err else {
                     panic!("{err:?}")
                 };
                 let errors: Vec<_> = d
@@ -541,7 +541,7 @@ fn total_deferral_distinguishes_captured_endpoints_from_flat_graphs() {
         export(&model).unwrap_err(),
         export_with_report(&model).unwrap_err(),
     ] {
-        let CxfError::Validation { 0: d, .. } = err else {
+        let CxfError::Validation { diagnostics: d, .. } = err else {
             panic!("{err:?}")
         };
         assert_eq!(d.len(), 1);
@@ -556,7 +556,7 @@ fn total_deferral_distinguishes_captured_endpoints_from_flat_graphs() {
         export(&model).unwrap_err(),
         export_with_report(&model).unwrap_err(),
     ] {
-        let CxfError::Validation { 0: d, .. } = err else {
+        let CxfError::Validation { diagnostics: d, .. } = err else {
             panic!("{err:?}")
         };
         assert!(d.iter().any(|e| e.code == DiagCode::ExportDeferred));
@@ -598,7 +598,7 @@ fn lost_targets_and_deferred_annotations_refuse_atomically() {
     for g in [deferred, deferred_output, stale, missing, renamed] {
         for e in [export(&g).unwrap_err(), export_with_report(&g).unwrap_err()] {
             assert!(
-                matches!(e,CxfError::Validation { 0: ref d, .. } if d[0].code==DiagCode::IoIdentityLoss),
+                matches!(e,CxfError::Validation { diagnostics: ref d, .. } if d[0].code==DiagCode::IoIdentityLoss),
                 "{e:?}"
             );
         }

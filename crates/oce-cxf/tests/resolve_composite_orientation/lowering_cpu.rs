@@ -96,7 +96,7 @@ fn timed_refusal(bytes: &[u8], label: &str) -> (Vec<Diagnostic>, Duration) {
     let result = import_cxf(bytes, &ResolveOptions::default());
     let elapsed = started.elapsed();
     match result {
-        Err(CxfError::Validation { 0: diagnostics, .. }) => (diagnostics, elapsed),
+        Err(CxfError::Validation { diagnostics, .. }) => (diagnostics, elapsed),
         Ok(_) => panic!("{label}: the document must be refused"),
         Err(error) => panic!("{label}: unexpected import error: {error:?}"),
     }

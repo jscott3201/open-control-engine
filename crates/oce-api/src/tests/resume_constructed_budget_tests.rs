@@ -81,12 +81,15 @@ fn resume_refuses_blocks_past_the_constructed_budget_and_stays_halted_until_corr
     set_wide_cell(&mut engine, true);
     let refusal = engine.resume().expect_err("past the constructed budget");
     match refusal {
-        OcError::Build(BuildError::ConstructedTooLarge {
-            block,
-            requested,
-            limit,
-            ..
-        }) => {
+        OcError::Build {
+            source:
+                BuildError::ConstructedTooLarge {
+                    block,
+                    requested,
+                    limit,
+                    ..
+                },
+        } => {
             assert_eq!(block.0, "urn:test:table3");
             assert_eq!(requested, 4 * WIDE_TABLE_WORDS);
             assert_eq!(limit, MAX_CONSTRUCTED_WORDS);

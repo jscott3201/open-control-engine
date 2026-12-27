@@ -214,7 +214,7 @@ fn a_refused_restore_leaves_the_last_time() {
         assert!(matches!(
             engine.restore_state(&snapshot),
             Err(OcError::State {
-                0: EngineStateError::DurableTargetAdvanced,
+                source: EngineStateError::DurableTargetAdvanced,
                 ..
             })
         ));

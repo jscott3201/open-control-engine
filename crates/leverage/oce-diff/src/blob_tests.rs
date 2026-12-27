@@ -186,7 +186,9 @@ fn aligned_lists_differ_by_state_length_or_crc_at_any_position() {
 /// Why the facade reads no summary from `bytes`.
 fn refusal_of(bytes: &[u8]) -> BlobError {
     match oce_api::inspect_blob(bytes).unwrap_err() {
-        OcError::Blob { 0: refusal, .. } => refusal,
+        OcError::Blob {
+            source: refusal, ..
+        } => refusal,
         other => panic!("expected a blob refusal, got {other:?}"),
     }
 }

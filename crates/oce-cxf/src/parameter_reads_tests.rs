@@ -94,7 +94,7 @@ fn table_of(model: &ModelGraph) -> Table {
 /// The diagnostics of resolving `bytes`, which must be refused.
 fn refused(bytes: &[u8]) -> Vec<Diagnostic> {
     match import_cxf(bytes, &ResolveOptions::default()) {
-        Err(CxfError::Validation(diagnostics)) => diagnostics,
+        Err(CxfError::Validation { diagnostics }) => diagnostics,
         Err(other) => panic!("{other}"),
         Ok(_) => panic!("the document resolved"),
     }
@@ -555,7 +555,7 @@ fn read(parameters: &[Generated]) -> (Option<Table>, Vec<Diagnostic>) {
         .collect();
     match import_cxf(&document(&ids, &nodes), &ResolveOptions::default()) {
         Ok((model, report)) => (Some(table_of(&model)), sorted(report.diagnostics)),
-        Err(CxfError::Validation(diagnostics)) => (None, sorted(diagnostics)),
+        Err(CxfError::Validation { diagnostics }) => (None, sorted(diagnostics)),
         Err(other) => panic!("{other}"),
     }
 }

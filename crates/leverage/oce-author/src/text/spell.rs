@@ -31,10 +31,16 @@ use super::units::agreement;
 pub enum PrintError {
     /// A boundary record failed the shared codec.
     #[non_exhaustive]
-    Record(crate::RecordFault),
+    Record {
+        /// The record and what is wrong with it.
+        source: crate::RecordFault,
+    },
     /// Invalid engineering settings.
     #[non_exhaustive]
-    Io(crate::IoFault),
+    Io {
+        /// The settings and what is wrong with them.
+        source: crate::IoFault,
+    },
     /// A name, class path, atom, suffix, string, value, comment or `derived_from` id that the
     /// text form's lexer could not read back as the same value.
     #[non_exhaustive]
@@ -50,8 +56,8 @@ pub enum PrintError {
 impl fmt::Display for PrintError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Record(e) => e.fmt(f),
-            Self::Io(e) => e.fmt(f),
+            Self::Record { source } => source.fmt(f),
+            Self::Io { source } => source.fmt(f),
             Self::Unspellable { subject, detail } => {
                 write!(f, "unspellable at {subject}: {detail}")
             }
@@ -290,9 +296,11 @@ fn endpoint(e: &Endpoint, source: bool) -> Checked {
 pub(super) fn check(s: &Sequence) -> Result<(), PrintError> {
     s.check_evidence()
         .map_err(|(_, subject, problem)| match problem {
-            crate::EvidenceError::Record(e) => PrintError::Record(e),
-            crate::EvidenceError::Io(e) => PrintError::Io(e),
-            crate::EvidenceError::Invalid(detail) => PrintError::Unspellable { subject, detail },
+            crate::EvidenceError::Record { source } => PrintError::Record { source },
+            crate::EvidenceError::Io { source } => PrintError::Io { source },
+            crate::EvidenceError::Invalid { problem: detail } => {
+                PrintError::Unspellable { subject, detail }
+            }
         })?;
     let at = |subject: &str| {
         let subject = subject.to_owned();
@@ -364,7 +372,8 @@ pub(super) fn check(s: &Sequence) -> Result<(), PrintError> {
     for b in s.inputs.iter().chain(&s.outputs) {
         let name = b.name.as_str();
         for (i, record) in b.records.iter().enumerate() {
-            payload_limit(s, b, i, &record.payload).map_err(PrintError::Record)?;
+            payload_limit(s, b, i, &record.payload)
+                .map_err(|source| PrintError::Record { source })?;
         }
         word(name)
             .and_then(|()| semantic(b))

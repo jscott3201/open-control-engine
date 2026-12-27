@@ -59,7 +59,9 @@ impl MemStore {
 }
 
 fn backend_err(e: impl std::fmt::Display) -> StoreError {
-    StoreError::Backend(e.to_string())
+    StoreError::Backend {
+        detail: e.to_string(),
+    }
 }
 
 const SEMANTIC_GRAPH_DEFERRED: &str = "MemStore: semantic graph operations deferred to M3";
@@ -98,7 +100,9 @@ impl ModelStore for MemStore {
             .map_err(backend_err)?
             .get(model_id)
             .cloned()
-            .ok_or_else(|| StoreError::ModelNotLoaded(model_id.clone()))
+            .ok_or_else(|| StoreError::ModelNotLoaded {
+                key: model_id.clone(),
+            })
     }
     fn list_models(&self) -> StoreResult<Vec<DomainKey>> {
         // Sorted by key so the listing never carries `HashMap` iteration order to the host.
@@ -147,27 +151,39 @@ impl PointStore for MemStore {
 
 impl SemanticStore for MemStore {
     fn upsert_equipment(&self, _eq: &EquipmentDto) -> StoreResult<()> {
-        Err(StoreError::Unsupported(SEMANTIC_GRAPH_DEFERRED))
+        Err(StoreError::Unsupported {
+            detail: SEMANTIC_GRAPH_DEFERRED,
+        })
     }
     fn add_relation(&self, _rel: &RelationDto) -> StoreResult<()> {
-        Err(StoreError::Unsupported(SEMANTIC_GRAPH_DEFERRED))
+        Err(StoreError::Unsupported {
+            detail: SEMANTIC_GRAPH_DEFERRED,
+        })
     }
     fn put_semantic_payload(&self, _p: &SemanticPayloadDto) -> StoreResult<()> {
-        Err(StoreError::Unsupported(SEMANTIC_GRAPH_DEFERRED))
+        Err(StoreError::Unsupported {
+            detail: SEMANTIC_GRAPH_DEFERRED,
+        })
     }
     fn get_semantic_payloads(&self, _subject: &DomainKey) -> StoreResult<Vec<SemanticPayloadDto>> {
-        Err(StoreError::Unsupported(SEMANTIC_GRAPH_DEFERRED))
+        Err(StoreError::Unsupported {
+            detail: SEMANTIC_GRAPH_DEFERRED,
+        })
     }
     fn point_list(&self, _controlled_device: Option<&str>) -> StoreResult<Vec<PointListRow>> {
-        Err(StoreError::Unsupported(SEMANTIC_GRAPH_DEFERRED))
+        Err(StoreError::Unsupported {
+            detail: SEMANTIC_GRAPH_DEFERRED,
+        })
     }
     fn retrieve(&self, _q: &SemanticQuery) -> StoreResult<Vec<RetrievalHit>> {
-        Err(StoreError::RetrievalUnsupported(
-            SEMANTIC_RETRIEVAL_DEFERRED,
-        ))
+        Err(StoreError::RetrievalUnsupported {
+            detail: SEMANTIC_RETRIEVAL_DEFERRED,
+        })
     }
     fn match_template(&self, _required_points: &[TemplatePointReq]) -> StoreResult<Vec<DomainKey>> {
-        Err(StoreError::Unsupported(SEMANTIC_GRAPH_DEFERRED))
+        Err(StoreError::Unsupported {
+            detail: SEMANTIC_GRAPH_DEFERRED,
+        })
     }
 }
 
@@ -249,7 +265,7 @@ mod tests {
         store.delete_model(&m.model_id).unwrap();
         assert!(matches!(
             store.load_model(&m.model_id),
-            Err(StoreError::ModelNotLoaded(_))
+            Err(StoreError::ModelNotLoaded { .. })
         ));
         // Deleting again is a no-op success (idempotent).
         store.delete_model(&m.model_id).unwrap();
@@ -368,7 +384,9 @@ mod tests {
         );
         assert!(matches!(
             upsert_err,
-            StoreError::Unsupported(SEMANTIC_GRAPH_DEFERRED)
+            StoreError::Unsupported {
+                detail: SEMANTIC_GRAPH_DEFERRED
+            }
         ));
 
         let relation = RelationDto::new(
@@ -378,7 +396,9 @@ mod tests {
         );
         assert!(matches!(
             store.add_relation(&relation),
-            Err(StoreError::Unsupported(SEMANTIC_GRAPH_DEFERRED))
+            Err(StoreError::Unsupported {
+                detail: SEMANTIC_GRAPH_DEFERRED
+            })
         ));
 
         let payload = SemanticPayloadDto::new(
@@ -390,15 +410,21 @@ mod tests {
         .with_version("1.3");
         assert!(matches!(
             store.put_semantic_payload(&payload),
-            Err(StoreError::Unsupported(SEMANTIC_GRAPH_DEFERRED))
+            Err(StoreError::Unsupported {
+                detail: SEMANTIC_GRAPH_DEFERRED
+            })
         ));
         assert!(matches!(
             store.get_semantic_payloads(&payload.subject),
-            Err(StoreError::Unsupported(SEMANTIC_GRAPH_DEFERRED))
+            Err(StoreError::Unsupported {
+                detail: SEMANTIC_GRAPH_DEFERRED
+            })
         ));
         assert!(matches!(
             store.point_list(Some("ahu")),
-            Err(StoreError::Unsupported(SEMANTIC_GRAPH_DEFERRED))
+            Err(StoreError::Unsupported {
+                detail: SEMANTIC_GRAPH_DEFERRED
+            })
         ));
 
         let query = SemanticQuery::FuzzyText {
@@ -407,9 +433,9 @@ mod tests {
         };
         assert!(matches!(
             store.retrieve(&query),
-            Err(StoreError::RetrievalUnsupported(
-                SEMANTIC_RETRIEVAL_DEFERRED
-            ))
+            Err(StoreError::RetrievalUnsupported {
+                detail: SEMANTIC_RETRIEVAL_DEFERRED
+            })
         ));
 
         let required = [
@@ -418,7 +444,9 @@ mod tests {
         ];
         assert!(matches!(
             store.match_template(&required),
-            Err(StoreError::Unsupported(SEMANTIC_GRAPH_DEFERRED))
+            Err(StoreError::Unsupported {
+                detail: SEMANTIC_GRAPH_DEFERRED
+            })
         ));
     }
 }

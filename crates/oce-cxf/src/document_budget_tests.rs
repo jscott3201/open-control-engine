@@ -55,7 +55,7 @@ fn the_limit_is_admitted_and_one_node_more_is_refused() {
 #[test]
 fn a_refusal_is_one_resource_limit_error_with_no_subject() {
     let past = document(&format!("{CONTEXT},"), "{}", 9, "");
-    let Err(CxfError::Validation(diagnostics)) = refuse_past(&past, 8) else {
+    let Err(CxfError::Validation { diagnostics }) = refuse_past(&past, 8) else {
         panic!("nine nodes are past a budget of eight");
     };
     assert_eq!(diagnostics.len(), 1);
@@ -186,10 +186,10 @@ fn the_count_reads_syntax_alone_where_it_skips_and_counts_past_what_only_the_par
         assert!(!graph_exceeds(&at, 8), "{what}");
         assert!(graph_exceeds(&past, 8), "{what}");
         assert!(
-            matches!(crate::parse_document(&at), Err(CxfError::Json(_))),
+            matches!(crate::parse_document(&at), Err(CxfError::Json { .. })),
             "{what}: the parse refuses it"
         );
-        let Err(CxfError::Validation(diagnostics)) =
+        let Err(CxfError::Validation { diagnostics }) =
             refuse_past(&after(&first, MAX_DOCUMENT_NODES + 1), MAX_DOCUMENT_NODES)
         else {
             panic!("{what}: past the budget");
@@ -221,7 +221,7 @@ fn where_the_count_looks_inside_a_value_the_parse_refuses_ends_it_with_the_parse
         assert!(
             matches!(
                 import_cxf(&past, &ResolveOptions::default()),
-                Err(CxfError::Json(_))
+                Err(CxfError::Json { .. })
             ),
             "{what}: the parse refuses it"
         );
@@ -252,7 +252,7 @@ fn what_the_count_cannot_read_is_left_to_the_parse() {
         assert!(
             matches!(
                 import_cxf(bytes, &ResolveOptions::default()),
-                Err(CxfError::Json(_))
+                Err(CxfError::Json { .. })
             ),
             "{}",
             String::from_utf8_lossy(bytes)
@@ -272,7 +272,8 @@ fn a_second_graph_is_refused_by_the_parse_before_its_elements_are_read() {
     let second = vec!["{}"; MAX_DOCUMENT_NODES + 1].join(",");
     let bytes = format!(r#"{{{CONTEXT},"@graph":[{{}}],"@graph":[{second}]}}"#);
     assert!(!graph_exceeds(bytes.as_bytes(), MAX_DOCUMENT_NODES));
-    let Err(CxfError::Json(error)) = import_cxf(bytes.as_bytes(), &ResolveOptions::default())
+    let Err(CxfError::Json { source: error }) =
+        import_cxf(bytes.as_bytes(), &ResolveOptions::default())
     else {
         panic!("a second @graph is malformed JSON-LD for the DTO");
     };
@@ -286,7 +287,7 @@ fn a_second_graph_is_refused_by_the_parse_before_its_elements_are_read() {
 fn import_refuses_a_graph_past_the_budget_before_parsing_it() {
     // Past the budget with elements the parse would refuse: the budget is the refusal.
     let past = document(&format!("{CONTEXT},"), "7", MAX_DOCUMENT_NODES + 1, "");
-    let Err(CxfError::Validation(diagnostics)) = import_cxf(&past, &ResolveOptions::default())
+    let Err(CxfError::Validation { diagnostics }) = import_cxf(&past, &ResolveOptions::default())
     else {
         panic!("past the budget");
     };
@@ -303,7 +304,7 @@ fn import_refuses_a_graph_past_the_budget_before_parsing_it() {
     let at = document(&format!("{CONTEXT},"), "7", MAX_DOCUMENT_NODES, "");
     assert!(matches!(
         import_cxf(&at, &ResolveOptions::default()),
-        Err(CxfError::Json(_))
+        Err(CxfError::Json { .. })
     ));
 }
 

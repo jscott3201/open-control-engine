@@ -377,7 +377,7 @@ fn the_refusal_is_a_typed_value_with_a_message_naming_the_block_and_the_words() 
     assert!(matches!(
         wrapped,
         OcError::Blob {
-            0: BlobError::ConstructedTooLarge { block: 4, .. },
+            source: BlobError::ConstructedTooLarge { block: 4, .. },
             ..
         }
     ));

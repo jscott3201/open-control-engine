@@ -436,7 +436,9 @@ fn no_load_holds_an_enum_or_string_boundary_signal() {
                 assert!(
                     matches!(
                         error,
-                        OcError::ContentId(crate::ContentIdError::MalformedModel)
+                        OcError::ContentId {
+                            source: crate::ContentIdError::MalformedModel
+                        }
                     ),
                     "{value_type:?} {case}: {error:?}"
                 );

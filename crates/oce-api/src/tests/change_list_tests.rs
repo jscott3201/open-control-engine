@@ -68,7 +68,7 @@ fn stopped(model: &ModelGraph) -> Engine {
 
 fn refused(result: Result<crate::SetParamsReport, OcError>) -> RefusedParams {
     match result {
-        Err(OcError::ParamsRefused(refused)) => refused,
+        Err(OcError::ParamsRefused { source: refused }) => refused,
         other => panic!("{other:?}"),
     }
 }
@@ -217,7 +217,7 @@ fn a_refused_list_names_every_cause_with_its_parameters_and_changes_nothing() {
     ];
     let error = engine.set_params(&changes).unwrap_err();
     assert_eq!(image(&engine), before);
-    let OcError::ParamsRefused(refused) = &error else {
+    let OcError::ParamsRefused { source: refused } = &error else {
         panic!("{error:?}");
     };
     // Unknown paths in the order of the list, then block by block; the change of block 3 is fine.
@@ -418,9 +418,9 @@ fn a_refused_list_leaves_earlier_pending_changes_pending() {
     engine.set_params(&refused).unwrap_err();
     assert!(matches!(
         advance(&mut engine, 0.0, &[]),
-        Err(OcError::State(
-            crate::EngineStateError::PendingParameterEdits
-        ))
+        Err(OcError::State {
+            source: crate::EngineStateError::PendingParameterEdits
+        })
     ));
     let last = [("urn:block:2.k", Value::Real(6.0))];
     assert!(engine.set_params(&last).unwrap().findings.is_empty());
@@ -476,7 +476,7 @@ fn an_error_with_many_or_long_causes_has_a_bounded_size() {
         .map(|block| (format!("urn:block:{block}.uMax"), Value::Real(-8e307)))
         .collect();
     let error = engine.set_params(&list(&limits)).unwrap_err();
-    let OcError::ParamsRefused(refusal) = &error else {
+    let OcError::ParamsRefused { source: refusal } = &error else {
         panic!("{error:?}");
     };
     assert_eq!(refusal.refusals().len() + refusal.omitted(), limits.len());

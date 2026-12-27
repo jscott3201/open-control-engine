@@ -160,7 +160,10 @@ impl std::error::Error for MapError {}
 #[non_exhaustive]
 pub enum SourceError {
     /// The limits given to the source are above their maxima.
-    Limit(LimitError),
+    Limit {
+        /// The first limit above its maximum.
+        source: LimitError,
+    },
     /// More rows than `max_rows`.
     TooManyRows {
         /// The cap.
@@ -299,7 +302,7 @@ pub enum SourceError {
 impl fmt::Display for SourceError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Limit(error) => write!(f, "{error}"),
+            Self::Limit { source } => write!(f, "{source}"),
             Self::TooManyRows { limit } => write!(f, "source has more than {limit} rows"),
             Self::TooManyColumns { limit } => write!(f, "source has more than {limit} columns"),
             Self::TooManyBytes { limit } => write!(f, "source has more than {limit} bytes"),
@@ -342,7 +345,7 @@ impl std::error::Error for SourceError {}
 
 impl From<LimitError> for SourceError {
     fn from(error: LimitError) -> Self {
-        Self::Limit(error)
+        Self::Limit { source: error }
     }
 }
 
@@ -353,13 +356,22 @@ impl From<LimitError> for SourceError {
 pub enum ReplayError {
     /// The limits are above their maxima.
     #[non_exhaustive]
-    Limit(LimitError),
+    Limit {
+        /// The first limit above its maximum.
+        source: LimitError,
+    },
     /// A source failed or was refused.
     #[non_exhaustive]
-    Source(SourceError),
+    Source {
+        /// What the source refused.
+        source: SourceError,
+    },
     /// The engine refused a setup call (`input_definitions`, `frame_slots`, `state_snapshot`).
     #[non_exhaustive]
-    Engine(OcError),
+    Engine {
+        /// The refusal of the engine.
+        source: OcError,
+    },
     /// The map no longer matches the engine's input definitions (paths, types, bounds, order),
     /// as after a reload of another model.
     StaleMap,
@@ -427,9 +439,9 @@ pub enum ReplayError {
 impl fmt::Display for ReplayError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Limit(error) => write!(f, "{error}"),
-            Self::Source(error) => write!(f, "{error}"),
-            Self::Engine(error) => write!(f, "engine: {error}"),
+            Self::Limit { source } => write!(f, "{source}"),
+            Self::Source { source } => write!(f, "{source}"),
+            Self::Engine { source } => write!(f, "engine: {source}"),
             Self::StaleMap => write!(f, "the input map does not match the engine's inputs"),
             Self::SourceNotBound => write!(f, "the source is bound to another input map"),
             Self::InvalidTimeBase => write!(f, "grid t0 must be finite and step finite and > 0"),
@@ -456,18 +468,18 @@ impl std::error::Error for ReplayError {}
 
 impl From<LimitError> for ReplayError {
     fn from(error: LimitError) -> Self {
-        Self::Limit(error)
+        Self::Limit { source: error }
     }
 }
 
 impl From<SourceError> for ReplayError {
     fn from(error: SourceError) -> Self {
-        Self::Source(error)
+        Self::Source { source: error }
     }
 }
 
 impl From<OcError> for ReplayError {
     fn from(error: OcError) -> Self {
-        Self::Engine(error)
+        Self::Engine { source: error }
     }
 }

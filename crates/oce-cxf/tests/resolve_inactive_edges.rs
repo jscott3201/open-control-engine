@@ -232,7 +232,7 @@ pub(crate) fn import(document: &Value) -> Outcome {
                 .collect(),
             diagnostics: report.diagnostics,
         },
-        Err(CxfError::Validation { 0: diagnostics, .. }) => Outcome::Refused(diagnostics),
+        Err(CxfError::Validation { diagnostics, .. }) => Outcome::Refused(diagnostics),
         Err(error) => panic!("unexpected import error: {error:?}"),
     }
 }

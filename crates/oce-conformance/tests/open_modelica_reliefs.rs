@@ -111,7 +111,7 @@ fn parameter_mapping_and_declared_path_controls_turn_red_for_pinned_reasons() {
         scoped::evaluate(&canonical, [scoped::ROOT_OUTPUTS[0], scoped::MISSING_ROOT]).unwrap_err();
     assert!(matches!(
         &error,
-        DriverError::Engine(OcError::UnknownPoint { 0: point, .. }) if point == scoped::MISSING_ROOT
+        DriverError::Engine(OcError::UnknownPoint { path: point, .. }) if point == scoped::MISSING_ROOT
     ));
     assert_eq!(
         error.to_string(),

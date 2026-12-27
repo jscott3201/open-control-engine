@@ -181,7 +181,7 @@ fn listings_past_the_instance_path_budget_are_refused_at_a_fixed_cost_each() {
         let document = prefixed_leaf_listing(count);
         let mut result = None;
         let info = measure(|| result = Some(import_cxf(&document, &ResolveOptions::default())));
-        let Err(oce_cxf::CxfError::Validation { 0: diagnostics, .. }) = result.expect("ran") else {
+        let Err(oce_cxf::CxfError::Validation { diagnostics, .. }) = result.expect("ran") else {
             panic!("{count}: the listings past the budget are refused");
         };
         let refused = diagnostics

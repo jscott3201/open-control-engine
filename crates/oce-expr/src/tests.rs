@@ -125,7 +125,9 @@ fn enum_reference_folds_to_class_and_ordinal() {
     );
     assert_eq!(
         run("Buildings.Controls.OBC.CDL.Types.ZeroTime.Nope").unwrap_err(),
-        ExprError::UnknownIdent("Buildings.Controls.OBC.CDL.Types.ZeroTime.Nope".to_owned())
+        ExprError::UnknownIdent {
+            name: "Buildings.Controls.OBC.CDL.Types.ZeroTime.Nope".to_owned()
+        }
     );
 }
 
@@ -340,7 +342,9 @@ fn sqrt_domain() {
     // `Value` has no `PartialEq` (it uses bit_eq), so compare the error directly.
     assert_eq!(
         run("sqrt(-1.0)").unwrap_err(),
-        ExprError::DomainError("sqrt of a negative value")
+        ExprError::DomainError {
+            detail: "sqrt of a negative value"
+        }
     );
 }
 
@@ -367,7 +371,9 @@ fn named_constants() {
     // A qualified name whose final package is not `Constants` is an enum reference candidate.
     assert_eq!(
         run("Foo.pi").unwrap_err(),
-        ExprError::UnknownIdent("Foo".to_string())
+        ExprError::UnknownIdent {
+            name: "Foo".to_string()
+        }
     );
 }
 
@@ -377,15 +383,21 @@ fn named_constants() {
 fn unsupported_functions_are_rejected() {
     assert_eq!(
         run("foo(1)").unwrap_err(),
-        ExprError::UnsupportedFunction("foo".to_string())
+        ExprError::UnsupportedFunction {
+            name: "foo".to_string()
+        }
     );
     assert_eq!(
         run("sin(1)").unwrap_err(),
-        ExprError::UnsupportedFunction("sin".to_string())
+        ExprError::UnsupportedFunction {
+            name: "sin".to_string()
+        }
     );
     assert_eq!(
         run("Modelica.Math.asin(1)").unwrap_err(),
-        ExprError::UnsupportedFunction("Modelica.Math.asin".to_string())
+        ExprError::UnsupportedFunction {
+            name: "Modelica.Math.asin".to_string()
+        }
     );
 }
 
@@ -393,7 +405,9 @@ fn unsupported_functions_are_rejected() {
 fn unknown_identifier_is_rejected() {
     assert_eq!(
         run("missing").unwrap_err(),
-        ExprError::UnknownIdent("missing".to_string())
+        ExprError::UnknownIdent {
+            name: "missing".to_string()
+        }
     );
 }
 
@@ -427,11 +441,11 @@ fn array_constructs_are_deferred_not_panicking() {
     ));
     assert!(matches!(eval_str("1:3", &scope), Ok(EvalResult::Array(_))));
     // Array built-ins parse now; the unbound identifier fails at evaluation, not parse.
-    assert!(matches!(run("sum(x)"), Err(ExprError::UnknownIdent(_))));
-    assert!(matches!(run("min(a)"), Err(ExprError::UnknownIdent(_)))); // 1-arg array form
+    assert!(matches!(run("sum(x)"), Err(ExprError::UnknownIdent { .. })));
+    assert!(matches!(run("min(a)"), Err(ExprError::UnknownIdent { .. }))); // 1-arg array form
     // Indexing parses now too; with `a` unbound the failure moves to evaluation.
-    assert!(matches!(run("a[1]"), Err(ExprError::UnknownIdent(_))));
-    assert!(matches!(run("[1, 2]"), Err(ExprError::Parse(_)))); // matrix constructor
+    assert!(matches!(run("a[1]"), Err(ExprError::UnknownIdent { .. })));
+    assert!(matches!(run("[1, 2]"), Err(ExprError::Parse { .. }))); // matrix constructor
     // The comprehension canary flips: single-iterator comprehensions evaluate now (full
     // coverage in `eval_comprehension_tests`); multi-iterator stays deferred at evaluation.
     assert!(matches!(
@@ -444,15 +458,18 @@ fn array_constructs_are_deferred_not_panicking() {
 
 #[test]
 fn malformed_input_is_a_parse_error() {
-    assert!(matches!(run(""), Err(ExprError::Parse(_))));
-    assert!(matches!(run("   "), Err(ExprError::Parse(_))));
-    assert!(matches!(run("1 2"), Err(ExprError::Parse(_)))); // trailing input
-    assert!(matches!(run("a = 1"), Err(ExprError::Parse(_)))); // bare '='
-    assert!(matches!(run("1e"), Err(ExprError::Parse(_)))); // empty exponent
-    assert!(matches!(run("\"unterminated"), Err(ExprError::Parse(_))));
-    assert!(matches!(run("abs(1, 2)"), Err(ExprError::Parse(_)))); // arity
-    assert!(matches!(run("(1 + 2"), Err(ExprError::Parse(_)))); // unbalanced paren
-    assert!(matches!(run("+"), Err(ExprError::Parse(_)))); // operator, no operand
+    assert!(matches!(run(""), Err(ExprError::Parse { .. })));
+    assert!(matches!(run("   "), Err(ExprError::Parse { .. })));
+    assert!(matches!(run("1 2"), Err(ExprError::Parse { .. }))); // trailing input
+    assert!(matches!(run("a = 1"), Err(ExprError::Parse { .. }))); // bare '='
+    assert!(matches!(run("1e"), Err(ExprError::Parse { .. }))); // empty exponent
+    assert!(matches!(
+        run("\"unterminated"),
+        Err(ExprError::Parse { .. })
+    ));
+    assert!(matches!(run("abs(1, 2)"), Err(ExprError::Parse { .. }))); // arity
+    assert!(matches!(run("(1 + 2"), Err(ExprError::Parse { .. }))); // unbalanced paren
+    assert!(matches!(run("+"), Err(ExprError::Parse { .. }))); // operator, no operand
 }
 
 #[test]
@@ -510,19 +527,19 @@ fn integer_overflow_is_a_domain_error_not_a_panic() {
     let dm = &[("n", Value::Integer(i64::MIN)), ("m", Value::Integer(-1))];
     assert!(matches!(
         eval_str("n + 1", &TestScope::new(max)).unwrap_err(),
-        ExprError::DomainError(_)
+        ExprError::DomainError { .. }
     ));
     assert!(matches!(
         eval_str("-n", &TestScope::new(min)).unwrap_err(),
-        ExprError::DomainError(_)
+        ExprError::DomainError { .. }
     ));
     assert!(matches!(
         eval_str("abs(n)", &TestScope::new(min)).unwrap_err(),
-        ExprError::DomainError(_)
+        ExprError::DomainError { .. }
     ));
     assert!(matches!(
         eval_str("div(n, m)", &TestScope::new(dm)).unwrap_err(),
-        ExprError::DomainError(_)
+        ExprError::DomainError { .. }
     ));
 }
 
@@ -538,8 +555,9 @@ fn mod_on_extreme_operands_does_not_spuriously_overflow() {
 }
 
 /// The refusal every out-of-range `integer()` argument reports (issue #374).
-const INTEGER_RANGE_REFUSAL: ExprError =
-    ExprError::DomainError("integer() argument is outside the Integer range [-2^63, 2^63)");
+const INTEGER_RANGE_REFUSAL: ExprError = ExprError::DomainError {
+    detail: "integer() argument is outside the Integer range [-2^63, 2^63)",
+};
 
 #[test]
 fn integer_accepts_every_argument_whose_floor_is_in_the_integer_range() {

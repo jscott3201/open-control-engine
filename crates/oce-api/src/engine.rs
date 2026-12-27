@@ -250,7 +250,7 @@ impl Engine {
             capture.enter(DiagnosticStage::Instantiation);
             let blocks =
                 instantiate_blocks(&model, self.frame_period).map_err(|err| match err {
-                    OcError::Build(refusal) => capture.build_refusal(refusal),
+                    OcError::Build { source: refusal } => capture.build_refusal(refusal),
                     other => other,
                 })?;
             // BUILD (off the tick): schedule + state. `?` on `compile` maps `BuildError` → `OcError`.

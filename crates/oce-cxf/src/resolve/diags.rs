@@ -22,6 +22,11 @@ pub(super) fn subject_of(c: &Connector) -> Arc<str> {
     }
 }
 
+/// The refusal of an import that found `diagnostics`.
+pub(super) fn refused(diagnostics: Vec<Diagnostic>) -> crate::CxfError {
+    crate::CxfError::Validation { diagnostics }
+}
+
 /// Sort diagnostics into the pinned deterministic order: by the subject's `ConnectorId.0` ascending
 /// (connector subjects first), then by `DiagCode` string, then message. Non-connector subjects sort
 /// after all connectors (`u32::MAX`) by their raw subject string — total and panic-free.

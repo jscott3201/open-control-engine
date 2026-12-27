@@ -187,7 +187,10 @@ fn assert_block_loop_refusal(bytes: &[u8], red: &str, golden: &str) {
         loop_order(failure.diagnostics(), "block-algebraic-loop"),
         [iri(red), iri("gai")]
     );
-    assert!(matches!(failure.error(), OcError::Build(_)), "{failure:?}");
+    assert!(
+        matches!(failure.error(), OcError::Build { .. }),
+        "{failure:?}"
+    );
     let message = build_message(&failure);
     for needle in [
         "block-granularity algebraic loop: 2 block(s)",

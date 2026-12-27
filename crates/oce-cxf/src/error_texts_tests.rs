@@ -29,7 +29,7 @@ fn a_json_error_keeps_its_text_and_its_cause() {
 fn a_validation_error_keeps_its_text_and_has_no_cause() {
     let finding = || Diagnostic::error(DiagCode::MalformedDocument, "refused");
     let error = CxfError::Validation {
-        0: vec![finding(), finding()],
+        diagnostics: vec![finding(), finding()],
     };
     assert_eq!(
         error.to_string(),

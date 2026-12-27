@@ -19,6 +19,14 @@ pub(crate) fn resolved(mut graph: ModelGraph, diagnostics: &[Diagnostic]) -> Str
     format!("ok {graph:?}\n{diagnostics:?}")
 }
 
+/// What an import of `doc` gives, a refusal included, as text to compare.
+pub(crate) fn outcome(doc: &[u8]) -> String {
+    match import_cxf(doc, &ResolveOptions::default()) {
+        Ok((graph, report)) => resolved(graph, &report.diagnostics),
+        Err(error) => format!("err {error:?}"),
+    }
+}
+
 pub(super) fn key<'a>(graph: &'a ModelGraph, term: &str) -> &'a str {
     let source = graph
         .signals

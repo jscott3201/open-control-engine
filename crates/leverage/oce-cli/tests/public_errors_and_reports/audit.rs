@@ -95,6 +95,9 @@ pub fn problems(scan: &Scan, list: &[Row]) -> Vec<String> {
             }
             continue;
         };
+        if matches!(row.verdict, Verdict::Error | Verdict::ImplementerError) {
+            name_problems(found, &mut problems);
+        }
         match row.verdict {
             Verdict::Error => {
                 error_problems(found, &mut problems);
@@ -219,6 +222,31 @@ fn sites(
         }
     }
     sites
+}
+
+/// A host takes a field without a name by its number, and that number breaks when a field comes
+/// before it.
+fn name_problems(found: &PublicType, problems: &mut Vec<String>) {
+    let path = &found.path;
+    let advice = "give it the name that other errors use for the same meaning, such as `path`, or \
+                  `source` for an error that the case only wraps";
+    match &found.shape {
+        Shape::Enum(variants) => {
+            for variant in variants.iter().filter(|variant| variant.unnamed) {
+                problems.push(format!(
+                    "the variant `{}` of the error `{path}` has a field without a name: {advice}",
+                    variant.name
+                ));
+            }
+        }
+        Shape::Struct(fields) => {
+            for number in fields.iter().filter(|name| name.parse::<usize>().is_ok()) {
+                problems.push(format!(
+                    "the public field {number} of the error `{path}` has no name: {advice}"
+                ));
+            }
+        }
+    }
 }
 
 fn error_problems(found: &PublicType, problems: &mut Vec<String>) {

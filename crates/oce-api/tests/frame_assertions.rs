@@ -100,7 +100,7 @@ fn first_false_tick_warns_and_non_boolean_input_is_refused_without_coercion() {
     let mut engine = loaded();
     for value in [Value::Real(0.0), Value::Real(f64::NAN), Value::Integer(0)] {
         assert!(
-            matches!(engine.prepare_frame(0.0, &[(U, value)]), Err(OcError::InputType { 0: p, .. }) if p == U)
+            matches!(engine.prepare_frame(0.0, &[(U, value)]), Err(OcError::InputType { path: p, .. }) if p == U)
         );
     }
     let prepared = engine

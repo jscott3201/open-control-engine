@@ -144,15 +144,15 @@ pub(super) fn import(bytes: &[u8], options: &ImportOptions) -> Result<Imported, 
         .sequence
         .check_evidence()
         .map_err(|(_, _, problem)| match problem {
-            crate::EvidenceError::Io(e) => {
-                ImportError::new(SourceForm::Cxf, e.subject.clone(), Kind::Io(e))
+            crate::EvidenceError::Io { source: e } => {
+                ImportError::new(SourceForm::Cxf, e.subject.clone(), Kind::Io { source: e })
             }
-            crate::EvidenceError::Record(e) => ImportError::new(
+            crate::EvidenceError::Record { source: e } => ImportError::new(
                 SourceForm::Cxf,
                 oce_api::quoted_identifier(&e.subject),
-                Kind::Record(e),
+                Kind::Record { source: e },
             ),
-            crate::EvidenceError::Invalid(_) => refuse(root_id, Kind::InvalidName),
+            crate::EvidenceError::Invalid { .. } => refuse(root_id, Kind::InvalidName),
         })?;
     Ok(imported)
 }
@@ -273,7 +273,12 @@ impl<'a> Reader<'a> {
                 self.io
                     .decode_root(v.as_str().unwrap_or_default())
                     .map_err(|e| {
-                        refuse(self.root_id, Kind::Io(crate::IoFault::new(self.root_id, e)))
+                        refuse(
+                            self.root_id,
+                            Kind::Io {
+                                source: crate::IoFault::new(self.root_id, e),
+                            },
+                        )
                     })?,
             );
         }
@@ -456,7 +461,14 @@ impl<'a> Reader<'a> {
             boundary.io = Some(
                 self.io
                     .decode_port(v.as_str().unwrap_or_default(), dir)
-                    .map_err(|e| refuse(iri, Kind::Io(crate::IoFault::new(iri, e))))?,
+                    .map_err(|e| {
+                        refuse(
+                            iri,
+                            Kind::Io {
+                                source: crate::IoFault::new(iri, e),
+                            },
+                        )
+                    })?,
             );
         }
         if let Some(value) = node.get(oce_api::semantic::PROPERTY) {
@@ -465,7 +477,9 @@ impl<'a> Reader<'a> {
                 ImportError::new(
                     SourceForm::Cxf,
                     oce_api::quoted_identifier(&subject),
-                    Kind::Record(crate::RecordFault::new(subject, e)),
+                    Kind::Record {
+                        source: crate::RecordFault::new(subject, e),
+                    },
                 )
             };
             let array = value.as_str().ok_or_else(|| {

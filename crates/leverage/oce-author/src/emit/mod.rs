@@ -75,7 +75,10 @@ impl EmitOptions {
 pub enum EmitError {
     /// Stage 1 or the target writer refused the model. Carries the original author findings.
     #[non_exhaustive]
-    Invalid(Vec<Finding>),
+    Invalid {
+        /// The findings, in the order of the model.
+        findings: Vec<Finding>,
+    },
     /// The namespace in [`EmitOptions`] is malformed.
     #[non_exhaustive]
     InvalidNamespace {
@@ -97,7 +100,7 @@ pub enum EmitError {
 impl fmt::Display for EmitError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Invalid(findings) => {
+            Self::Invalid { findings } => {
                 write!(f, "the sequence has {} error finding(s)", findings.len())?;
                 if let Some(first) = findings.first() {
                     write!(f, "; first: {first}")?;
@@ -135,7 +138,7 @@ pub fn emit(sequence: &Sequence, options: &EmitOptions) -> Result<Vec<u8>, EmitE
     let namespace = options.resolve(sequence)?;
     let (findings, ports) = author_side_with_ports(sequence, namespace);
     if findings.iter().any(|f| f.severity == Severity::Error) {
-        return Err(EmitError::Invalid(findings));
+        return Err(EmitError::Invalid { findings });
     }
     write(sequence, namespace, &ports)
 }
@@ -176,7 +179,7 @@ pub(crate) fn emit_unchecked(
     let namespace = options.resolve(sequence)?;
     let (findings, mut ports) = author_side_with_ports(sequence, namespace);
     if ports.len() != sequence.blocks.len() {
-        return Err(EmitError::Invalid(findings));
+        return Err(EmitError::Invalid { findings });
     }
     for (block, slot) in sequence.blocks.iter().zip(ports.iter_mut()) {
         if slot.is_none() {

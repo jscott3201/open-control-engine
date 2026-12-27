@@ -129,12 +129,18 @@ pub enum IdentifierError {
     Empty,
     /// The name is longer than [`MAX_IDENTIFIER_BYTES`]; carries its length in bytes.
     #[non_exhaustive]
-    TooLong(usize),
+    TooLong {
+        /// Its length in bytes.
+        bytes: usize,
+    },
     /// The first character is not an ASCII letter or `_`.
     BadStart,
     /// A character is not an ASCII letter, digit or `_` (a dot included); carries its byte offset.
     #[non_exhaustive]
-    BadCharacter(usize),
+    BadCharacter {
+        /// Its byte offset.
+        offset: usize,
+    },
     /// The name is a Modelica reserved word.
     ReservedWord,
     /// The name is a text-form keyword, or a non-finite word ([`NON_FINITE_WORDS`], any case).
@@ -145,12 +151,12 @@ impl fmt::Display for IdentifierError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Empty => f.write_str("the name is empty"),
-            Self::TooLong(len) => write!(
+            Self::TooLong { bytes: len } => write!(
                 f,
                 "the name is {len} bytes long; at most {MAX_IDENTIFIER_BYTES} are allowed"
             ),
             Self::BadStart => f.write_str("a name starts with an ASCII letter or `_`"),
-            Self::BadCharacter(at) => write!(
+            Self::BadCharacter { offset: at } => write!(
                 f,
                 "byte {at} is not an ASCII letter, digit or `_` (dots are not allowed)"
             ),
@@ -175,7 +181,7 @@ pub fn check_identifier_syntax(name: &str) -> Result<(), IdentifierError> {
         return Err(IdentifierError::Empty);
     };
     if bytes.len() > MAX_IDENTIFIER_BYTES {
-        return Err(IdentifierError::TooLong(bytes.len()));
+        return Err(IdentifierError::TooLong { bytes: bytes.len() });
     }
     if !(first.is_ascii_alphabetic() || first == b'_') {
         return Err(IdentifierError::BadStart);
@@ -184,7 +190,7 @@ pub fn check_identifier_syntax(name: &str) -> Result<(), IdentifierError> {
         .iter()
         .position(|&b| !(b.is_ascii_alphanumeric() || b == b'_'))
     {
-        return Err(IdentifierError::BadCharacter(at));
+        return Err(IdentifierError::BadCharacter { offset: at });
     }
     Ok(())
 }
@@ -264,21 +270,27 @@ pub enum ProvenanceIdError {
     Empty,
     /// The id is longer than [`MAX_PROVENANCE_ID_BYTES`]; carries its length in bytes.
     #[non_exhaustive]
-    TooLong(usize),
+    TooLong {
+        /// Its length in bytes.
+        bytes: usize,
+    },
     /// There is no lowercase format prefix (`[a-z][a-z0-9]*`) before the first colon.
     BadPrefix,
     /// Nothing follows the colon.
     EmptyBody,
     /// A byte is not printable non-space ASCII; carries its byte offset.
     #[non_exhaustive]
-    BadCharacter(usize),
+    BadCharacter {
+        /// Its byte offset.
+        offset: usize,
+    },
 }
 
 impl fmt::Display for ProvenanceIdError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Empty => f.write_str("the provenance id is empty"),
-            Self::TooLong(len) => write!(
+            Self::TooLong { bytes: len } => write!(
                 f,
                 "the provenance id is {len} bytes long; at most {MAX_PROVENANCE_ID_BYTES} are allowed"
             ),
@@ -286,7 +298,7 @@ impl fmt::Display for ProvenanceIdError {
                 "a provenance id starts with a lowercase format prefix (`[a-z][a-z0-9]*`) and a colon",
             ),
             Self::EmptyBody => f.write_str("nothing follows the format prefix's colon"),
-            Self::BadCharacter(at) => {
+            Self::BadCharacter { offset: at } => {
                 write!(f, "byte {at} is not printable, non-space ASCII")
             }
         }
@@ -308,10 +320,10 @@ pub fn check_provenance_id(id: &str) -> Result<(), ProvenanceIdError> {
         return Err(ProvenanceIdError::Empty);
     }
     if bytes.len() > MAX_PROVENANCE_ID_BYTES {
-        return Err(ProvenanceIdError::TooLong(bytes.len()));
+        return Err(ProvenanceIdError::TooLong { bytes: bytes.len() });
     }
     if let Some(at) = bytes.iter().position(|&b| !(b'!'..=b'~').contains(&b)) {
-        return Err(ProvenanceIdError::BadCharacter(at));
+        return Err(ProvenanceIdError::BadCharacter { offset: at });
     }
     let Some(colon) = bytes.iter().position(|&b| b == b':') else {
         return Err(ProvenanceIdError::BadPrefix);

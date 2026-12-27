@@ -67,9 +67,9 @@ pub(crate) fn durable_program(
     })
     .map_err(|error| match error {
         // A count or a text past the format's 32-bit fields: there is no length to name.
-        OcError::State(EngineStateError::SnapshotTooLarge { .. }) => {
-            manifest_past("more than 4 GiB", MAX_SNAPSHOT_BYTES)
-        }
+        OcError::State {
+            source: EngineStateError::SnapshotTooLarge { .. },
+        } => manifest_past("more than 4 GiB", MAX_SNAPSHOT_BYTES),
         error => error,
     })
 }
@@ -99,10 +99,12 @@ fn manifest_past(length: &str, cap: u64) -> OcError {
 }
 
 fn refused(message: String) -> OcError {
-    OcError::Validate(ValidationError::from_diagnostics(vec![Diagnostic::error(
-        DiagCode::ResourceLimitExceeded,
-        message,
-    )]))
+    OcError::Validate {
+        source: ValidationError::from_diagnostics(vec![Diagnostic::error(
+            DiagCode::ResourceLimitExceeded,
+            message,
+        )]),
+    }
 }
 
 #[cfg(test)]

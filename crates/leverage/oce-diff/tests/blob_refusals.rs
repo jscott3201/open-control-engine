@@ -36,7 +36,9 @@ fn refusal_on(side: Side, bytes: &[u8]) -> DiffError {
 /// The facade's own refusal of `bytes`.
 fn facade_refusal(bytes: &[u8]) -> BlobError {
     match inspect_blob(bytes) {
-        Err(OcError::Blob { 0: refusal, .. }) => refusal,
+        Err(OcError::Blob {
+            source: refusal, ..
+        }) => refusal,
         other => panic!("the facade refuses the bytes as a blob: {other:?}"),
     }
 }
@@ -206,7 +208,9 @@ fn agrees_with_the_facade(good: &[u8], bytes: &[u8], what: &str) -> bool {
             assert_eq!(forward.same_bytes, bytes == good, "{what}");
             true
         }
-        Err(OcError::Blob { 0: refusal, .. }) => {
+        Err(OcError::Blob {
+            source: refusal, ..
+        }) => {
             assert_eq!(
                 forward,
                 expected!(DiffError::UnreadableBlob {

@@ -620,7 +620,9 @@ fn resolve_builtin(name: &str, argc: usize) -> Result<Builtin, ExprError> {
             }
             Ok(Builtin::Cat)
         }
-        other => Err(ExprError::UnsupportedFunction(other.to_string())),
+        other => Err(ExprError::UnsupportedFunction {
+            name: other.to_string(),
+        }),
     }
 }
 

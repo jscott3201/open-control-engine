@@ -113,7 +113,9 @@ fn import_json(doc: &Json) -> Result<ModelGraph, CxfError> {
 #[track_caller]
 fn assert_error_code(doc: &Json, code: DiagCode) {
     match import_json(doc) {
-        Err(CxfError::Validation { 0: diags, .. }) => assert!(
+        Err(CxfError::Validation {
+            diagnostics: diags, ..
+        }) => assert!(
             diags.iter().any(|d| d.code == code && d.is_error()),
             "expected error diagnostic {code:?}, got {diags:#?}"
         ),
@@ -127,7 +129,9 @@ fn assert_error_code(doc: &Json, code: DiagCode) {
 #[track_caller]
 fn assert_grounding_failed_with(doc: &Json, needles: &[&str]) {
     match import_json(doc) {
-        Err(CxfError::Validation { 0: diags, .. }) => assert!(
+        Err(CxfError::Validation {
+            diagnostics: diags, ..
+        }) => assert!(
             diags.iter().any(|d| d.code == DiagCode::GroundingFailed
                 && d.is_error()
                 && needles.iter().all(|n| d.message.contains(n))),
@@ -384,7 +388,9 @@ fn two_dimensional_deferral_precedes_expression_evaluation() {
     // declaration still reports the deferral (the actionable message), never a parse error.
     let doc = expr_array_doc("k[2,2]", "(2, 2)", json!(2), json!("@#$%"));
     match import_json(&doc) {
-        Err(CxfError::Validation { 0: diags, .. }) => {
+        Err(CxfError::Validation {
+            diagnostics: diags, ..
+        }) => {
             assert!(
                 diags.iter().any(|d| d.code == DiagCode::GroundingFailed
                     && d.is_error()

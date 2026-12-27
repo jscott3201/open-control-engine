@@ -21,7 +21,7 @@ fn document(nodes: &str) -> Vec<u8> {
 /// The diagnostics a refused import carries.
 fn refused(bytes: &[u8]) -> Vec<oce_diag::Diagnostic> {
     match import_cxf(bytes, &ResolveOptions::default()) {
-        Err(CxfError::Validation(diagnostics)) => diagnostics,
+        Err(CxfError::Validation { diagnostics }) => diagnostics,
         other => panic!("refused with diagnostics: {:?}", other.map(|_| ())),
     }
 }
@@ -116,7 +116,7 @@ fn a_held_value_nests_as_deep_as_the_parse_reads_and_no_deeper() {
             .expect("the position")
             .2;
         match parse_document(&past) {
-            Err(CxfError::Json(error)) => {
+            Err(CxfError::Json { source: error }) => {
                 assert!(
                     error.to_string().contains("recursion limit"),
                     "{name}: {error}"
@@ -154,7 +154,7 @@ fn the_value_budget_counts_every_written_value_and_a_key_written_twice_is_refuse
     // last value each named, and by the import alike.
     let few = r#"{"k":0,"k":[1],"j":2,"k":{"b":1,"a":2,"b":3}}"#;
     for (name, _, bytes) in positions(few) {
-        let Err(CxfError::Validation(diagnostics)) = parse_document(&bytes) else {
+        let Err(CxfError::Validation { diagnostics }) = parse_document(&bytes) else {
             panic!("{name}: refused");
         };
         assert_eq!(refused(&bytes), diagnostics, "{name}");

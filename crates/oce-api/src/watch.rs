@@ -129,7 +129,9 @@ impl Engine {
             .map(|point| {
                 self.io
                     .resolve_output(point)
-                    .ok_or_else(|| OcError::UnknownPoint((*point).to_owned()))
+                    .ok_or_else(|| OcError::UnknownPoint {
+                        path: (*point).to_owned(),
+                    })
             })
             .collect::<Result<Vec<_>, _>>()?;
 

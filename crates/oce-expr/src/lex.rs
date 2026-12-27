@@ -72,7 +72,7 @@ pub(crate) enum Tok {
 /// Build the [`ExprError::Parse`] variant from any message — the one error constructor the
 /// lexer and parser share.
 pub(crate) fn parse_err(msg: impl Into<String>) -> ExprError {
-    ExprError::Parse(msg.into())
+    ExprError::Parse { detail: msg.into() }
 }
 
 /// Tokenize `text`, rejecting characters outside the scalar subset with a typed error.

@@ -426,7 +426,7 @@ fn the_facade_refuses_to_compile_without_a_model_or_with_pending_edits() {
     assert!(matches!(
         engine.compile_blob(),
         Err(OcError::State {
-            0: EngineStateError::NoLoadedModel,
+            source: EngineStateError::NoLoadedModel,
             ..
         })
     ));
@@ -461,7 +461,7 @@ fn the_facade_refuses_to_compile_without_a_model_or_with_pending_edits() {
     assert!(matches!(
         engine.compile_blob(),
         Err(OcError::State {
-            0: EngineStateError::PendingParameterEdits,
+            source: EngineStateError::PendingParameterEdits,
             ..
         })
     ));

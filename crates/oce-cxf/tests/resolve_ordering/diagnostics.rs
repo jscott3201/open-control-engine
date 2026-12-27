@@ -7,7 +7,9 @@ use serde_json::{Value, json};
 
 fn reject(bytes: &[u8]) -> Vec<Diagnostic> {
     match import_cxf(bytes, &ResolveOptions::default()) {
-        Err(CxfError::Validation { 0: diags, .. }) => diags,
+        Err(CxfError::Validation {
+            diagnostics: diags, ..
+        }) => diags,
         other => panic!("expected typed diagnostic refusal, got {other:?}"),
     }
 }

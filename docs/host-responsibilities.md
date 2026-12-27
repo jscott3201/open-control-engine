@@ -47,7 +47,7 @@ retained receipt; load, restore and resume can replace that state without execut
 If a host catches an unwind during staging or evaluation, the interrupted frame has no receipt.
 Inputs, outputs and block state may already have changed. Do not deliver those values or attempt to recover partial writes. `prepare_frame`, `execute_frame`, `execute_slots`, `get_output`, `watch`,
 `checkpoint`, `checkpoint_into` and `state_snapshot` return
-`OcError::State(EngineStateError::FrameTainted)`. A checkpoint captured earlier keeps what it holds.
+`OcError::State { source: EngineStateError::FrameTainted }`. A checkpoint captured earlier keeps what it holds.
 Reload successfully or restore a trusted, compatible checkpoint. A trusted durable snapshot
 also works while the usual startup restore
 window is open. Failed recovery and halt/resume do not clear taint. The flag is process-local:
@@ -120,7 +120,7 @@ payload) or infinite value on a Real boundary input:
 
 | Policy | Unbounded Real input | Bounded Real input | Default |
 | --- | --- | --- | --- |
-| `NonFiniteInputPolicy::Refuse` | `InputNonFinite(path)` | `InputNonFinite(path)` | **Yes** |
+| `NonFiniteInputPolicy::Refuse` | `InputNonFinite { path, .. }` | `InputNonFinite { path, .. }` | **Yes** |
 | `NonFiniteInputPolicy::Admit` | Accepted at preparation; passed to blocks unchanged in Reference, refused at execution in Checked | `InputDomain` if a bound fails (any bound excludes NaN; a finite bound excludes the infinity beyond it) | No |
 
 The conformance driver explicitly selects `Admit` to feed NaN and ±∞ through blocks and compare
@@ -710,7 +710,7 @@ Call `Engine::into_run_seed` after loading, before running or restoring. The eng
 running, with no pending edits, taint or previous time, and still eligible for durable restore.
 Even a reload cannot reset the lifetime accepted-frame count to zero. Drop prepared frames and
 slot maps for the current generation first. A clean halt/resume is fine. On refusal the error
-pair contains the original boxed engine and `OcError::State(EngineStateError::NotPristine)`.
+pair contains the original boxed engine and `OcError::State { source: EngineStateError::NotPristine }`.
 
 Each `RunSeed::fresh_engine` starts at sequence zero with the original parameters, execution
 mode, declared frame period, CXF byte limit and non-finite input policy. Prepare frames and slots
@@ -1073,14 +1073,15 @@ for warning in frame.diagnostics() {
 ### Errors can grow
 
 A later version can add a case to an error, or a field to a case (issue #1379). So the compiler asks
-for two things in a `match`: a last arm, and `..` after the fields. A field without a name goes by its
-number:
+for two things in a `match`: a last arm, and `..` after the fields. Every field has a name (issue
+#1387), and the same meaning has the same name in each crate: `path` is a path in the model, and
+`source` is the error that a case only wraps.
 
 ```rust,ignore
 match engine.load_cxf(&cxf_bytes) {
     Ok((report, loaded)) => run(report, loaded),
     Err(OcError::CxfTooLarge { actual_bytes, limit_bytes, .. }) => too_large(actual_bytes, limit_bytes),
-    Err(OcError::Validate { 0: refused, .. }) => refuse(&refused.to_string()),
+    Err(OcError::Validate { source, .. }) => refuse(&source.to_string()),
     Err(other) => refuse(&other.to_string()), // also each case that a later version adds
 }
 ```
@@ -1101,6 +1102,56 @@ The fields of an error that a test holds as `mut` can be changed, for a value th
 Two errors are made by the host's own code, so their cases can be written out:
 `oce_store::StoreError`, which a storage adapter returns, and `oce_replay::SourceError`, which a frame
 source returns.
+
+### From 0.14 to 0.15
+
+Version 0.15.0 changes how a host writes errors and reports (issues #1379 and #1387). Messages, codes
+and causes (`source()`) are the same. Only the text that `{:?}` gives for a case of the second table
+differs, because it shows the field's name.
+
+| In 0.14 | In 0.15 |
+| --- | --- |
+| a `match` over an error that names every case | the same, and a last arm: `other => ...` |
+| `OcError::ParamRange { path, findings }` | `OcError::ParamRange { path, findings, .. }`, and `..` in each case with fields |
+| `OcError::UnknownPoint(path)` | `OcError::UnknownPoint { path, .. }`, and a name in each case of the next table |
+| `oce_api::engineering::IoError { kind, field }` | `IoError { kind, field, .. }`, and `..` in each error that is a struct |
+| `IoError { kind, field }`, built by the host's code | `IoError::new(kind, field)`, and `oce_api::semantic::RecordError::new` in the same way |
+| `engine.resume()?;` | `let _ = engine.resume()?;`, or better, [read the report](#read-each-report) |
+| `OcError::UnknownPoint("a".into())` in a test | a real error, from an engine that refuses |
+| `StoreError::Backend(text)` in a storage adapter | `StoreError::Backend { detail: text }` |
+
+These cases had a field without a name. `Cxf` with `(error)` was `OcError::Cxf(error)`, and with
+`{ source, .. }` it is `OcError::Cxf { source, .. }`. `OcError::ParamsRefused { source, .. }` is new in
+0.15.
+
+| Error | Cases | In 0.14 | In 0.15 |
+| --- | --- | --- | --- |
+| `oce_api::OcError` | `Cxf`, `Validate`, `Build`, `LoadContext`, `State`, `Blob`, `ContentId`, `CheckedFrame` | `(error)` | `{ source, .. }` |
+| `oce_api::OcError` | `UnknownPoint`, `InputType`, `InputNonFinite`, `InputDomain`, `FrameDuplicateInput`, `FrameMissingInput` | `(path)` | `{ path, .. }` |
+| `oce_api::ReplayError` | `DescriptorMismatch` | `(error)` | `{ source, .. }` |
+| `oce_cxf::CxfError` | `Json` | `(error)` | `{ source, .. }` |
+| `oce_cxf::CxfError` | `Validation` | `(diagnostics)` | `{ diagnostics, .. }` |
+| `oce_store::StoreError` | `NotFound`, `ModelNotLoaded` | `(key)` | `{ key, .. }` |
+| `oce_store::StoreError` | `Durability`, `Validation`, `Backend`, `Unsupported`, `RetrievalUnsupported` | `(text)` | `{ detail, .. }` |
+| `oce_replay::ReplayError` | `Limit`, `Source`, `Engine` | `(error)` | `{ source, .. }` |
+| `oce_replay::SourceError` | `Limit` | `(error)` | `{ source, .. }` |
+| `oce_expr::ExprError` | `Parse`, `DomainError`, `ShapeMismatch` | `(text)` | `{ detail, .. }` |
+| `oce_expr::ExprError` | `UnsupportedFunction`, `UnknownIdent` | `(name)` | `{ name, .. }` |
+| `oce_semantics::SemanticsError` | `Annotation` | `(text)` | `{ detail, .. }` |
+| `oce_graph::blob::CheckedBlobError` | `Decode`, `Checked` | `(error)` | `{ source, .. }` |
+| `oce_graph::blob::CheckedStateWordsError` | `Structural`, `Numeric` | `(error)` | `{ source, .. }` |
+| `oce_graph::frame::CheckedFrameError` | `Admission`, `Numeric` | `(error)` | `{ source, .. }` |
+| `oce_graph::frame::CheckedLoadError` | `Numeric` | `(error)` | `{ source, .. }` |
+| `oce_author::BuildError` | `Record`, `Io` | `(error)` | `{ source, .. }` |
+| `oce_author::EvidenceError` | `Record`, `Io` | `(error)` | `{ source, .. }` |
+| `oce_author::EvidenceError` | `Invalid` | `(text)` | `{ problem, .. }` |
+| `oce_author::PrintError` | `Record`, `Io` | `(error)` | `{ source, .. }` |
+| `oce_author::EmitError` | `Invalid` | `(findings)` | `{ findings, .. }` |
+| `oce_author::IdentifierError` | `TooLong` | `(length)` | `{ bytes, .. }` |
+| `oce_author::IdentifierError` | `BadCharacter` | `(offset)` | `{ offset, .. }` |
+| `oce_author::ProvenanceIdError` | `TooLong` | `(length)` | `{ bytes, .. }` |
+| `oce_author::ProvenanceIdError` | `BadCharacter` | `(offset)` | `{ offset, .. }` |
+| `oce_author::ImportErrorKind` | `NotStrictJson`, `LimitExceeded`, `Record`, `Io` | `(error)` | `{ source, .. }` |
 
 ## Lifecycle names are not equipment controls
 
@@ -2057,8 +2108,8 @@ prefix the context binds nowhere is an absolute IRI of that scheme, and compares
 | Connector labels after §7.10 unification: the `unit`, `quantity` and `displayUnit` every connector and declared boundary output carries once unification has propagated them (issue #815, owner ruling of 2026-11-23) | 8 MiB (8,388,608 bytes; `oce-validate`'s `MAX_DOCUMENT_LABEL_BYTES`) over every connector and declared output, each counted for itself: a label one output spells and unification gives to `n` inputs counts `n + 1` times, exactly as the same label written on each. No other text is propagated: `Integer`, `Boolean`, `String` and enumeration attribute sets carry none, `displayUnit` is never propagated (it counts where it is written), root input labels count through their targets, and the semantic layer's `description` and `controlledDevice` are never set from a document. The sum does not depend on order. Before component agreement: the largest tracked or `open-control-library` model carries 274 bytes (`cooling_only_controller.jsonld`), its longest label 24 | `crates/oce-validate/src/rules/label_budget.rs` | `OcError::Validate` carrying one `resource-limit-exceeded` error naming the total, with no subject. It runs **after the validator's rules** (issue #817, owner ruling of 2026-11-28): unification's own refusals (non-finite and crossed bounds, unit, quantity and bound conflicts, crossings propagation creates) and every rule of the validator, such as an unknown parameter or an inverted `Limiter`, are reported instead when the document has one, and the labels are not counted beside them. It still runs before the inventory, the first thing that copies a label for each connector, and so it **pre-empts every later refusal**: the canonical budget and a missing content id, the constructed-block, algebraic-loop and run-state refusals, semantic resolution, projection errors, the snapshot fit and a missing durable snapshot. A document past the label budget that also has one of those reports the budget. Measured: past the budget, nothing is copied for each connector before the check (0.00 copies of the label per further target, `load_budgets.rs`). The engine keeps its prior model. A receipt records the refusal at stage `Validation`, the stage the load is in |
 | Program manifest and state snapshot of a loaded model, counted at load (issue #815, owner ruling of 2026-11-23: no new number; two checks since issue #1261) | `MAX_SNAPSHOT_BYTES`, 64 MiB, the cap of both formats: the load counts the manifest `Engine::program_manifest` would export and the snapshot `Engine::state_snapshot` would write, and refuses the model when either passes the cap. This proves size and identity eligibility; capture still validates the current state, including `Stage` latches (#1051). The manifest spells the names: a block's IRI in every connector key, a boundary input's IRI in every input it drives. The snapshot holds the identity, at most 256 bytes of the model id, 2 to 9 bytes for each connector and 8 for each state word, so its check cannot fail for a model whose manifest fits (at most 51 MiB, computed). Fixed at load: everything but the parameter values. Can grow afterwards: a `String` parameter's value, which a host lengthens with `Engine::set_param` and `Engine::resume` (the host's own bytes). That grows the manifest alone: an export after such an edit can be refused (`SnapshotTooLarge`), a capture cannot. Both counts equal the written lengths for every fixture that loads and for generated shapes. The load assembles the manifest and validates it (keys sharing the model's allocations; two keys naming one block compare by pointer, never by reading its IRI), and counts its encoding without holding it or reading a name; it hashes the encoding only once both lengths fit, and keeps that identity and the order of the connectors in the program record: measured, past the cap, 80 further inputs of a boundary fan-out cost the refusal the same under a 1 MiB and a 2 MiB path (within 1 KiB an input). The longest among the tracked fixtures and `open-control-library` are an export of 398,030 bytes and a snapshot of 346,935 bytes, of another program, most of it the state of long windows. **Checked** by both CXF entry points through the shared build tail; **not re-checked** by `Engine::resume`, which builds the record again without this limit | `crates/oce-api/src/snapshot_fit.rs` | `OcError::Validate` carrying one `resource-limit-exceeded` error naming the length, the last refusal before the engine commits: after the label and canonical budgets, the validator's rules, the constructed-block, schedule and run-state refusals, semantic resolution and the projection. A receipt records the refusal at stage `Projection`, the stage the load is in: size refusals have no stage of their own (issue #817, owner ruling of 2026-11-28). **A model no durable snapshot can be taken of is refused in the same pass** (issue #817, owner ruling of 2026-11-28): any error other than too-large while counting (a block or connector with no authored identity, two blocks under one IRI, a connector in none of its owner's ports, a String connector, a stateful block with no registered state contract; no real load reaches the last, because a load builds only registry blocks and `oce-blocks` holds every registered stateful class to a contract, and it is tested through a test-only block that reports none) is `OcError::State` carrying `EngineStateError::IneligibleModel`, at stage `Projection`, the last refusal before the commit. The engine keeps its prior model. Only a hand-built model reaches it (measured, as in the canonical row) |
 | String parameter values of one document | 8 MiB (8,388,608 bytes) over every parameter table, each entry counted whether or not entries share one allocation | `crates/oce-cxf/src/parameter_reads.rs` | `resource-limit-exceeded` diagnostic on the parameter whose value does not fit, before the value enters the table; an array mints none of its later elements |
-| Constructed blocks, model-wide | 4,194,304 words (32 MiB) held by the blocks outside their state: tables, gain matrices, resolved port kinds; charged by every pass that constructs blocks, each to a budget of its own | `crates/oce-blocks/src/constructed.rs` | on a CXF load, the resolver's signature probes first: a `resource-limit-exceeded` diagnostic on the block that crosses, at the `Import` stage (`OcError::Cxf`), and no later block is constructed; on a graph that passes them, the validator's probes the same way at the `Validation` stage (`OcError::Validate`); then `OcError::Build(BuildError::ConstructedTooLarge { block, requested, limit })` at instantiation, recorded as `resource-limit-exceeded`; `BlobError::ConstructedTooLarge` from the blob decoder |
-| Run state, model-wide | 4,194,304 words (32 MiB) | `crates/oce-graph/src/lib.rs` | `OcError::Build(BuildError::StateTooLarge { block, requested, limit })`, recorded as `resource-limit-exceeded`; `BlobError::StateTooLarge` from the blob decoder |
+| Constructed blocks, model-wide | 4,194,304 words (32 MiB) held by the blocks outside their state: tables, gain matrices, resolved port kinds; charged by every pass that constructs blocks, each to a budget of its own | `crates/oce-blocks/src/constructed.rs` | on a CXF load, the resolver's signature probes first: a `resource-limit-exceeded` diagnostic on the block that crosses, at the `Import` stage (`OcError::Cxf`), and no later block is constructed; on a graph that passes them, the validator's probes the same way at the `Validation` stage (`OcError::Validate`); then `OcError::Build { source: BuildError::ConstructedTooLarge { block, requested, limit } }` at instantiation, recorded as `resource-limit-exceeded`; `BlobError::ConstructedTooLarge` from the blob decoder |
+| Run state, model-wide | 4,194,304 words (32 MiB) | `crates/oce-graph/src/lib.rs` | `OcError::Build { source: BuildError::StateTooLarge { block, requested, limit } }`, recorded as `resource-limit-exceeded`; `BlobError::StateTooLarge` from the blob decoder |
 | Checked execution (host facade default; opt-in `CheckedExecutable` for blobs) | **About 2× the reference execution arenas**, plus warning storage: a second word arena (up to 64 MiB of words **together**), one extra `Value` per connector (24 B on the measured host, 16 B on firmware), and private gather and event-shadow buffers. At load and rebuild, sum one record per warning-capable instance plus UTF-8 source and message bytes, including the actual `Assert.message`; a `Line` with either limit on counts one record and 39 bytes. Over the 46 G36 goldens the maxima are 8 records and 412 text bytes, both set by `cooling_only_controller` (four `Assert` and four `Line` instances with a limit on; 668 B host / 604 B firmware), pinned by `crates/oce-api/tests/blob_goldens.rs`; the supply-fan blob needs 3 records and 368 bytes (464 B host / 440 B firmware: 32 B and 24 B per record, respectively). Issue #767 added a record for every `Line` with a limit on, in 13 of the goldens (the maxima were 4 records and 368 bytes before it), so a host whose arena only just fit an earlier build can now be refused at load with `CheckedLoadError::Reservation` (`OcError::CheckedLoad` through the facade). During a transactional checked reload the peak includes **old live + old candidate + new live + new candidate**, with both warning reservations alive until installation. | `crates/oce-graph/src/frame/candidate.rs`, `crates/oce-blocks/src/warning_budget.rs` | Typed reservation refusal before installation. Neither transaction buffer grows during a frame. Only a custom non-registry emitter can exceed the bound; `WarningStorage` then refuses without commit, with numeric faults taking precedence. |
 | What `@context` expansion adds to one document | 8 MiB (8,388,608 bytes) over every expanded token, an expansion counted as its length less the token's | `crates/oce-cxf/src/expansion_budget.rs` | `resource-limit-exceeded` on the node the first token that does not fit is written on; nothing after it is read |
 

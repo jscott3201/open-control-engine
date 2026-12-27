@@ -60,7 +60,9 @@ fn record_placement(graph: &Graph<'_>, root: &str) -> Result<(), ImportError> {
             {
                 return Err(refuse(
                     id,
-                    Kind::Io(crate::IoFault::at(id, crate::IoFaultKind::Placement, "io")),
+                    Kind::Io {
+                        source: crate::IoFault::at(id, crate::IoFaultKind::Placement, "io"),
+                    },
                 ));
             }
             if !boundaries.contains(id) && graph.nodes[id].contains_key(oce_api::semantic::PROPERTY)

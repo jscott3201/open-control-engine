@@ -355,11 +355,13 @@ fn chain_errors_surface_in_source_order() {
     );
     assert_eq!(
         run(&format!("1{} + nosuch + true", " + 1".repeat(100))),
-        ExprError::UnknownIdent("nosuch".into())
+        ExprError::UnknownIdent {
+            name: "nosuch".into()
+        }
     );
     assert!(matches!(
         run(&format!("9223372036854775807{}", " + 1".repeat(100))),
-        ExprError::DomainError(_)
+        ExprError::DomainError { .. }
     ));
 }
 
@@ -435,8 +437,9 @@ fn minus_two_to_the_sixty_three_is_the_integer_minimum() {
 
 #[test]
 fn two_to_the_sixty_three_is_refused_in_every_other_position() {
-    let out_of_range =
-        |text: &str| ExprError::Parse(format!("integer literal out of range {text:?}"));
+    let out_of_range = |text: &str| ExprError::Parse {
+        detail: format!("integer literal out of range {text:?}"),
+    };
     for (text, literal) in [
         ("9223372036854775808", "9223372036854775808"),
         ("+9223372036854775808", "9223372036854775808"),
@@ -462,7 +465,7 @@ fn two_to_the_sixty_three_is_refused_in_every_other_position() {
         assert!(
             matches!(
                 eval(&parse(text).unwrap(), &EmptyScope),
-                Err(ExprError::DomainError(_))
+                Err(ExprError::DomainError { .. })
             ),
             "{text}"
         );

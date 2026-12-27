@@ -95,17 +95,19 @@ fn every_refusal_preserves_fresh_and_advanced_stateful_images() {
             let error = engine.prepare_frame(time, &entries).unwrap_err();
             match kind {
                 "duplicate" => {
-                    assert!(matches!(error, OcError::FrameDuplicateInput { 0: p, .. } if p == A))
+                    assert!(matches!(error, OcError::FrameDuplicateInput { path: p, .. } if p == A))
                 }
                 "missing" => {
-                    assert!(matches!(error, OcError::FrameMissingInput { 0: p, .. } if p == A))
+                    assert!(matches!(error, OcError::FrameMissingInput { path: p, .. } if p == A))
                 }
                 "unknown" => assert!(
                     matches!(error, OcError::FrameUnknownInput { prefix, .. } if prefix == "unknown")
                 ),
                 "direction" => assert!(matches!(error, OcError::FrameNotInput { .. })),
-                "type" => assert!(matches!(error, OcError::InputType { 0: p, .. } if p == A)),
-                "domain" => assert!(matches!(error, OcError::InputDomain { 0: p, .. } if p == A)),
+                "type" => assert!(matches!(error, OcError::InputType { path: p, .. } if p == A)),
+                "domain" => {
+                    assert!(matches!(error, OcError::InputDomain { path: p, .. } if p == A))
+                }
                 "time" => assert!(
                     matches!(error, OcError::NonFiniteTime { now, .. } if now.to_bits() == time.to_bits())
                 ),
@@ -162,14 +164,14 @@ fn unloaded_and_pending_edits_are_distinct_from_an_empty_complete_schema() {
     assert!(matches!(
         engine.prepare_frame(f64::NAN, &[]),
         Err(OcError::State {
-            0: EngineStateError::NoLoadedModel,
+            source: EngineStateError::NoLoadedModel,
             ..
         })
     ));
     assert!(matches!(
         engine.input_definitions(),
         Err(OcError::State {
-            0: EngineStateError::NoLoadedModel,
+            source: EngineStateError::NoLoadedModel,
             ..
         })
     ));
@@ -181,7 +183,7 @@ fn unloaded_and_pending_edits_are_distinct_from_an_empty_complete_schema() {
     assert!(matches!(
         engine.prepare_frame(f64::NAN, &[]),
         Err(OcError::State {
-            0: EngineStateError::PendingParameterEdits,
+            source: EngineStateError::PendingParameterEdits,
             ..
         })
     ));

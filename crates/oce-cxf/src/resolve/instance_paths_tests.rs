@@ -72,7 +72,7 @@ fn read_with(left: usize, document: &[u8]) -> Result<Vec<Diagnostic>, Vec<Diagno
         MAX_DOCUMENT_INSTANCE_PATH_BYTES - left,
         || match import_cxf(document, &ResolveOptions::default()) {
             Ok((_, report)) => Ok(report.diagnostics),
-            Err(CxfError::Validation(diagnostics)) => Err(diagnostics),
+            Err(CxfError::Validation { diagnostics }) => Err(diagnostics),
             Err(other) => panic!("{other:?}"),
         },
     )
@@ -238,7 +238,7 @@ fn the_budget_is_eight_mebibytes_of_identities_read_whole() {
     let _ =
         import_cxf(&eight_listings(fits), &ResolveOptions::default()).expect("exactly 8 MiB reads");
     match import_cxf(&eight_listings(fits + 1), &ResolveOptions::default()) {
-        Err(CxfError::Validation(diagnostics)) => {
+        Err(CxfError::Validation { diagnostics }) => {
             assert_eq!(refused(&diagnostics), ["urn:n.q"], "{diagnostics:?}");
             assert!(diagnostics[0].message.contains(&format!(
                 "already take {} of the 8388608 bytes",

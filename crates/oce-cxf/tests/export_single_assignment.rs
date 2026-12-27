@@ -111,7 +111,9 @@ fn enum_param() -> Vec<(Arc<str>, Value)> {
 /// rejection on a partly-deferred graph carries its `ExportDeferred` warnings alongside the error.
 fn export_rejection(g: &ModelGraph) -> Vec<Diagnostic> {
     match export_with_report(g) {
-        Err(CxfError::Validation { 0: diags, .. }) => {
+        Err(CxfError::Validation {
+            diagnostics: diags, ..
+        }) => {
             assert!(
                 has_errors(&diags),
                 "a rejection must carry at least one error-severity diagnostic: {diags:?}"
@@ -131,7 +133,9 @@ fn export_rejection(g: &ModelGraph) -> Vec<Diagnostic> {
 fn export_ok(g: &ModelGraph) -> ExportReport {
     match export_with_report(g) {
         Ok(report) => report,
-        Err(CxfError::Validation { 0: diags, .. }) => {
+        Err(CxfError::Validation {
+            diagnostics: diags, ..
+        }) => {
             panic!("expected this graph to export, but it rejected: {diags:?}")
         }
         Err(other) => panic!("unexpected error shape: {other:?}"),

@@ -91,7 +91,9 @@ fn recover(panic_in_emit: bool, record_limit: usize) {
     assert!(unwind.is_err());
     assert_eq!(
         candidate.execute(&mut driver, 2.0, &interrupted, REFUSE, &sink),
-        Err(CheckedFrameError::Admission(FrameRefusal::FrameTainted))
+        Err(CheckedFrameError::Admission {
+            source: FrameRefusal::FrameTainted
+        })
     );
     if panic_in_emit {
         same_run_state(driver.state, &reference.state);

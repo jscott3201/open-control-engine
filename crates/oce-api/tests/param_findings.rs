@@ -76,7 +76,10 @@ fn a_refused_change_carries_the_errors_of_a_load_of_the_same_values() {
         (HOLD, 0.0, pulse("4.0", "0.0")),
         (HOLD, -1.0, pulse("4.0", "-1.0")),
     ] {
-        let Err(OcError::Validate { 0: refused, .. }) = load(&doc) else {
+        let Err(OcError::Validate {
+            source: refused, ..
+        }) = load(&doc)
+        else {
             panic!("a load refuses {given}");
         };
         let error = engine.set_param(path, Value::Real(given)).unwrap_err();

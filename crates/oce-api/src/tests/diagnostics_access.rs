@@ -1,6 +1,6 @@
 //! Reading why a load was refused, through `oce-api` alone.
 //!
-//! The resolver seam is the one that was unreachable. Its payload sits in a tuple variant of
+//! The resolver seam is the one that was unreachable. Its payload sits in a variant of
 //! `CxfError`, so destructuring it needs that type's path and therefore a dependency on `oce-cxf`;
 //! the deep-gate seam's payload is a struct field and was always readable. These tests exercise the
 //! accessor the way an external consumer must — through `OcError` only, never naming `CxfError` —
@@ -174,7 +174,7 @@ fn a_deep_gate_refusal_reports_its_diagnostics_through_the_facade() {
     // caught only by tests elsewhere in the crate.
     let err = refuse(DEEP_GATE_REFUSAL.as_bytes());
     assert!(
-        matches!(err, OcError::Validate(_)),
+        matches!(err, OcError::Validate { .. }),
         "this fixture must resolve and then fail the deep gate, got {err:?}"
     );
     assert!(
@@ -188,7 +188,7 @@ fn resolver_warnings_survive_a_later_validation_failure_in_stage_order() {
     let bytes = analog_unit_mismatch();
     let first = refuse(&bytes);
     let second = refuse(&bytes);
-    assert!(matches!(first, OcError::LoadContext(_)));
+    assert!(matches!(first, OcError::LoadContext { .. }));
     assert_eq!(render_diagnostics(&first), FAILED_LOAD_CONTEXT_GOLDEN);
     assert_eq!(render_diagnostics(&second), FAILED_LOAD_CONTEXT_GOLDEN);
     assert_eq!(diagnostic_signature(&first), diagnostic_signature(&second));
@@ -197,13 +197,13 @@ fn resolver_warnings_survive_a_later_validation_failure_in_stage_order() {
 #[test]
 fn resolver_warning_survives_a_later_build_failure() {
     let error = refuse(ANALOG_ALGEBRAIC_LOOP);
-    let OcError::LoadContext(_) = &error else {
+    let OcError::LoadContext { .. } = &error else {
         panic!("prior warning must contextualize the terminal build failure")
     };
     let source = std::error::Error::source(&error)
         .and_then(|source| source.downcast_ref::<OcError>())
         .expect("terminal OcError source");
-    assert!(matches!(source, OcError::Build(_)));
+    assert!(matches!(source, OcError::Build { .. }));
     assert!(error.diagnostics().is_empty());
     assert_eq!(error.all_diagnostics().count(), 1);
     assert_eq!(
@@ -216,14 +216,14 @@ fn resolver_warning_survives_a_later_build_failure() {
 #[test]
 fn build_failure_without_prior_diagnostics_keeps_its_top_level_variant() {
     let error = refuse(&algebraic_loop_without_warning());
-    assert!(matches!(error, OcError::Build(_)), "{error:?}");
+    assert!(matches!(error, OcError::Build { .. }), "{error:?}");
     assert!(error.diagnostics().is_empty());
 }
 
 #[test]
 fn successful_unification_warning_survives_a_structural_failure() {
     let error = refuse(&display_unit_warning_before_structural_error());
-    assert!(matches!(error, OcError::LoadContext(_)));
+    assert!(matches!(error, OcError::LoadContext { .. }));
     assert_eq!(
         error
             .all_diagnostics()
@@ -249,7 +249,7 @@ fn failed_contextual_reload_keeps_the_previous_engine_state() {
     let error = engine
         .load_cxf(ANALOG_ALGEBRAIC_LOOP)
         .expect_err("reload must fail at build");
-    assert!(matches!(error, OcError::LoadContext(_)));
+    assert!(matches!(error, OcError::LoadContext { .. }));
     assert!(std::sync::Arc::ptr_eq(&model, &engine.model));
     assert_eq!(engine.model_id, model_id);
     assert_eq!(engine.blocks.len(), block_count);
@@ -278,7 +278,7 @@ fn a_resolver_refusal_can_lead_with_a_warning() {
     // the errors that caused the refusal sit behind it. The deep-gate seam cannot do this — it is
     // filtered to errors before the error is built — and that asymmetry is the trap.
     let err = refuse(WARNING_BEFORE_ERRORS.as_bytes());
-    assert!(matches!(err, OcError::Cxf(_)), "{err:?}");
+    assert!(matches!(err, OcError::Cxf { .. }), "{err:?}");
     let diagnostics = err.diagnostics();
     assert!(
         !diagnostics[0].is_error(),
