@@ -1028,9 +1028,11 @@ state", scoped to values a host can already read. Rejected: a snapshot digest in
   in place, as a load of the subject with these values judges it, so `param-refused` means that such
   a load refuses the values, or that they need a reload. No edit is judged on its way, and no order
   counts.
-- **A refusal** names every cause, each with its parameters. The error carries the class and the
-  path of the first cause in canonical-path byte order; its detail gives the text of up to eight
-  errors, and counts the others.
+- **A refusal** gives every cause that the engine can tell. The error carries the class of the
+  first cause in canonical-path byte order, and as its path the first of the edits that cause is
+  about; its detail gives the text of up to eight errors, and counts the others. The edits of a
+  block are judged together, so the path of several is a place to start and the detail names the
+  errors. Where one edit alone is at fault, the path is that edit.
 - *(Amended 2026-12-26, issue #1370. Before, the note ruled an order and a limitation (2026-11-09):
   `set_param` checks class rules against the table as it stands (`Reals.Hysteresis` requires
   `uLow <= uHigh`), so the edits were applied in passes. Each pass tried the remaining edits in

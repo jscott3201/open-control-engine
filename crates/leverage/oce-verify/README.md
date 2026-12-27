@@ -339,8 +339,13 @@ step (`Engine::set_params`) and judged only by the values that hold after all of
 the subject with these values would judge them. So both thresholds of a `Reals.Hysteresis` move in
 either direction, and a `TimeTable` takes any table that a load accepts. A refusal is
 `param-refused`: the class (`param-range`, `param-type`, `param-structural`) and the path are those
-of the first cause in path order, and the detail gives the text of up to eight errors. Binding has
-already tried the same edits in the same way, so a run never meets that refusal.
+of the first cause in path order. Edits of one block are judged together, so where several of them
+are at fault, the path is only a place to start: it is the first of them, and the detail names the
+errors. The detail gives the text of up to eight errors and then the number of the others, which
+show once those are corrected. Some errors are not known before others are corrected
+([the engine's guide](https://github.com/jscott3201/open-control-engine/blob/development/docs/host-responsibilities.md#several-changes-in-one-call)
+lists them), so a corrected set can be refused again. Binding has already tried the same edits in
+the same way, so a run never meets that refusal.
 
 Then one replay: a `StepSource` with the horizon as an instant, on `TimeBase::Grid { t0: 0, step:
 step_s }`, with replay's defaults (refuse a missing sample, stop at a refused frame, refuse a

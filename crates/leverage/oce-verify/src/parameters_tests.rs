@@ -23,13 +23,16 @@ fn sorted(edits: &[(String, f64)]) -> Vec<(&str, ReceiptValue)> {
     edits
 }
 
-/// `count` tables named `t00`, `t01`, … whose second time an edit takes past the third.
+/// `count` tables named `t00`, `t01`, … whose second time an edit takes past the third. The model
+/// declares them the other way round, so its order, in which the engine gives the causes, is not
+/// the order of the paths.
 fn falling_tables(count: usize) -> (Vec<u8>, Vec<(String, f64)>) {
     let names: Vec<_> = (0..count)
         .map(|index| (format!("t{index:02}"), format!("y{index:02}")))
         .collect();
     let tables: Vec<_> = names
         .iter()
+        .rev()
         .map(|(name, output)| Table {
             name,
             output,
@@ -102,6 +105,30 @@ fn a_refusal_carries_the_first_cause_in_path_order_and_tells_the_others() {
         !detail.contains("t00") && !detail.contains("more"),
         "{detail}"
     );
+}
+
+/// Edits of one block are judged together, so the first of those that the errors read is only a
+/// place to start. An edit that is sound is not among them: where one edit alone is at fault, the
+/// error names it, also behind sound ones in path order.
+#[test]
+fn a_refusal_names_the_one_edit_of_a_block_that_is_at_fault() {
+    let document = time_table(&[0.0, 60.0, 120.0], 1.0, 300.0);
+    let path = |name: &str| format!("urn:verify:table#top.tab.{name}");
+    let refused_path = |times: &[(&str, f64)]| {
+        let edits = times.iter().map(|(name, value)| (path(name), *value));
+        let edits: Vec<_> = edits.collect();
+        let error = apply(&mut loaded(&document), &sorted(&edits), "s").unwrap_err();
+        assert_eq!(error.cause(), Some("param-range"));
+        error.path().expect("a path").to_owned()
+    };
+    let sound = [("period", 400.0), ("table_1_2", 5.0), ("table_3_1", 130.0)];
+    for (name, value) in [("table_2_1", -1.0), ("table_1_1", 10.0)] {
+        let edits = [&sound[..], &[(name, value)]].concat();
+        assert_eq!(refused_path(&edits), path(name));
+    }
+    // The last time and the period are at fault together.
+    let both = [("period", 400.0), ("table_1_2", 5.0), ("table_3_1", 500.0)];
+    assert_eq!(refused_path(&both), path("period"));
 }
 
 /// A mutant that lacks a parameter and refuses other values gives both causes.

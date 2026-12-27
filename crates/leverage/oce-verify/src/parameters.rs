@@ -12,9 +12,11 @@
 //! each. That stays within twice the load of the document that the budget charges for each
 //! application ([`crate::budget`]), so the budget bounds it.
 //!
-//! **A refusal** names every cause, each with its parameters. The error carries the class and the
-//! path of the first one in path order, and its detail gives the text of each, and of every
-//! finding about the values of one block, up to [`TEXTS`] of them.
+//! **A refusal** gives every cause that the engine can tell ([`oce_api::RefusedParams`]). The
+//! error carries the class and the path of the first one in path order. For edits of one block that
+//! are refused together, that path is only a place to start: the first of the edits at fault. The
+//! detail gives the text of each cause, and of every finding about the values of one block, up to
+//! [`TEXTS`] of them, and then the number of the others.
 
 use oce_api::{Diagnostic, Engine, OcError, ParamRefusalCause, quoted_identifier};
 
