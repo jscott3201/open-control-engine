@@ -121,15 +121,24 @@ pub struct ParamTable {
     index: PathIndex,
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The times [`slot_of`] searched a table on this thread, for a test that a resume never does.
+    pub(crate) static SEARCHES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Where the parameter `name` is in `values`, the table of its block. It is at `expected`, its
 /// place among the rows of the block in [`ParamTable`], which keeps the order of the block's own
 /// table; so folding a table back in reads each name once, not once for each row (issue #1370).
-/// A search finds it if it ever is elsewhere, because an edit must not get lost.
+/// A search finds it if it ever is elsewhere, because an edit must not get lost. Test builds count
+/// the searches.
 fn slot_of(values: &[(std::sync::Arc<str>, Value)], expected: usize, name: &str) -> Option<usize> {
     let at = |slot: usize| values.get(slot).is_some_and(|(held, _)| **held == *name);
     if at(expected) {
         Some(expected)
     } else {
+        #[cfg(test)]
+        SEARCHES.set(SEARCHES.get() + 1);
         values.iter().position(|(held, _)| **held == *name)
     }
 }

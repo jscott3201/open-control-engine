@@ -9,6 +9,7 @@ use super::change_list_load_agreement_tests::{
     assert_resumes_like_a_load, image, list, loaded, unconnected,
 };
 use super::common::{advance, rp};
+use crate::params::SEARCHES;
 use crate::{Engine, ExecutionMode, OcError, ParamRefusalCause, RefusedParams, RunMode};
 
 const LIMITER: &str = "CDL.Reals.Limiter";
@@ -567,6 +568,47 @@ fn a_whole_table_is_changed_at_the_cost_of_one_evaluation() {
         high < 1.5 * low,
         "in proportion to the table: {per_change:?}"
     );
+}
+
+/// `resume` finds each value at its place in the table of its block, so its work follows the size
+/// of a table and not its square, wherever the block is in the model.
+#[test]
+fn a_resume_searches_no_table_for_a_value() {
+    let limiter = reals(&[("uMin", 0.0), ("uMax", 2.0)]);
+    let cells = (1..=500).flat_map(|row| {
+        [
+            rp(&format!("table_{row}_1"), f64::from(row)),
+            rp(&format!("table_{row}_2"), 1.0),
+        ]
+    });
+    let schedule = ParamTable {
+        values: cells.collect(),
+    };
+    let mut engine = stopped(&unconnected(&[
+        (LIMITER, limiter.clone()),
+        ("CDL.Reals.Add", ParamTable::default()),
+        ("CDL.Reals.Sources.TimeTable", schedule),
+        (LIMITER, limiter),
+    ]));
+    let changes = [
+        ("urn:block:0.uMax", 3.0),
+        ("urn:block:2.table_250_2", 4.0),
+        ("urn:block:3.uMin", -1.0),
+    ];
+    drop(
+        engine
+            .set_params(&changes.map(|(path, value)| (path, Value::Real(value))))
+            .unwrap(),
+    );
+    let before = SEARCHES.get();
+    drop(engine.resume().unwrap());
+    assert_eq!(SEARCHES.get(), before);
+    for (block, name, value) in [(0, "uMax", 3.0), (2, "table_250_2", 4.0), (3, "uMin", -1.0)] {
+        let path = format!("urn:block:{block}.{name}");
+        let resumed = &engine.model.blocks[block].params.values;
+        let held = resumed.iter().find(|(held, _)| **held == *name).unwrap();
+        assert!(held.1.bit_eq(&Value::Real(value)), "{path}: {held:?}");
+    }
 }
 
 /// Past the 8 MiB of a load's warnings the list is accepted, as a single change is, and `resume`

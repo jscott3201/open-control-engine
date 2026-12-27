@@ -4,7 +4,7 @@
 use oce_model::{BlockId, ModelGraph, Value, ValueType};
 
 use super::change_list::Placed;
-use super::{ParamTable, slot_of};
+use super::{ParamTable, SEARCHES, slot_of};
 use crate::tests::common::{Mb, rp};
 
 /// The table of one block with the rows of `new` changed.
@@ -113,8 +113,8 @@ fn a_staged_table_holds_the_edited_blocks_rows_with_its_pending_edits_and_the_ne
     assert_same(&several, &expected, "k, yMin and yMax");
 }
 
-/// `resume` finds each row where it expects it, so it compares one name for each row and never
-/// searches a table, whatever the number of its rows. A row that is elsewhere is still found.
+/// The rows of each block are in the order of its own table. A row that is elsewhere is still
+/// found, by a search.
 #[test]
 fn a_row_is_folded_back_at_its_place_among_the_rows_of_its_block() {
     let model = model();
@@ -131,8 +131,11 @@ fn a_row_is_folded_back_at_its_place_among_the_rows_of_its_block() {
     assert_eq!(folded, table.len());
 
     let pid = &model.blocks[2].params.values;
+    let before = SEARCHES.get();
     assert_eq!(slot_of(pid, 1, "Ti"), Some(1));
+    assert_eq!(SEARCHES.get(), before);
     assert_eq!(slot_of(pid, 0, "Ti"), Some(1), "not where it was expected");
     assert_eq!(slot_of(pid, 9, "Ti"), Some(1), "past the end");
     assert_eq!(slot_of(pid, 1, "Td"), None);
+    assert_eq!(SEARCHES.get(), before + 3);
 }
