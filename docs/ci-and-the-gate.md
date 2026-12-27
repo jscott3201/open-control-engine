@@ -93,6 +93,12 @@ requires exit 0 and stdout byte-equal to `oce-verify`'s golden receipts, and the
 spec id, pass result and body as the receipt the library committed for the rule (while that receipt
 is one of engine 0.13.0 or earlier, without the Checked run's members, issue #1279). Every leverage and
 engine PR runs it.
+The same suite follows the guide as a reader does (issue #1374).
+`crates/leverage/oce-cli/tests/guide_commands.rs` pastes the shell blocks of
+`docs/guide/sequence.md` and `docs/guide/workflow.md` into a shell and compares the reports with what
+the pages say. A change of a page alone runs no Rust test, so the test reads its own copy of the
+blocks, and `scripts/docs/test_check_links.py` compares the two in the `docs` job, which always runs.
+A pull request that changes a command changes both, and the copy brings the leverage lane.
 One determinism-lane job has a filter of its own. The [bare-metal cell](#the-bare-metal-cell)
 also runs for a change under `crates/leverage/oce-cadence/` (issue #1270), the one leverage crate
 built to be embedded: such a pull request runs the leverage lane and the bare-metal cell, and no

@@ -81,7 +81,9 @@ with tempfile.TemporaryDirectory() as directory:
 
 /** @param {string[]} paths */
 export function checkManifest(paths) {
-  assert.deepEqual([...chapters.map(c => c.file), ...drafts, ...assets].sort(), paths.sort());
+  // open-control-docs shows the guide's pages, by their list. This site has its own copy.
+  const shown = paths.filter(path => path !== 'docs/site.json' && !path.startsWith('docs/guide/'));
+  assert.deepEqual([...chapters.map(c => c.file), ...drafts, ...assets].sort(), shown.sort());
   assert.equal(new Set(chapters.map(c => c.path)).size, chapters.length);
 }
 
