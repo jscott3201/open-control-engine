@@ -1,13 +1,12 @@
 //! What the parameter rules say about an edited engine (issue #1354).
 //!
 //! No rule is judged here. The load gate's own check (`oce-validate`) is asked about the values
-//! that hold, pending edits included: about the edited block when an edit is staged, and about
+//! that hold, pending edits included: about each edited block when edits are staged, and about
 //! the whole model when a host asks for the findings or resumes.
 
-use oce_blocks::{ParamRule, lookup};
 use oce_diag::Diagnostic;
 use oce_model::{BlockInstance, ParamTable as BlockTable};
-use oce_validate::{ValidationError, validate_instance_parameters, validate_model_parameters};
+use oce_validate::{RefusedParameters, validate_changed_parameters, validate_model_parameters};
 
 use crate::engine::Engine;
 
@@ -70,7 +69,7 @@ impl Engine {
         if !self.params_dirty {
             return None;
         }
-        let rows = self.params.rows_of(block.id);
+        let rows = &self.params.entries[self.params.rows_of(block.id)];
         // A block's rows are in the order of its own table (see `ParamTable::entries`).
         let edited = rows
             .iter()
@@ -85,39 +84,18 @@ impl Engine {
         })
     }
 
-    /// Judge the block of row `idx` with `params`, its table as it would be staged.
+    /// Judge `block` with `params`, its table as it would be staged, and give the table back.
     ///
     /// # Errors
     /// The findings that refuse it. The text is a load's, and so is the subject.
     pub(super) fn check_staged_block(
         &self,
-        idx: usize,
+        block: &BlockInstance,
         params: BlockTable,
-    ) -> Result<BlockTable, ValidationError> {
-        let block = self.params.entries[idx].block;
-        let Some(block) = self.model.blocks.get(block.0 as usize) else {
-            return Ok(params);
-        };
+    ) -> Result<BlockTable, RefusedParameters> {
         let staged = with_params(block, params);
-        validate_instance_parameters(&staged)?;
+        validate_changed_parameters(&staged)?;
         Ok(staged.params)
-    }
-
-    /// Whether parameter `idx` changes the resolved block structure and therefore requires reload.
-    pub(super) fn is_structural_param(&self, idx: usize) -> bool {
-        let edited = &self.params.entries[idx];
-        let Some(block) = self.model.blocks.get(edited.block.0 as usize) else {
-            return false;
-        };
-        let Some(entry) = lookup(&block.class_iri) else {
-            return false;
-        };
-        entry.param_rules().iter().any(|rule| {
-            matches!(
-                rule,
-                ParamRule::Structural { .. } | ParamRule::StructuralArrayElements { .. }
-            ) && rule.names_parameter(&edited.name)
-        })
     }
 }
 

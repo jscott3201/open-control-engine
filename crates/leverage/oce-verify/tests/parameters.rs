@@ -1,15 +1,16 @@
 //! Parameter edits (vectors note decision 14): keys resolve by the one name rule to canonical
 //! paths, two keys of one map on one parameter are refused, a scenario's map overrides the set's
 //! by resolved path whatever either spelling, and the edits are applied on each scenario's fresh
-//! engine inside one halt, in passes in ascending path order, so lowering both
-//! `Reals.Hysteresis` thresholds succeeds where one pass in path order would not. The receipt
-//! lists each scenario's effective edits by canonical path and the content id of what ran.
+//! engine in one step and judged by the values that hold after all of them, so no edit is refused
+//! for a value in between (issue #1370). The receipt lists each scenario's effective edits by
+//! canonical path and the content id of what ran.
 
 mod support;
 
 use oce_api::Engine;
 use oce_verify::{ReceiptValue, ScenarioReceipt, ScenarioStatus};
 
+use support::time_tables::time_table;
 use support::{
     AHU_0016, HYSTERESIS, SIGNALS, SIGNALS_INPUTS, body, library_subject, only_scenario, receipt,
     refused, subject,
@@ -211,13 +212,13 @@ fn hysteresis(params: &str, u: &str, equals: &str) -> String {
 }
 
 #[test]
-fn lowering_both_hysteresis_thresholds_waits_for_the_second_pass_and_raising_takes_one() {
+fn both_hysteresis_thresholds_move_past_the_old_ones_in_either_direction() {
     let subject = subject("hysteresis");
     // The defaults are uLow 1 and uHigh 2: `u = 0` is below the band and `y` stays false.
     let control = receipt(&hysteresis("", "0.0", "false"), &subject);
     assert_eq!(only_scenario(&control).status, ScenarioStatus::Pass);
-    // Lowered to (-2, -1): `uHigh` sorts first and would drop below the old `uLow`, so it waits
-    // one pass; then `u = 0` is above the band.
+    // Lowered to (-2, -1), where the new `uHigh` alone would be below the old `uLow`: `u = 0` is
+    // above the band.
     let lowered = receipt(
         &hysteresis(r#""uLow": -2.0, "uHigh": -1.0"#, "0.0", "true"),
         &subject,
@@ -243,17 +244,24 @@ fn lowering_both_hysteresis_thresholds_waits_for_the_second_pass_and_raising_tak
 }
 
 #[test]
-fn an_edit_no_pass_admits_is_param_refused_with_its_class() {
+fn values_that_a_load_would_refuse_are_param_refused_with_their_class() {
     let subject = subject("hysteresis");
-    // `uHigh = 3` applies in the first pass (3 >= the old uLow 1); `uLow = 5` is then above it
-    // in every pass.
+    // Each value alone goes with one of the old ones; together `uLow` is above `uHigh`. The error
+    // is at the first of the two in path order, and its detail says that it is about both.
     let error = refused(
         &hysteresis(r#""uLow": 5.0, "uHigh": 3.0"#, "0.0", "false"),
         &subject,
     );
     assert_eq!(error.code(), "param-refused");
     assert_eq!(error.subject(), "scenarios[0]");
-    assert_eq!(error.path(), Some(format!("{HYSTERESIS}hys.uLow").as_str()));
+    assert_eq!(
+        error.path(),
+        Some(format!("{HYSTERESIS}hys.uHigh").as_str())
+    );
+    let both = format!(
+        "a load would refuse the values of '{HYSTERESIS}hys.uHigh' and 1 more: parameters `uLow` and `uHigh`"
+    );
+    assert!(error.detail().contains(&both), "{error}");
     assert_eq!(error.cause(), Some("param-range"));
     // An edit outside a static bound is refused on its own: `Discrete.Sampler` declares
     // `samplePeriod(min=1E-3)`, and AHU-0004 reads its change counter through `changeNow`.
@@ -323,7 +331,7 @@ fn a_parameter_value_is_typed_by_the_parameters_declared_type() {
 }
 
 #[test]
-fn an_edit_no_pass_admits_is_refused_at_bind_before_any_frame_of_any_scenario_runs() {
+fn a_refused_edit_list_is_found_at_bind_before_any_frame_of_any_scenario_runs() {
     // A trace bound of zero bytes would fail the first replay to run, so a `param-refused` that
     // arrives under it was found before any scenario ran, even one that comes before it.
     let options = oce_verify::VerifyOptions {
@@ -353,65 +361,8 @@ fn an_edit_no_pass_admits_is_refused_at_bind_before_any_frame_of_any_scenario_ru
     );
 }
 
-/// A `CDL.Integers.Sources.TimeTable` named `tab` whose output `y` is the row it is in, from 0.
-fn time_table(times: &[f64], time_scale: f64, period: f64) -> Vec<u8> {
-    let cells: Vec<String> = times
-        .iter()
-        .enumerate()
-        .map(|(row, time)| format!("{time:?}, {row}.0"))
-        .collect();
-    let id = |local: &str| format!(r#"{{"@id": "urn:verify:table#top{local}"}}"#);
-    let node = |local: &str, members: &str| {
-        format!(r#"{{"@id": "urn:verify:table#top{local}", {members}}}"#)
-    };
-    let output = r#""@type": "S231:IntegerOutput", "S231:isOfDataType": {"@id": "S231:Integer"}"#;
-    let nodes = [
-        node(
-            "",
-            &format!(
-                r#""@type": "S231:Block", "S231:containsBlock": {}, "S231:hasOutput": {}"#,
-                id(".tab"),
-                id(".y")
-            ),
-        ),
-        node(
-            ".tab",
-            &format!(
-                r#""@type": "http://example.org#Buildings.Controls.OBC.CDL.Integers.Sources.TimeTable", "S231:hasParameter": [{}, {}, {}], "S231:hasOutput": {}"#,
-                id(".tab.table"),
-                id(".tab.timeScale"),
-                id(".tab.period"),
-                id(".tab.y_1")
-            ),
-        ),
-        node(
-            ".tab.table",
-            &format!(
-                r#""S231:isArray": true, "S231:numberDimensions": 2, "S231:sizeOfDimensions": "({}, 2)", "S231:value": [{}]"#,
-                times.len(),
-                cells.join(", ")
-            ),
-        ),
-        node(
-            ".tab.timeScale",
-            &format!(r#""S231:value": {time_scale:?}"#),
-        ),
-        node(".tab.period", &format!(r#""S231:value": {period:?}"#)),
-        node(
-            ".tab.y_1",
-            &format!(r#"{output}, "S231:isConnectedTo": {}"#, id(".y")),
-        ),
-        node(".y", output),
-    ];
-    format!(
-        r#"{{"@context": {{"S231": "http://data.ashrae.org/S231#"}}, "@graph": [{}]}}"#,
-        nodes.join(", ")
-    )
-    .into_bytes()
-}
-
 #[test]
-fn a_time_table_is_changed_in_passes_like_any_block_whose_rules_compare_parameters() {
+fn a_time_table_is_changed_like_any_block_whose_rules_compare_parameters() {
     let subject = time_table(&[0.0, 600.0, 1200.0], 1.0, 2000.0);
     let rows = |params: &str, second: u32, third: u32| {
         let expect = [
@@ -426,7 +377,7 @@ fn a_time_table_is_changed_in_passes_like_any_block_whose_rules_compare_paramete
     };
     let control = rows("", 600, 1200);
     assert_eq!(only_scenario(&control).status, ScenarioStatus::Pass);
-    // Row 2 is tried first and would pass the old row 3, so it waits one pass.
+    // The new row 2 alone would be after the old row 3.
     let later = rows(
         r#""tab.table_2_1": 1320.0, "tab.table_3_1": 1500.0"#,
         1320,
@@ -437,9 +388,9 @@ fn a_time_table_is_changed_in_passes_like_any_block_whose_rules_compare_paramete
 }
 
 #[test]
-fn a_time_table_whose_times_fall_by_a_rounding_step_can_refuse_every_edit() {
+fn a_time_table_is_changed_where_no_order_of_single_edits_leads_to_the_new_one() {
     // The two times are one number after `timeScale`, so the subject loads. No single edit leads
-    // on to the new table, which loads too (issue #1345).
+    // on to the new table, which loads too (issue #1345); in one step it is reached (issue #1370).
     let rounded = f64::from_bits(1.7_f64.to_bits() + 1);
     let subject = time_table(&[0.0, rounded, 1.7], 0.6, 2.04);
     let target = time_table(&[0.0, 4.0, 4.0], 0.5, 2.04);
@@ -447,14 +398,23 @@ fn a_time_table_whose_times_fall_by_a_rounding_step_can_refuse_every_edit() {
         Engine::new().load_cxf(document).expect("the table loads");
     }
     let edits = r#""tab.table_2_1": 4.0, "tab.table_3_1": 4.0, "tab.timeScale": 0.5"#;
-    let set = support::set_of(&with_params("s", edits, "", &window("y", 0, 0, "0")));
-    let error = refused(&set, &subject);
-    assert_eq!(
-        (error.code(), error.cause(), error.path()),
-        (
-            "param-refused",
-            Some("param-range"),
-            Some("urn:verify:table#top.tab.table_2_1")
-        )
+    // The new times are 2 s after `timeScale`, in a period of 2.04 s that ends in row 3.
+    let set = support::set_on(
+        "1",
+        "2",
+        &with_params(
+            "s",
+            edits,
+            "",
+            &[window("y", 0, 1, "0"), window("y", 2, 2, "2")].join(", "),
+        ),
     );
+    let receipt = receipt(&set, &subject);
+    let scenario = only_scenario(&receipt);
+    assert_eq!(scenario.status, ScenarioStatus::Pass, "{scenario:?}");
+    // What ran is the document with the new values.
+    let mut engine = Engine::new();
+    engine.load_cxf(&target).expect("loads");
+    let id = engine.content_id().expect("an id").to_string();
+    assert_eq!(scenario.content_id, Some(id));
 }

@@ -3,14 +3,9 @@
 //! the first scenario that has it. Trying a list once rather than once per scenario changes no
 //! refusal and no receipt byte: the first scenario in file order holding a refused list is the one
 //! named either way, and a trial writes nothing to the receipt.
-//!
-//! Beside them, the work-budget note's bound on the passes those trials take: no class of the
-//! catalog but the three `TimeTable`s chains more than two parameters through a rule
-//! `Engine::set_param` checks against another parameter.
 
 mod support;
 
-use oce_api::CatalogRule;
 use oce_verify::Receipt;
 
 use support::{receipt, refused, subject};
@@ -72,7 +67,7 @@ fn digest_without_version(receipt: &Receipt) -> String {
 
 #[test]
 fn a_refused_list_is_named_at_the_first_scenario_that_holds_it() {
-    // The subject's band is (1, 2): uHigh 0.5 is below uLow in every pass.
+    // The subject's band is (1, 2): uHigh 0.5 is below uLow.
     let hysteresis = subject("hysteresis");
     for (scenarios, place) in [
         // The refused list first appears in the second scenario and repeats after it.
@@ -102,122 +97,4 @@ fn a_refused_list_is_named_at_the_first_scenario_that_holds_it() {
             ("param-refused", place, Some("param-range"))
         );
     }
-}
-
-/// The parameters one catalog rule ties together at `Engine::set_param`, when it reads another
-/// parameter of the same block beside the edited one; an array's elements count as one node. The
-/// match is exhaustive, so a rule kind the facade adds does not compile here until it is placed.
-fn relation(rule: &CatalogRule) -> Option<(String, String)> {
-    match rule {
-        CatalogRule::RealLessOrEqual { lower, upper } => Some(((*lower).into(), (*upper).into())),
-        CatalogRule::IntegerProductLessOrEqualConstant { left, right, .. } => {
-            Some(((*left).into(), (*right).into()))
-        }
-        CatalogRule::RealTimesIntegerInclusiveRange { real, integer, .. } => {
-            Some(((*real).into(), (*integer).into()))
-        }
-        CatalogRule::IntegerArrayElementsInRange { base, max, .. } => {
-            Some((format!("{base}[]"), (*max).into()))
-        }
-        // Ties each time of a table to the times beside it (issue #1345): counted by
-        // `ties_a_table` below, since its chain is as long as the table.
-        CatalogRule::TimeTableMatrix { .. } => None,
-        // Each of these reads the edited value alone at `set_param`, or is not checked there.
-        CatalogRule::Required { .. }
-        | CatalogRule::Structural { .. }
-        | CatalogRule::StructuralArrayElements { .. }
-        | CatalogRule::Boolean { .. }
-        | CatalogRule::Real { .. }
-        | CatalogRule::RealFinite { .. }
-        | CatalogRule::RealGreaterThan { .. }
-        | CatalogRule::RealFiniteGreaterThan { .. }
-        | CatalogRule::IntegerGreaterOrEqual { .. }
-        | CatalogRule::IntegerLessOrEqualConstant { .. }
-        | CatalogRule::IntegerArrayElements { .. }
-        | CatalogRule::RealArrayElements { .. }
-        | CatalogRule::RealMatrixElements { .. }
-        | CatalogRule::TimeTableOffset { .. }
-        | CatalogRule::BooleanArrayElements { .. }
-        | CatalogRule::BooleanArrayTrueCountEquals { .. }
-        | CatalogRule::EnumMembers { .. }
-        | CatalogRule::RealGreaterOrEqual { .. }
-        | CatalogRule::RealLessOrEqualConstant { .. }
-        | CatalogRule::RealLessOrEqualWarning { .. }
-        | CatalogRule::RealGreaterOrEqualScaledWarning { .. }
-        | CatalogRule::RealEqualWarning { .. } => None,
-    }
-}
-
-/// The most parameters one simple path through `edges` visits.
-fn longest_chain(edges: &[(String, String)]) -> usize {
-    fn walk(node: &str, edges: &[(String, String)], seen: &mut Vec<String>) -> usize {
-        let mut best = 0;
-        for (a, b) in edges {
-            let next = if a == node {
-                b
-            } else if b == node {
-                a
-            } else {
-                continue;
-            };
-            if !seen.contains(next) {
-                seen.push(next.clone());
-                best = best.max(walk(next, edges, seen));
-                seen.pop();
-            }
-        }
-        best + 1
-    }
-    edges
-        .iter()
-        .flat_map(|(a, b)| [a, b])
-        .map(|start| walk(start, edges, &mut vec![start.clone()]))
-        .max()
-        .unwrap_or(0)
-}
-
-/// Whether `Engine::set_param` ties the rows of a table to each other by `rule`.
-fn ties_a_table(rule: &CatalogRule) -> bool {
-    matches!(rule, CatalogRule::TimeTableMatrix { .. })
-}
-
-#[test]
-fn no_class_but_a_time_table_chains_more_than_two_parameters_through_its_rules() {
-    // A later pass admits an edit only when a rule ties it to one admitted before it, so an edit
-    // list takes at most as many passes as the longest such chain in one class. The work-budget
-    // note counts on two; a catalog change that lengthens a chain fails here first.
-    let tables: Vec<&str> = oce_api::catalog()
-        .iter()
-        .filter(|entry| entry.param_rules.iter().any(ties_a_table))
-        .map(|entry| entry.class_path)
-        .collect();
-    assert_eq!(
-        tables,
-        [
-            "CDL.Reals.Sources.TimeTable",
-            "CDL.Logical.Sources.TimeTable",
-            "CDL.Integers.Sources.TimeTable",
-        ],
-        "a list that changes such a table can take one pass for each of its times"
-    );
-    let mut longest = 0;
-    let mut at_longest = Vec::new();
-    for entry in oce_api::catalog() {
-        let edges: Vec<(String, String)> = entry.param_rules.iter().filter_map(relation).collect();
-        let chain = longest_chain(&edges);
-        if chain > longest {
-            longest = chain;
-            at_longest.clear();
-        }
-        if chain == longest && chain > 0 {
-            at_longest.push(entry.class_path);
-        }
-    }
-    assert_eq!(longest, 2, "{at_longest:?}");
-    assert!(
-        at_longest.contains(&"CDL.Reals.Hysteresis"),
-        "{at_longest:?}"
-    );
-    // 13 since issue #773: `MatrixGain`'s `nout * nin` bound went with its `nin`/`nout`.
-    assert_eq!(at_longest.len(), 13, "{at_longest:?}");
 }

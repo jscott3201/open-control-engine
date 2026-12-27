@@ -18,7 +18,7 @@
 //!    increasing (`replay-failed`, cause `grid-not-increasing`, as a vector grid refuses two
 //!    ticks that round to one time); and the trace's bytes (`replay-failed`, cause
 //!    `trace-too-large`).
-//! 6. **The parameter edits**, applied in passes inside one halt on the engine just loaded
+//! 6. **The parameter edits**, applied in one step on the engine just loaded
 //!    (`param-refused`; decision 29), before any frame. The header keeps the content id as
 //!    loaded and the body takes the id after the edits (decision 30).
 //! 7. **The replay** ([`super::drive`]): `frame-refused`, `run-refused`, `replay-failed`.

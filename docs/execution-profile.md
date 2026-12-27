@@ -242,7 +242,8 @@ frame 1.
 Because `PIDWithReset.trigger` feeds through only with an integrator, its `controllerType` decides
 the block's schedule shape, and `resume` does not reschedule: `Engine::set_param` refuses, with
 `ParamStructural`, a value that (with the block's other pending edits) changes the scheduled
-instance's feedthrough, the inputs it reads when it fires or an input's event role. That refuses
+instance's feedthrough, the inputs it reads when it fires or an input's event role.
+`Engine::set_params` refuses such values too, with the cause `Structural`. That refuses
 a switch between {P, PD} and {PI, PID}, and between P and PD; PI and PID stay interchangeable.
 P↔PD is refused even on a model without feedback into `trigger`, where it would be harmless: P
 reads `trigger` when it fires and PD never does, so the two schedules differ, and one rule judged

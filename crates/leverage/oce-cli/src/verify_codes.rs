@@ -162,7 +162,7 @@ pub(crate) const VERIFY_MEANINGS: &[(&str, &str)] = &[
     ),
     (
         "param-refused",
-        "the engine refuses an edit in every pass (cause: param-range, param-type, param-structural)",
+        "the engine refuses the parameter edits (cause: param-range, param-type, param-structural)",
     ),
     (
         "value-type-mismatch",

@@ -18,13 +18,17 @@ use crate::error::OcError;
 use crate::state_manifest::ManifestSource;
 use crate::state_program::{ProgramRecord, any_length};
 
+mod change_list;
 mod class_rules;
 mod emit_order;
 mod path_index;
+mod refused;
 mod schedule_shape;
 
+pub use change_list::SetParamsReport;
 pub use class_rules::ResumeReport;
 use path_index::{PathBase, PathIndex};
+pub use refused::{ParamRefusal, ParamRefusalCause, RefusedParams};
 
 /// The engine's coarse lifecycle gate for tuning (`08` §4). `Running` is the post-load default;
 /// `set_param` is permitted only in `Halted` (CDL §7.4.2 — params never change while advancing).
@@ -117,6 +121,28 @@ pub struct ParamTable {
     index: PathIndex,
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The times [`slot_of`] searched a table on this thread, for a test that a resume never does.
+    pub(crate) static SEARCHES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Where the parameter `name` is in `values`, the table of its block. It is at `expected`, its
+/// place among the rows of the block in [`ParamTable`], which keeps the order of the block's own
+/// table; so folding a table back in reads each name once, not once for each row (issue #1370).
+/// A search finds it if it ever is elsewhere, because an edit must not get lost. Test builds count
+/// the searches.
+fn slot_of(values: &[(std::sync::Arc<str>, Value)], expected: usize, name: &str) -> Option<usize> {
+    let at = |slot: usize| values.get(slot).is_some_and(|(held, _)| **held == *name);
+    if at(expected) {
+        Some(expected)
+    } else {
+        #[cfg(test)]
+        SEARCHES.set(SEARCHES.get() + 1);
+        values.iter().position(|(held, _)| **held == *name)
+    }
+}
+
 /// The rows, in their order; the index, a function of them, is left out.
 impl std::fmt::Debug for ParamTable {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -164,30 +190,13 @@ impl ParamTable {
         })
     }
 
-    /// The rows of `block`, in the order of the block's own table; empty for a block without
-    /// parameters. Costs a search for the first of them.
-    fn rows_of(&self, block: BlockId) -> &[ParamEntry] {
+    /// Where the rows of `block` are in `entries`, in the order of the block's own table; empty for
+    /// a block without parameters. Costs a search for the first of them.
+    fn rows_of(&self, block: BlockId) -> std::ops::Range<usize> {
         // Blocks are in ascending order (see `entries`), so a block's rows are one run.
         let first = self.entries.partition_point(|entry| entry.block < block);
         let run = &self.entries[first..];
-        &run[..run.partition_point(|entry| entry.block == block)]
-    }
-
-    /// The table of the block that row `idx` belongs to, as `resume` would fold it in: with every
-    /// pending edit of that block, and `value` for the row itself. Copies the block's rows.
-    fn staged_table(&self, idx: usize, value: &Value) -> oce_model::ParamTable {
-        let edited = &self.entries[idx];
-        let staged = |row: &ParamEntry| {
-            let value = if std::ptr::eq(row, edited) {
-                value
-            } else {
-                &row.value
-            };
-            (row.name.clone(), value.clone())
-        };
-        oce_model::ParamTable {
-            values: self.rows_of(edited.block).iter().map(staged).collect(),
-        }
+        first..first + run.partition_point(|entry| entry.block == block)
     }
 
     /// Owned enumeration yielding `(path, value, declared attributes)` (R-PUB-6; satisfies `08`
@@ -267,21 +276,10 @@ impl Engine {
     /// next edit may settle it: read [`Engine::param_findings`] once every edit is made, or the
     /// report of [`Engine::resume`].
     ///
-    /// **The order of several edits** matters where a rule compares parameters, because each edit is
-    /// checked against the values that hold at that moment, with the edits made before it. `Stage`
-    /// with both `n` and `h` changed may need a value in between, since `0.001 <= h * n <= 0.5`
-    /// holds at every step. So do the four rules of a `TimeTable` (issue #1345): its times do not
-    /// fall; a Logical or Integer table starts at 0, and ends before `period`; a Real table with
-    /// `Extrapolation.Periodic`, its default, spans some time.
-    ///
-    /// Make the refused edits again after the others, until none is left. If a full pass accepts
-    /// nothing more, load the model again with the new values, which starts from a fresh state.
-    /// A `TimeTable` can need that: its times are compared after `timeScale` has multiplied them,
-    /// so times that fall as they are written can load where two of them round to one number, and
-    /// no order of edits may lead from such a table or to it.
-    ///
-    /// The values on the way are only for a stopped engine: no frame is accepted while an edit is
-    /// pending, and [`Engine::resume`] takes the last value of each parameter.
+    /// **Several edits** belong in one call of [`Engine::set_params`], which judges only the values
+    /// that hold at the end. Here each edit is judged when it is made, with the edits made before
+    /// it, so where a rule compares parameters an edit can be refused on the way to values that
+    /// a load accepts, and for some values no order of single edits leads to them (issue #1370).
     ///
     /// # Errors
     /// [`OcError::ParamWhileRunning`] if not `Halted`; [`OcError::UnknownPoint`] for an unknown path;
@@ -298,43 +296,7 @@ impl Engine {
     /// elements) and an `O(inputs × outputs)` comparison; the trial instance is no larger than the
     /// live one. Never panics (R-ERR-1).
     pub fn set_param(&mut self, path: &str, value: Value) -> Result<(), OcError> {
-        if self.mode != RunMode::Halted {
-            return Err(OcError::ParamWhileRunning {
-                path: path.to_string(),
-            });
-        }
-        let idx = self
-            .params
-            .find(path)
-            .ok_or_else(|| OcError::UnknownPoint(path.to_string()))?;
-        if value.value_type() != self.params.entries[idx].declared.value_type {
-            return Err(OcError::ParamType {
-                path: path.to_string(),
-            });
-        }
-        if self.is_structural_param(idx) {
-            return Err(OcError::ParamStructural {
-                path: path.to_string(),
-            });
-        }
-        // The load gate's own check, on the block as `resume` would fold it in (issue #1354).
-        let staged = self
-            .check_staged_block(idx, self.params.staged_table(idx, &value))
-            .map_err(|refused| OcError::ParamRange {
-                path: path.to_string(),
-                findings: refused.diagnostics,
-            })?;
-        // A value that, with the block's other pending edits, changes what the frozen schedule
-        // was derived from (feedthrough, reads at emit, event roles) needs a reload: `resume`
-        // does not reschedule (issue #768; `PIDWithReset.controllerType` across P/PD and PI/PID).
-        if self.edit_changes_schedule_shape(idx, &staged) {
-            return Err(OcError::ParamStructural {
-                path: path.to_string(),
-            });
-        }
-        self.params.entries[idx].value = value;
-        self.params_dirty = true;
-        Ok(())
+        self.stage(&[(path, value)])
     }
 
     /// Resume: re-fold any staged `set_param` edits into block state, re-instantiate the affected
@@ -418,9 +380,13 @@ impl Engine {
             let frame_period = self.frame_period;
             let model = std::sync::Arc::make_mut(&mut self.model);
             let mut replaced: Vec<(usize, usize, Value)> = Vec::new();
+            let mut block_start = 0;
             for (row, e) in self.params.entries.iter().enumerate() {
+                if self.params.entries[block_start].block != e.block {
+                    block_start = row;
+                }
                 let values = &mut model.blocks[e.block.0 as usize].params.values;
-                if let Some(slot) = values.iter().position(|(n, _)| *n == e.name)
+                if let Some(slot) = slot_of(values, row - block_start, &e.name)
                     && !values[slot].1.bit_eq(&e.value)
                 {
                     let old = std::mem::replace(&mut values[slot].1, e.value.clone());

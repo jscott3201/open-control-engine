@@ -1,5 +1,6 @@
 //! Every rule of every registered class through both paths (issue #1354): a value given to a load
-//! and the same value given to `set_param` get the same verdict and the same findings.
+//! and the same value given to `set_param` get the same verdict and the same findings, and so does
+//! a list with that one change (issue #1370).
 //!
 //! Each class is swept from one or two tables that load (every scalar parameter at its default,
 //! and the arrays and worked-out parameters of `variants` given), one changed value at a time,
@@ -20,9 +21,9 @@ use oce_model::{ParamTable, Value, ValueType, enum_descriptor};
 
 use super::params_schedule_shape_tests::{filler, literal};
 use super::state_family_tests::model;
-use crate::{Engine, OcError};
+use crate::{Engine, OcError, SetParamsReport};
 
-type Rows = Vec<(Arc<str>, Value)>;
+pub(super) type Rows = Vec<(Arc<str>, Value)>;
 
 fn real(name: &str, value: f64) -> (Arc<str>, Value) {
     (Arc::from(name), Value::Real(value))
@@ -37,7 +38,7 @@ fn reals(values: &[(&str, f64)]) -> Rows {
 }
 
 /// What each swept table of `class` gives beside, or in place of, its scalar defaults.
-fn variants(class: &str) -> Vec<Rows> {
+pub(super) fn variants(class: &str) -> Vec<Rows> {
     let table = [
         ("table_1_1", 0.0),
         ("table_1_2", 1.0),
@@ -121,7 +122,7 @@ fn variants(class: &str) -> Vec<Rows> {
 }
 
 /// Values on both sides of every limit in the registry, of the kind `value` has.
-fn grid(value: &Value) -> Vec<Value> {
+pub(super) fn grid(value: &Value) -> Vec<Value> {
     match value {
         Value::Real(_) => [
             f64::NAN,
@@ -207,7 +208,7 @@ fn grid(value: &Value) -> Vec<Value> {
 }
 
 /// The table of `class` with `given` over its scalar defaults.
-fn table(class: &str, given: Rows) -> ParamTable {
+pub(super) fn table(class: &str, given: Rows) -> ParamTable {
     let mut values: Rows = Vec::new();
     for parameter in class_parameters(class).expect("registered") {
         if ParamNameTemplate::parse(parameter.name).rank() != 0 {
@@ -231,7 +232,7 @@ fn table(class: &str, given: Rows) -> ParamTable {
     ParamTable { values }
 }
 
-fn is_structural(rule: &ParamRule) -> bool {
+pub(super) fn is_structural(rule: &ParamRule) -> bool {
     matches!(
         rule,
         ParamRule::Structural { .. } | ParamRule::StructuralArrayElements { .. }
@@ -435,7 +436,12 @@ fn a_parameter_change_gets_the_findings_a_load_of_the_same_values_gets() {
                     let label = format!("{class}.{name} = {candidate:?}");
                     let mut edited = base.clone();
                     edited.blocks[0].params.values[slot].1 = candidate.clone();
+                    let listed = engine.set_params(&[(&path, candidate.clone())]);
+                    if listed.is_ok() {
+                        engine.stage_unchecked(&path, held.clone());
+                    }
                     let change = engine.set_param(&path, candidate.clone());
+                    assert_one_change_is_alike(&label, &engine, listed, &change);
                     if reload {
                         assert!(
                             matches!(change, Err(OcError::ParamStructural { .. })),
@@ -526,6 +532,22 @@ fn a_parameter_change_gets_the_findings_a_load_of_the_same_values_gets() {
         tally.warned,
         tally.reload
     );
+}
+
+/// A list of one change gives the result of the single change, and its error in every detail.
+fn assert_one_change_is_alike(
+    label: &str,
+    engine: &Engine,
+    listed: Result<SetParamsReport, OcError>,
+    single: &Result<(), OcError>,
+) {
+    match (listed, single) {
+        (Ok(report), Ok(())) => assert_eq!(report.findings, engine.param_findings(), "{label}"),
+        (Err(listed), Err(single)) => {
+            assert_eq!(format!("{listed:?}"), format!("{single:?}"), "{label}");
+        }
+        (listed, single) => panic!("{label}: {listed:?}, but {single:?} for the single change"),
+    }
 }
 
 /// Findings about several blocks come in the order a load gives them, which is not the order of

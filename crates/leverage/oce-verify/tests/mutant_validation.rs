@@ -221,7 +221,7 @@ fn param_refusal(set: &str, subject: &[u8], mutants: &[(String, Vec<u8>)]) -> Ve
 #[test]
 fn a_mutant_whose_class_rule_refuses_an_edit_the_subject_admits_is_invalid() {
     // The subject's band is (1, 2) and admits uHigh 1.5; the mutant's is (1.8, 2), where uHigh
-    // 1.5 is below uLow in every pass.
+    // 1.5 is below uLow.
     let mutants = hysteresis_mutant(&[(r#""@value": "1.0""#, r#""@value": "1.8""#)]);
     let error = param_refusal(
         &hysteresis_set(&[r#""uHigh": 1.5"#]),
@@ -520,7 +520,7 @@ fn a_mutants_edit_lists_are_tried_before_the_next_mutant_loads() {
 
 #[test]
 fn the_subjects_own_parameter_refusal_comes_before_any_mutant_defect() {
-    // The subject's band is (1, 2): uHigh 0.5 is below uLow in every pass.
+    // The subject's band is (1, 2): uHigh 0.5 is below uLow.
     let set = hysteresis_set(&[r#""uHigh": 0.5"#]);
     let error = param_refusal(
         &set,

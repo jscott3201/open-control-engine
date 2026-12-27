@@ -1,9 +1,8 @@
 ---
 section: Migration notes
 ---
-- When you change several cells of a `TimeTable`, `period` or `timeScale`, try the refused changes
-  again after the others. If a full pass accepts nothing more, load the model again with the new
-  values, as the
-  [guide](https://github.com/jscott3201/open-control-engine/blob/development/docs/host-responsibilities.md#what-a-parameter-change-is-checked-against)
-  says. `oce verify` only retries, so it can refuse a parameter set for such a table that it
-  accepted before (#1345).
+- When you change several cells of a `TimeTable`, `period` or `timeScale`, make all of the changes in
+  one call of `Engine::set_params`, as the
+  [guide](https://github.com/jscott3201/open-control-engine/blob/development/docs/host-responsibilities.md#several-changes-in-one-call)
+  says. With single calls of `set_param`, a change can be refused on the way to a table that a load
+  accepts (#1345).

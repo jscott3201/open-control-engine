@@ -39,7 +39,8 @@ pub(super) fn check_finite_params(blk: &BlockInstance, diags: &mut Findings) -> 
             continue;
         }
         found = true;
-        diags.push(
+        diags.push_about(
+            [name.clone()],
             Diagnostic::error(
                 DiagCode::NonFiniteParameter,
                 format!(

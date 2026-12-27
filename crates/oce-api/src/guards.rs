@@ -21,9 +21,10 @@ use std::sync::Arc;
 use crate::{
     AssertEvent, AssertLevel, ConnectorId, DeclaredInput, DeclaredOutput, Diagnostic, Engine,
     EngineCheckpoint, EngineStateError, EngineStateSnapshot, IoClass, IoInventory, IoSummary,
-    LoadErrorContext, LoadReport, LoadedModel, OcError, ParamAttrs, ParamTable, PassThroughPair,
-    PointDirection, PointInfo, PointValueType, ProgramIdentity, ProgramManifest, ResumeReport,
-    RunMode, RunSeed, Topology, TopologyBlock, TopologyConnection, Value, ValueType,
+    LoadErrorContext, LoadReport, LoadedModel, OcError, ParamAttrs, ParamRefusalCause, ParamTable,
+    PassThroughPair, PointDirection, PointInfo, PointValueType, ProgramIdentity, ProgramManifest,
+    RefusedParams, ResumeReport, RunMode, RunSeed, SetParamsReport, Topology, TopologyBlock,
+    TopologyConnection, Value, ValueType,
 };
 
 /// `T: Send + Sync` (used for the concrete thread-safety guards).
@@ -130,6 +131,7 @@ fn _assert_engine_send_sync() {
 fn _assert_python_facing_types_are_clone() {
     needs_clone::<LoadReport>();
     needs_clone::<ResumeReport>();
+    needs_clone::<SetParamsReport>();
     needs_clone::<LoadedModel>();
     needs_clone::<IoSummary>();
     needs_clone::<PointInfo>();
@@ -142,6 +144,7 @@ fn _assert_python_facing_types_are_clone() {
     needs_clone::<Value>();
     // The `Copy` enums (also `Clone`).
     needs_clone::<RunMode>();
+    needs_clone::<ParamRefusalCause>();
     needs_clone::<crate::NonFiniteInputPolicy>();
     needs_clone::<IoClass>();
     needs_clone::<crate::engineering::Physical>();
@@ -212,6 +215,8 @@ fn _assert_frozen_signatures() {
     let _: fn(&Engine, &str) -> Result<Value, OcError> = Engine::get_param;
     let _: fn(&Engine) -> &ParamTable = Engine::params;
     let _: fn(&mut Engine, &str, Value) -> Result<(), OcError> = Engine::set_param;
+    let _: fn(&mut Engine, &[(&str, Value)]) -> Result<SetParamsReport, OcError> =
+        Engine::set_params;
     let _: fn(&mut Engine) -> Result<(), OcError> = Engine::halt;
     let _: fn(&mut Engine) -> Result<ResumeReport, OcError> = Engine::resume;
     let _: fn(&Engine) -> Vec<Diagnostic> = Engine::param_findings;
@@ -267,6 +272,7 @@ fn _assert_accessor_signatures() {
 fn _assert_ocerror_shape() {
     needs_send_sync::<OcError>();
     needs_send_sync::<LoadErrorContext>();
+    needs_send_sync::<RefusedParams>();
     needs_send_sync::<EngineStateError>();
     fn needs_error<E: std::error::Error + Send + Sync + 'static>() {}
     needs_error::<OcError>();

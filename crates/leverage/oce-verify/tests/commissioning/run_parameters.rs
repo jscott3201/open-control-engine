@@ -1,5 +1,5 @@
 //! A reference's parameter edits (issue #662; commissioning note, decisions 24, 29 and 30):
-//! resolved with no prefix, typed by the parameter, applied in passes before any frame, echoed
+//! resolved with no prefix, typed by the parameter, applied in one step before any frame, echoed
 //! as the spec wrote them, and the edited content id in the body only.
 
 use oce_verify::{CommissionOptions, CommissionRun, OutputStatus, SpecInputs, VerifyError};
@@ -51,19 +51,19 @@ fn lowering_and_raising_both_hysteresis_thresholds_both_apply() {
     // As loaded: 1.5 lies in the band, so the output holds true from 3.
     let as_loaded = hysteresis("{}", [false, true, true, false]).expect("runs");
     assert!(passes(&as_loaded));
-    // Lowered: `uHigh` sorts first and would drop below the old `uLow`, so it waits a pass.
+    // Lowered: the new `uHigh` alone would be below the old `uLow`.
     let lowered = hysteresis(
         r#"{"hys.uLow": 0.5, "hys.uHigh": 0.8}"#,
         [false, true, true, false],
     )
-    .expect("two passes admit it");
+    .expect("admitted");
     assert!(passes(&lowered));
     // Raised: 1.5 is now below `uLow`, so the output falls at 20 s.
     let raised = hysteresis(
         r#"{"hys.uLow": 2.5, "hys.uHigh": 2.8}"#,
         [false, true, false, false],
     )
-    .expect("one pass admits it");
+    .expect("admitted");
     assert!(passes(&raised));
     let body = body_of(&raised.receipt);
     let paths: Vec<&str> = body.parameters.iter().map(|p| p.path.as_str()).collect();
@@ -100,7 +100,7 @@ fn an_edit_moves_the_bodys_content_id_and_never_the_headers() {
 }
 
 #[test]
-fn an_edit_no_pass_admits_and_a_path_the_sequence_lacks_are_refused_before_any_frame() {
+fn values_a_load_would_refuse_and_a_path_the_sequence_lacks_are_refused_before_any_frame() {
     let error =
         hysteresis(r#"{"hys.uLow": 5, "hys.uHigh": 4}"#, [false; 4]).expect_err("uLow > uHigh");
     assert_eq!(

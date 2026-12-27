@@ -37,9 +37,9 @@
 //! [`Engine::execute_frame`], or its slot-indexed twin [`Engine::execute_slots`] over a
 //! [`FrameSlots`] map resolved once by [`Engine::frame_slots`]; both run the one core frame driver.
 //! [`CompletedFrame`] is the immutable committed boundary-output receipt; [`SlotFrame`] borrows the
-//! same outputs from the engine. The facade also provides latest-state `get_output` / `watch`, the live parameter table
-//! (`get_param` / `set_param` / `halt` / `resume` / `mode`), and the typed IO inventory (`io` /
-//! `io_summary` / `point_list`). Executable ingest is CXF only; there is no source Modelica or
+//! same outputs from the engine. The facade also provides latest-state `get_output` / `watch`, the
+//! live parameter table (`get_param` / `set_param` / `set_params` / `halt` / `resume` / `mode`), and
+//! the typed IO inventory (`io` / `io_summary` / `point_list`). Executable ingest is CXF only; there is no source Modelica or
 //! semantic-template loader. [`Engine::io`] exposes all connector rows; [`Engine::point_list`]
 //! selects executable root declarations only on explicit opt-in. Hosts filter by controlled device.
 
@@ -189,7 +189,10 @@ pub use oce_graph::blob::{
     InstanceField, MalformedFault, OutputFault, ScheduleFault,
 };
 pub use oce_graph::frame::{MAX_FRAME_TIME_MAGNITUDE, NonFiniteInputPolicy};
-pub use params::{ParamAttrs, ParamTable, ResumeReport, RunMode};
+pub use params::{
+    ParamAttrs, ParamRefusal, ParamRefusalCause, ParamTable, RefusedParams, ResumeReport, RunMode,
+    SetParamsReport,
+};
 pub use program_identity::{NamedProgram, ProgramIdentity};
 pub use program_manifest::ProgramManifest;
 pub use replay::{MAX_REPLAY_BYTES, ReplayContentId, ReplayError, ReplayExactness, ReplayRecord};

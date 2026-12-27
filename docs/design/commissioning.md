@@ -2001,15 +2001,17 @@ Rejected: every refusal an error (a trend with a gap past its hold would give no
 refusal recorded; an engine frame-class refusal failing the verdict with exit 1, as it fails a
 vector scenario (a setup error would read as a finding about the site).
 
-**29. Parameter edits go through the vector passes.** The reference's edits, resolved by
-decision 27 and sorted by canonical path, are applied by the code a vector run uses
-(`oce-verify`'s `parameters::apply`): inside one halt, in passes, each pass trying the edits
-still waiting in path order ([vectors note](vectors.md), decision 14). They are tried once at
+**29. Parameter edits are applied as a vector run applies them.** The reference's edits, resolved
+by decision 27 and sorted by canonical path, are applied by the code a vector run uses
+(`oce-verify`'s `parameters::apply`): inside one halt, as one list, judged by the values that hold
+after all of them ([vectors note](vectors.md), decision 14). They are tried once at
 bind, where `param-refused` and its class (`param-range`, `param-type`, `param-structural`) are
-found. At most 256 parameters per reference, which bounds the passes; one more is
-`too-many-parameters`. Rejected: the declaration order of the spec's `parameters` object (the
-canonical spec sorts keys, so it would run differently from the file it was written from); one
-pass in path order (it refuses lowering both hysteresis thresholds). *(2026-11-21: the owner's
+found. At most 256 parameters per reference; one more is
+`too-many-parameters`. *(Amended 2026-12-26, issue #1370. Before, the edits went through passes,
+each trying the edits still waiting in path order, and the 256 bounded them.)* Rejected: the
+declaration order of the spec's `parameters` object (the canonical spec sorts keys, so it would run
+differently from the file it was written from); one pass in path order (it refuses lowering both
+hysteresis thresholds). *(2026-11-21: the owner's
 ruling on override precedence makes the same true of `outputs` and `indicators`: the canonical
 spec sorts every key, and no rule reads the order of a file's keys.)*
 
@@ -2288,7 +2290,8 @@ recorded as a ruling.
 - **Parameter edits.** `parameters::apply` (`crates/leverage/oce-verify/src/parameters.rs:36`)
   applies a sorted edit list inside one halt, in passes, and returns `param-refused` with the
   class of the refusal; `set_param` checks class rules against the table as it stands
-  (`crates/oce-api/src/params/class_rules.rs`).
+  (`crates/oce-api/src/params/class_rules.rs`). *(2026-12-26, issue #1370: one call,
+  `Engine::set_params`, in place of the passes.)*
 - **The receipt.** `ReceiptKind` has the one variant `Vectors` and `ComparisonMode` the one
   variant `Exact` (`src/receipt.rs:28`, `:46`); `Comparison` holds the mode only (`:65`). A
   scenario records its own `content_id` only when it has edits (`src/run.rs:268`).

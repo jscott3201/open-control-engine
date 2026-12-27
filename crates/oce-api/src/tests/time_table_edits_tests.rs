@@ -1,10 +1,9 @@
-//! A `TimeTable` edited on a stopped engine (issues #1345 and #1354): each change is judged as a
-//! load judges the table it leaves, and a new table is reached by retrying the refused changes.
+//! A `TimeTable` edited on a stopped engine (issues #1345, #1354 and #1370): each change is judged
+//! as a load judges the table it leaves, and a whole new table is one call of `set_params`.
 //!
 //! A load compares the times after it has multiplied them by `timeScale`. Two times that differ
 //! by a rounding step can become one number there, so a table whose times, as written, fall by
-//! that step loads. No order of changes may lead from such a table or to it, and then the model is
-//! loaded again.
+//! that step loads. No order of single changes may lead from such a table or to it; one call does.
 
 use std::sync::Arc;
 
@@ -131,14 +130,15 @@ fn retry(engine: &mut Engine, class: &str, edits: &[(String, Value)]) -> bool {
     true
 }
 
-/// What a host does where retrying stops short: load the model again with the new values, on the
-/// same engine and whatever is pending on it.
-fn loaded_again(mut engine: Engine, class: &str, target: &Edits) -> Engine {
-    engine
-        .build_model_in_memory(graph(class, target), Some("urn:table"))
-        .unwrap();
-    assert!(same(&held(&engine, class, target), target), "{class}");
-    engine
+/// Change every parameter of the table to its value in `target`, in one call.
+fn set_all(engine: &mut Engine, class: &str, target: &[(String, Value)]) -> Result<(), OcError> {
+    let path = |name: &str| format!("urn:test:{class}:block.{name}");
+    let paths: Vec<_> = target.iter().map(|(name, _)| path(name)).collect();
+    let values = target.iter().map(|(_, value)| value.clone());
+    let changes: Vec<_> = paths.iter().map(String::as_str).zip(values).collect();
+    let report = engine.set_params(&changes)?;
+    assert!(report.findings.is_empty(), "{class}: {report:?}");
+    Ok(())
 }
 
 /// `engine`, once resumed, gives what an engine loaded with `values` gives.
@@ -343,68 +343,49 @@ fn random_table(class: &str, rng: &mut XorShift, rows: usize, close: bool) -> Ed
     }
 }
 
-/// Between two tables whose times never fall, retrying the refused changes gets there, unless it
-/// stops on a mix of old and new times that falls by a rounding step.
+/// Any table that loads is reached from any other in one call, whatever the order of the list.
 #[test]
-fn retrying_changes_a_table_whose_times_never_fall_unless_a_mix_of_the_two_falls() {
+fn one_call_changes_a_table_into_any_other_that_loads() {
     let mut rng = XorShift(0x0CEB_1345_1354_0001);
-    let mut stopped_short = 0;
+    let mut on_the_way = 0;
     for class in CLASSES {
         for round in 0..200 {
             let close = round % 2 == 1;
             let rows = 2 + rng.below(4);
             let start = random_table(class, &mut rng, rows, close);
             let target = random_table(class, &mut rng, rows, close);
-            let mut engine = stopped(class, &start);
             let mut edits = target.clone();
             rng.shuffle(&mut edits);
-            if retry(&mut engine, class, &edits) {
-                assert!(same(&held(&engine, class, &target), &target));
-            } else {
-                let mix = times(&held(&engine, class, &target));
-                assert!(
-                    close && falls(&mix),
-                    "{class}: {start:?} to {target:?} stops at {mix:?}"
-                );
-                stopped_short += 1;
-                engine = loaded_again(engine, class, &target);
-            }
-            // What a stopped retry leaves is a table that a load accepts, too.
-            assert!(engine.resume().unwrap().findings.is_empty());
+            let mut engine = stopped(class, &start);
+            let mut alone = edits.iter();
+            on_the_way += usize::from(alone.any(|(name, value)| {
+                let refused = set(&mut engine, class, name, value).is_err();
+                set_all(&mut engine, class, &start).unwrap();
+                refused
+            }));
+            set_all(&mut engine, class, &edits).unwrap();
+            assert!(same(&held(&engine, class, &target), &target));
+            runs_like_a_load_of(engine, class, &target);
         }
     }
-    // Rare: `a_mix_of_old_and_new_times_can_fall_and_stop_the_retries` holds one.
-    assert!(stopped_short < 20, "{stopped_short}");
+    // Most of them have a change that the old values refuse.
+    assert!(on_the_way > 300, "{on_the_way}");
 }
 
-/// The times of these tables do not all move the same way. Retrying the refused changes gets there
-/// from every order of the changes.
+/// A table that a load refuses is refused in one call too, with the findings of the load, and the
+/// table before it stays.
 #[test]
-fn times_that_do_not_all_move_the_same_way_are_changed_by_retrying() {
-    // The old times and `period`, and the new ones.
-    type Pair<'a> = (&'a [f64], f64, &'a [f64], f64);
-    let pairs: [Pair<'_>; 4] = [
-        (&[0.0, 5.0, 6.0], 7.0, &[0.0, 1.0, 3.0], 100.0),
-        (&[0.0, 5.0, 6.0, 7.0], 8.0, &[0.0, 1.0, 2.0, 20.0], 24.0),
-        (&[0.0, 1.0, 2.0, 20.0], 24.0, &[0.0, 5.0, 6.0, 7.0], 8.0),
-        (
-            &[0.0, 1.0, 2.0, 8.0, 9.0],
-            24.0,
-            &[0.0, 3.0, 4.0, 5.0, 6.0],
-            24.0,
-        ),
-    ];
+fn one_call_refuses_a_table_that_a_load_refuses() {
     for class in CLASSES {
-        for (old, old_end, new, new_end) in pairs {
-            let start = table(class, old, 1.0, old_end);
-            let target = table(class, new, 1.0, new_end);
-            for edits in orders(&changes(&start, &target)) {
-                let mut engine = stopped(class, &start);
-                let done = retry(&mut engine, class, &edits);
-                assert!(done, "{class} {start:?} {edits:?}");
-                assert!(same(&held(&engine, class, &target), &target));
-            }
-        }
+        let start = table(class, &[0.0, 1.0, 3.0], 1.0, 4.0);
+        let falling = table(class, &[0.0, 5.0, 2.0], 1.0, 9.0);
+        let load = oce_validate::validate(&graph(class, &falling)).unwrap_err();
+        let mut engine = stopped(class, &start);
+        let refused = set_all(&mut engine, class, &falling).unwrap_err();
+        assert!(matches!(refused, OcError::ParamsRefused(_)), "{refused:?}");
+        assert_eq!(refused.diagnostics(), load.diagnostics, "{class}");
+        assert!(same(&held(&engine, class, &start), &start), "{class}");
+        runs_like_a_load_of(engine, class, &start);
     }
 }
 
@@ -432,11 +413,11 @@ fn orders(edits: &[(String, Value)]) -> Vec<Edits> {
     all
 }
 
-/// The table 0, 1.7 and a rounding step, 1.7 loads at a scale of 0.6 only. No order of changes
-/// leads from it to 0, 3.672, 3.672 at a scale of 0.5, and none leads back, although both load. This
-/// is why the documentation of `Engine::set_param` ends in loading the model again.
+/// The table 0, 1.7 and a rounding step, 1.7 loads at a scale of 0.6 only. In a table with a
+/// `period` no order of single changes leads from it to 0, 3.672, 3.672 at a scale of 0.5, and
+/// none leads back, although both load. One call does both.
 #[test]
-fn no_order_of_changes_leads_from_a_table_that_falls_by_a_rounding_step_or_to_it() {
+fn one_call_leads_where_no_order_of_single_changes_does() {
     for class in CLASSES {
         let falling = table(class, &[0.0, next_up(1.7), 1.7], 0.6, 2.04);
         let other = table(class, &[0.0, 3.672, 3.672], 0.5, 2.04);
@@ -446,37 +427,15 @@ fn no_order_of_changes_leads_from_a_table_that_falls_by_a_rounding_step_or_to_it
             assert_eq!(changes.len(), 3, "two times and `timeScale`");
             let mut reached = 0;
             for edits in orders(&changes) {
+                reached += usize::from(retry(&mut stopped(class, start), class, &edits));
                 let mut engine = stopped(class, start);
-                if retry(&mut engine, class, &edits) {
-                    assert!(same(&held(&engine, class, target), target));
-                    reached += 1;
-                } else {
-                    runs_like_a_load_of(loaded_again(engine, class, target), class, target);
-                }
+                set_all(&mut engine, class, &edits).unwrap();
+                assert!(same(&held(&engine, class, target), target));
+                runs_like_a_load_of(engine, class, target);
             }
             // A Real table has no `period` that holds the last time down.
             assert_eq!(reached, if class == REALS { 6 } else { 0 }, "{class}");
         }
-    }
-}
-
-/// Neither table falls, and one order leads from the first to the second, but a wrong first change
-/// leaves a mix that falls, and from there no change leads on.
-#[test]
-fn a_mix_of_old_and_new_times_can_fall_and_stop_the_retries() {
-    for class in [LOGICAL, INTEGERS] {
-        let start = table(class, &[0.0, 1.7, 1.7], 0.6, 2.04);
-        let target = table(class, &[0.0, next_up(1.7), 3.672], 0.5, 2.04);
-        let mut engine = stopped(class, &start);
-        assert!(!retry(&mut engine, class, &target));
-        assert!(falls(&times(&held(&engine, class, &target))));
-        runs_like_a_load_of(loaded_again(engine, class, &target), class, &target);
-
-        let mut engine = stopped(class, &start);
-        let mut other_order = target.clone();
-        other_order.reverse();
-        assert!(retry(&mut engine, class, &other_order));
-        runs_like_a_load_of(engine, class, &target);
     }
 }
 
@@ -496,15 +455,15 @@ fn times_that_a_tiny_scale_makes_equal_are_judged_alike_at_a_load_and_at_a_chang
         if class == REALS {
             // Every time is 0, so a periodic table spans no time.
             assert!(!loads(class, &falling));
-            assert!(!retry(&mut engine, class, &falling));
+            set_all(&mut engine, class, &falling).unwrap_err();
             continue;
         }
         // Every time is 0, so the order as written is not seen.
         assert!(loads(class, &falling));
-        assert!(retry(&mut engine, class, &falling));
+        set_all(&mut engine, class, &falling).unwrap();
         // The scale cannot go back while the times fall.
         assert!(set(&mut engine, class, "timeScale", &Value::Real(1.0)).is_err());
-        assert!(retry(&mut engine, class, &start));
+        set_all(&mut engine, class, &start).unwrap();
         runs_like_a_load_of(engine, class, &start);
     }
     // A Real table that holds its last point needs no span.
@@ -512,5 +471,5 @@ fn times_that_a_tiny_scale_makes_equal_are_judged_alike_at_a_load_and_at_a_chang
     held_last.last_mut().unwrap().1 = extrapolation(HOLD_LAST_POINT);
     assert!(loads(REALS, &held_last));
     let mut engine = stopped(REALS, &table(REALS, &[0.0, 1.0, 3.0], 1.0, 0.0));
-    assert!(retry(&mut engine, REALS, &held_last));
+    set_all(&mut engine, REALS, &held_last).unwrap();
 }

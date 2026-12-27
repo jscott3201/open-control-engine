@@ -10,20 +10,26 @@
 //! feedthrough rule in the registry. A class whose one-block model does not build from its scalar
 //! defaults is skipped and pinned by name (the three TimeTables, which have no input, and
 //! `Assert`, which has no output), so a change shows.
+//!
+//! A second sweep builds every class from random tables with values that a load refuses. The guard
+//! judges a list that has such values too (issue #1370), and leans on two facts that this sweep
+//! holds: no constructor panics, and at most one parameter of a class decides the shape.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use oce_blocks::{
-    Block, BlockKind, DefaultLiteral, DefaultSource, ParamNameTemplate, ParamRule, catalog,
-    class_parameters, lookup,
+    Block, BlockKind, DefaultLiteral, DefaultSource, PARAM_LIMITS, ParamNameTemplate, ParamRule,
+    catalog, class_parameters, lookup,
 };
 use oce_model::{ParamTable, Value, ValueType, enum_descriptor, enum_member_ordinal};
 
+use super::change_list_load_agreement_tests::XorShift;
+use super::param_rule_agreement_tests::{self as agreement, is_structural};
 use super::state_family_tests::model;
-use crate::{Engine, OcError};
+use crate::{Engine, FramePeriod, OcError};
 
-fn shape(block: &dyn Block) -> (usize, usize, Vec<bool>, Vec<bool>, Vec<String>) {
+pub(super) fn shape(block: &dyn Block) -> (usize, usize, Vec<bool>, Vec<bool>, Vec<String>) {
     let signature = block.resolved_signature();
     let (ins, outs) = (signature.inputs.len(), signature.outputs.len());
     let algebraic = block.kind() == BlockKind::Algebraic;
@@ -202,4 +208,62 @@ fn every_value_that_changes_a_block_s_schedule_shape_is_refused_by_set_param() {
         ],
         "classes whose defaults do not build"
     );
+}
+
+/// The one parameter whose value decides the shape of a block of `class`, if there is one.
+fn decides_the_shape(class: &str) -> Option<&'static str> {
+    (class == "CDL.Reals.PIDWithReset").then_some("controllerType")
+}
+
+/// A refused list tells that it needs a reload by the block with the held values in place of the
+/// refused ones. That holds for every correction of those only while no two parameters decide the
+/// shape together, whatever their values.
+#[test]
+fn a_block_built_from_refused_values_has_the_shape_that_one_parameter_decides() {
+    let mut rng = XorShift(0x0CEB_1370_0000_0002);
+    let (mut built, mut refused) = (0, 0);
+    for entry in catalog().iter().filter(|entry| !entry.reserved) {
+        let class = lookup(entry.class_path).expect("registered");
+        let settable = |name: &str| {
+            !(class.param_rules().iter()).any(|r| is_structural(r) && r.names_parameter(name))
+        };
+        for given in agreement::variants(entry.class_path) {
+            let held = agreement::table(entry.class_path, given);
+            // Naming the change that does it takes one trial for each change of the block.
+            if decides_the_shape(entry.class_path).is_some() {
+                assert!(held.values.len() < 20, "{}", entry.class_path);
+            }
+            for round in 0..300 {
+                let period = (round % 2 == 0).then(|| FramePeriod::from_seconds(60.0).unwrap());
+                let mut values = held.clone();
+                let mut only_the_deciding_one = held.clone();
+                for (row, (name, value)) in held.values.iter().enumerate() {
+                    // One value of each table in the first rounds, half of them after that.
+                    let one = round < 100 && round % held.values.len() == row;
+                    if settable(name) && (one || round >= 100 && rng.below(2) == 0) {
+                        values.values[row].1 = rng.of(&agreement::grid(value)).clone();
+                        if decides_the_shape(entry.class_path) == Some(&**name) {
+                            only_the_deciding_one.values[row] = values.values[row].clone();
+                        }
+                    }
+                }
+                let shape_of = |table: &ParamTable| shape(class.build(table, period).as_ref());
+                assert_eq!(
+                    shape_of(&values),
+                    shape_of(&only_the_deciding_one),
+                    "{} {values:?}",
+                    entry.class_path
+                );
+                built += 1;
+                let tried = model(entry.class_path, values);
+                refused += usize::from(oce_validate::validate(&tried).is_err());
+            }
+        }
+    }
+    assert!(built > 30_000 && refused > 2_000, "{refused} of {built}");
+    // An error about a value that the block works out names no change that is at fault, so a list
+    // that has one cannot tell which changes stay. A row here for such a class needs that first.
+    let judged_worked_out = PARAM_LIMITS.iter().map(|row| row.class_path);
+    let undecided = judged_worked_out.filter(|class| decides_the_shape(class).is_some());
+    assert_eq!(undecided.count(), 0);
 }

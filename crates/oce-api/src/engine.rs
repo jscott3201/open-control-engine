@@ -97,7 +97,8 @@ pub struct Engine {
     pub(crate) params: ParamTable,
     /// The tune-at-rest lifecycle gate (`08` §4); `Running` post-load.
     pub(crate) mode: RunMode,
-    /// Set by `set_param`; drives the re-fold + re-instantiate on `resume`.
+    /// Set by an accepted `set_param` or `set_params`; drives the re-fold + re-instantiate on
+    /// `resume`.
     pub(crate) params_dirty: bool,
     /// The typed IO inventory: built at load for frame preparation and latest-state inspection.
     /// Assigned and shared as the schedule is.
