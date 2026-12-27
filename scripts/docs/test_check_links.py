@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import difflib
 import html
+import json
 import re
 import subprocess
 import sys
@@ -139,6 +141,148 @@ class GeneratedNavigationTests(unittest.TestCase):
                 with self.subTest(chapter=chapter):
                     self.assertTrue((root / chapter).is_file())
                     self.assertTrue((staged / "src" / chapter).is_file())
+
+
+def guide_command_mistakes(root: Path) -> list[str]:
+    """Compare the shell blocks of the guide's pages with the files that `guide_commands` runs.
+
+    A block with the word `names` after its language holds a value that the site fills in, such as
+    the tag of the release, so no test here can run it.
+    """
+
+    # Run elsewhere: the first by every job that tests the CLI, the second by
+    # .github/scripts/check-quickstart-runs.sh.
+    elsewhere = {
+        "install": "cargo build --locked -p oce-cli\ntarget/debug/oce --version\n",
+        "rust": "cargo run --locked -p oce-api --example quickstart\n",
+    }
+    folder = "crates/leverage/oce-cli/tests/fixtures/guide"
+    pages = {path.stem: path for path in (root / "docs/guide").glob("*.md")}
+    files = {path.stem: path for path in (root / folder).glob("*.sh")}
+    mistakes = []
+    for name in sorted(pages.keys() | files.keys()):
+        page, file = f"docs/guide/{name}.md", f"{folder}/{name}.sh"
+        blocks = []
+        if name in pages:
+            blocks = re.findall(r"^```(?:sh|bash|console)\b(?![^\n]*\bnames\b)[^\n]*\n(.*?)^```$", pages[name].read_text(), re.M | re.S)
+        shown = "\n".join(blocks)
+        if name in elsewhere:
+            if shown != elsewhere[name]:
+                mistakes.append(f"{page} has other commands than `elsewhere` in {Path(__file__).name}. "
+                                "Find out what runs the new ones before you change them there.")
+            continue
+        run = files[name].read_text() if name in files else ""
+        if shown != run:
+            diff = difflib.unified_diff(run.splitlines(), shown.splitlines(), file, page, lineterm="")
+            mistakes.append(f"{file} runs other commands than {page} shows. A reader copies the page: "
+                            f"change {file} to the same commands, and run\n"
+                            "cargo nextest run -p oce-cli --test guide_commands\n" + "\n".join(diff))
+    return mistakes
+
+
+def guide_source_mistakes(root: Path, paths: list[str]) -> list[str]:
+    """Check docs/site.json against docs/, and the files that the guide's pages name.
+
+    Temporary: jscott3201/open-control-engine#1376 deletes it. From then on each pull request builds
+    these pages, and that build refuses the same mistakes and more.
+    """
+
+    listed: list[str] = []
+
+    def collect(entries: list[dict]) -> None:
+        for entry in entries:
+            if "pages" in entry:
+                collect(entry["pages"])
+            else:
+                listed.append(entry["file"])
+
+    site = json.loads((root / "docs/site.json").read_text())
+    collect(site["pages"])
+    for name in ("chapters", "archive", "files", "unpublished"):
+        listed.extend(site[name])
+    expected = [f"docs/{file}" for file in listed]
+    present = [path for path in paths if path != "docs/site.json"]
+    mistakes = []
+    for path in sorted({*expected, *present}):
+        if path not in expected:
+            mistakes.append(f"docs/site.json does not list {path}. Each file in docs/ stands there once; "
+                            "a file that the site does not show, such as a new design note, goes under `unpublished`")
+        elif path not in present:
+            mistakes.append(f"docs/site.json lists {path}, which is not in docs/")
+        elif expected.count(path) > 1:
+            mistakes.append(f"docs/site.json lists {path} twice")
+    for page in sorted((root / "docs/guide").glob("*.md")):
+        for path in re.findall(r"\{\{\s*(?:file|include):\s*(\S+?)\s*\}\}", page.read_text()):
+            if not (root / path).is_file():
+                mistakes.append(f"docs/guide/{page.name} names {path}, which is no file of this repository")
+    return mistakes
+
+
+class GuidePageTests(unittest.TestCase):
+    """Hold the guide's pages, which open-control-docs shows, to this repository."""
+
+    def setUp(self) -> None:
+        self.root = docs_stage.repository_root()
+        self.paths = [str(path) for path in docs_stage.documentation_paths(self.root)]
+
+    def copy(self, folder: str) -> Path:
+        """A copy of what the two checks read. The files that pages name are empty."""
+        root = Path(folder)
+        for path in [*self.root.glob("docs/guide/*.md"), self.root / "docs/site.json",
+                     *self.root.glob("crates/leverage/oce-cli/tests/fixtures/guide/*.sh")]:
+            target = root / path.relative_to(self.root)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(path.read_bytes())
+            for named in re.findall(r"\{\{(?:file|include): (\S+)\}\}", path.read_text()):
+                (root / named).parent.mkdir(parents=True, exist_ok=True)
+                (root / named).touch()
+        return root
+
+    def test_the_commands_of_the_pages_are_the_ones_that_a_test_runs(self) -> None:
+        self.assertEqual(guide_command_mistakes(self.root), [])
+
+    def test_a_command_that_no_test_runs_is_reported(self) -> None:
+        run = "crates/leverage/oce-cli/tests/fixtures/guide/sequence.sh"
+        for path, old, new, expected in (
+            ("docs/guide/sequence.md", "oce check econ", "oce chek econ", f"change {run}"),
+            (run, "oce check econ", "oce chek econ", f"{run} runs other commands than docs/guide/sequence.md"),
+            ("docs/guide/design.md", "## Build once", "```sh\noce new\n```\n\n## Build once", "guide/design.sh runs other"),
+            ("docs/guide/design.md", "## Build once", "```bash title=\"x\"\noce new\n```\n\n## Build once", "guide/design.sh runs other"),
+            ("docs/guide/rust.md", "--example quickstart", "--example other", "docs/guide/rust.md has other commands"),
+        ):
+            with self.subTest(path=path, new=new), tempfile.TemporaryDirectory() as temporary:
+                root = self.copy(temporary)
+                self.assertEqual(guide_command_mistakes(root), [])
+                text = (root / path).read_text()
+                self.assertIn(old, text)
+                (root / path).write_text(text.replace(old, new))
+                found = guide_command_mistakes(root)
+                self.assertEqual(len(found), 1, found)
+                self.assertIn(expected, found[0])
+
+    def test_the_list_of_the_site_and_the_files_that_pages_name_exist(self) -> None:
+        self.assertEqual(guide_source_mistakes(self.root, self.paths), [])
+
+    def test_a_wrong_list_or_path_is_reported(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = self.copy(temporary)
+            self.assertEqual(guide_source_mistakes(root, self.paths), [])
+            new = "docs/design/new.md"
+            for paths, expected in (
+                ([*self.paths, new], f"docs/site.json does not list {new}. "),
+                (self.paths[1:], f"docs/site.json lists {self.paths[0]}, which is not in docs/"),
+            ):
+                found = guide_source_mistakes(root, paths)
+                self.assertEqual(len(found), 1, found)
+                self.assertIn(expected, found[0])
+            site = json.loads((root / "docs/site.json").read_text())
+            site["chapters"].append("guide/rust.md")
+            (root / "docs/site.json").write_text(json.dumps(site))
+            (root / "rust-toolchain.toml").unlink()
+            self.assertEqual(guide_source_mistakes(root, self.paths), [
+                "docs/site.json lists docs/guide/rust.md twice",
+                "docs/guide/install.md names rust-toolchain.toml, which is no file of this repository",
+            ])
 
 
 class VerificationSummaryTests(unittest.TestCase):
