@@ -281,6 +281,11 @@ The Linear team document "How agents work in Open Control" has the full conventi
   `bash .agents/gate.sh leverage` is the local mirror of a PR confined to `crates/leverage/`, the
   docs and the root README; [`docs/ci-and-the-gate.md`](docs/ci-and-the-gate.md#lanes-what-a-pr-runs)
   has the trigger table.
+- **A correction to the documentation of a released version** goes into its branch
+  `site/v<version>`, which starts at the tag and changes only `docs/`. No workflow runs there: the
+  PR shows the output of an open-control-docs build at its head. The same correction goes into
+  `development` in a PR of its own, and each PR links the other. If `development` does not need it,
+  the PR says why.
 - **`ci.yml` is not the CI.** It is the frozen GitHub-era gate that produced the retained native
   strict-bit capture archives; it is disabled in the Actions settings and stays byte-identical.
 - **The determinism and strict-bit matrices run natively**: x86_64 on `ubuntu-latest` and aarch64
@@ -310,7 +315,7 @@ directories — that is expected, and `git add -A` silently stages nothing under
 | --- | --- | --- |
 | `crates/` | tracked | The engine. Published crates use the `oce-*` prefix. |
 | `crates/leverage/` | tracked | Crates above the facade (`oce-author`, `oce-verify`, `oce-host`, bindings…) as the milestones add them; `oce-api` only, never a core crate. |
-| `docs/` | tracked | The mdBook (`architecture.md`, contracts, evidence). `docs/design/` holds one-page design notes written before a thinly specified work item. |
+| `docs/` | tracked | The documentation. `docs/guide/` holds the pages of the guide, the files beside it the chapters (`architecture.md`, contracts, evidence). `docs/site.json` lists every file in `docs/`; a new file gets its entry in the same PR. `docs/design/` holds one-page design notes written before a thinly specified work item. |
 | `third_party/` | tracked | Vendored Modelica Buildings `.mo` classes and modelica-json CXF translations, verbatim and uncompiled, read as data by input-hygiene audits. Outside every crate root. Own license; see its README and pin-advance policy. |
 | `tools/golden-gen/` | tracked | Its own cargo workspace; generates the checked-in goldens. Hygiene runs as a separate CI job. |
 | `.agents/` | partly | `gate.sh`, `project-facts.md`, `revendor-upstream.sh` tracked; everything else local notes. |
