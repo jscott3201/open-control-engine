@@ -204,7 +204,9 @@ impl Candidate {
             &mut live.values,
             Probe::recording(&cell),
         )
-        .map_err(|fault| CheckedLoadError::Numeric(NumericFault::block(blocks, fault)))?;
+        .map_err(|fault| CheckedLoadError::Numeric {
+            source: NumericFault::block(blocks, fault),
+        })?;
         let mut candidate = Self::reserve_with_limit(live, usize::MAX)
             .map_err(|_| CheckedLoadError::Reservation)?;
         candidate.warnings =
@@ -301,7 +303,7 @@ impl Candidate {
         }
         let next = driver
             .admit(time, inputs, policy)
-            .map_err(CheckedFrameError::Admission)?;
+            .map_err(|source| CheckedFrameError::Admission { source })?;
         if policy == NonFiniteInputPolicy::Admit {
             for slot in 0..inputs.slot_count() {
                 if let Value::Real(value) = inputs.value(slot)
@@ -314,10 +316,12 @@ impl Candidate {
                     } else {
                         NumericKind::PositiveInfinity
                     };
-                    return Err(CheckedFrameError::Numeric(NumericFault {
-                        origin: NumericOrigin::BoundaryInput { slot },
-                        kind,
-                    }));
+                    return Err(CheckedFrameError::Numeric {
+                        source: NumericFault {
+                            origin: NumericOrigin::BoundaryInput { slot },
+                            kind,
+                        },
+                    });
                 }
             }
         }
@@ -356,10 +360,9 @@ impl Candidate {
         );
         let warnings = &mut self.warnings;
         let refusal = match result {
-            Err(fault) => Some(CheckedFrameError::Numeric(NumericFault::block(
-                driver.blocks,
-                fault,
-            ))),
+            Err(fault) => Some(CheckedFrameError::Numeric {
+                source: NumericFault::block(driver.blocks, fault),
+            }),
             Ok(()) if warnings.unavailable => Some(CheckedFrameError::WarningStorage),
             Ok(()) => None,
         };

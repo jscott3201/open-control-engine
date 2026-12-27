@@ -277,7 +277,8 @@ struct PlannedBoundaryOutput<'g> {
 /// treats `ExportDeferred` warnings as non-aborting); see the module docs for the surface.
 /// [`CxfError::Json`] if a node does not serialize.
 pub(crate) fn document_bytes(model: &ModelGraph) -> Result<(Vec<u8>, Vec<Diagnostic>), CxfError> {
-    let (plan, warnings) = plan(model).map_err(CxfError::Validation)?;
+    let (plan, warnings) =
+        plan(model).map_err(|diagnostics| CxfError::Validation { diagnostics })?;
     Ok((write::write(&plan)?, warnings))
 }
 

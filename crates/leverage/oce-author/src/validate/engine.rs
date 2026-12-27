@@ -72,7 +72,7 @@ pub(super) fn check(sequence: &Sequence, ports: &[Option<ClassPorts>]) -> Vec<Fi
     let mut findings = Findings::default();
     let bytes = match write(sequence, sequence.namespace(), ports) {
         Ok(bytes) => bytes,
-        Err(EmitError::Invalid(errors)) => return errors,
+        Err(EmitError::Invalid { findings: errors }) => return errors,
         Err(error @ EmitError::InvalidNamespace { .. }) => {
             findings.error(
                 Anchor::Sequence,

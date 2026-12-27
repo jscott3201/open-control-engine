@@ -17,7 +17,11 @@ fn unknown_point(path: &str) -> Option<OcError> {
 #[test]
 fn an_expected_error_compares_the_variant_and_each_named_field() {
     let refused = unknown_point("urn:test#gone");
-    let path = |path: &str| expected!(OcError::UnknownPoint { 0: path.to_owned() });
+    let path = |path: &str| {
+        expected!(OcError::UnknownPoint {
+            path: path.to_owned()
+        })
+    };
     assert_eq!(refused, path("urn:test#gone"));
     assert_ne!(refused, path("urn:test#other"));
     assert_eq!(refused, expected!(OcError::UnknownPoint {}));
@@ -32,6 +36,11 @@ fn an_expected_error_compares_the_variant_and_each_named_field() {
 
 #[test]
 fn an_expected_error_prints_what_it_expects() {
-    let expected = expected!(OcError::InputNonFinite { 0: "u".to_owned() });
-    assert_eq!(format!("{expected:?}"), "OcError::InputNonFinite 0: \"u\"");
+    let expected = expected!(OcError::InputNonFinite {
+        path: "u".to_owned()
+    });
+    assert_eq!(
+        format!("{expected:?}"),
+        "OcError::InputNonFinite path: \"u\""
+    );
 }

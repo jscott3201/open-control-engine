@@ -42,7 +42,7 @@ fn malformed_serialized_inputs_return_json_errors_before_replacing_a_run() {
         assert!(matches!(
             engine.load_cxf(bytes),
             Err(OcError::Cxf {
-                0: oce_cxf::CxfError::Json { .. },
+                source: oce_cxf::CxfError::Json { .. },
                 ..
             })
         ));
@@ -56,16 +56,16 @@ fn incomplete_observations_never_stage_prefixes_or_reuse_prior_values() {
     let before = engine.state_snapshot().unwrap();
     assert!(
         matches!(engine.prepare_frame(4.0, &[(U1, Value::Real(8.0))]),
-        Err(OcError::FrameMissingInput { 0: path, .. }) if path == U2)
+        Err(OcError::FrameMissingInput { path, .. }) if path == U2)
     );
     preserved(&engine, before.as_bytes());
     assert!(matches!(engine.prepare_frame(4.0, &[
         (U1, Value::Real(8.0)), (U1, Value::Real(9.0)), (U2, Value::Real(2.0)),
-    ]), Err(OcError::FrameDuplicateInput { 0: path, .. }) if path == U1));
+    ]), Err(OcError::FrameDuplicateInput { path, .. }) if path == U1));
     preserved(&engine, before.as_bytes());
     assert!(
         matches!(engine.prepare_frame(4.0, &[(U1, Value::Real(8.0)), (U2, Value::Boolean(false))]),
-        Err(OcError::InputType { 0: path, .. }) if path == U2)
+        Err(OcError::InputType { path, .. }) if path == U2)
     );
     preserved(&engine, before.as_bytes());
     let prepared = engine

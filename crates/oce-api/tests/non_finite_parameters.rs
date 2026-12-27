@@ -47,7 +47,7 @@ fn assert_refused_as_non_finite(bytes: &[u8], case: &str) {
         matches!(
             &error,
             OcError::Cxf {
-                0: oce_cxf::CxfError::Validation { .. },
+                source: oce_cxf::CxfError::Validation { .. },
                 ..
             }
         ),
@@ -128,7 +128,7 @@ fn bare_json_overflow_literal_is_refused_before_grounding() {
         matches!(
             &error,
             OcError::Cxf {
-                0: oce_cxf::CxfError::Json { .. },
+                source: oce_cxf::CxfError::Json { .. },
                 ..
             }
         ),

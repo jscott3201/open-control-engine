@@ -20,7 +20,9 @@ pub(crate) fn diagnostic(id: &str, e: IoError) -> Diagnostic {
     .with_subject(oce_diag::quoted_identifier(id))
 }
 pub(crate) fn invalid(id: &str, e: IoError) -> CxfError {
-    CxfError::Validation(vec![diagnostic(id, e)])
+    CxfError::Validation {
+        diagnostics: vec![diagnostic(id, e)],
+    }
 }
 pub(crate) fn text(id: &str, v: &JsonText) -> Result<String, CxfError> {
     if v.is_string() && v.as_str().len() > MAX_SUBJECT + 2 {

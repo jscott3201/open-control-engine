@@ -32,7 +32,7 @@ fn import(document: &Value) -> Result<ModelGraph, Vec<Diagnostic>> {
             assert!(report.is_empty(), "unexpected diagnostics: {report:?}");
             Ok(graph)
         }
-        Err(CxfError::Validation { 0: diagnostics, .. }) => Err(diagnostics),
+        Err(CxfError::Validation { diagnostics, .. }) => Err(diagnostics),
         Err(error) => panic!("unexpected import error: {error:?}"),
     }
 }

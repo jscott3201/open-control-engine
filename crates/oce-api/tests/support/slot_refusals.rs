@@ -49,19 +49,19 @@ pub(crate) fn debug(error: &OcError) -> String {
 // The `Debug` text of each error a frame is refused with, spelled out because only the facade
 // builds one. The text also holds one NaN equal to another and tells -0.0 from 0.0, which `==` does not.
 fn missing_input(path: &str) -> String {
-    format!("FrameMissingInput({path:?})")
+    format!("FrameMissingInput {{ path: {path:?} }}")
 }
 
 fn input_type(path: &str) -> String {
-    format!("InputType({path:?})")
+    format!("InputType {{ path: {path:?} }}")
 }
 
 fn input_non_finite(path: &str) -> String {
-    format!("InputNonFinite({path:?})")
+    format!("InputNonFinite {{ path: {path:?} }}")
 }
 
 fn input_domain(path: &str) -> String {
-    format!("InputDomain({path:?})")
+    format!("InputDomain {{ path: {path:?} }}")
 }
 
 fn extra_inputs(expected: usize, found: usize) -> String {

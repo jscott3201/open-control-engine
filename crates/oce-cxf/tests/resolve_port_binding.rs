@@ -183,7 +183,9 @@ fn a_partially_named_port_list_is_rejected() {
     let doc = document(["u_s", "unknown"], DECLARED);
     let bytes = serde_json::to_vec(&doc).expect("serialize");
     match import_cxf(&bytes, &ResolveOptions::default()) {
-        Err(CxfError::Validation { 0: diags, .. }) => assert!(
+        Err(CxfError::Validation {
+            diagnostics: diags, ..
+        }) => assert!(
             diags
                 .iter()
                 .any(|d| d.code == DiagCode::PortNameMismatch && d.is_error()),

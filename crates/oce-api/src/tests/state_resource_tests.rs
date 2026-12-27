@@ -69,7 +69,7 @@ fn an_export_at_the_cap_round_trips_and_one_byte_more_refuses_only_the_export() 
         let mut over = engine_with_message(Arc::from("x".repeat(cap - baseline + past)));
         assert!(matches!(
             over.program_manifest(),
-            Err(OcError::State(EngineStateError::SnapshotTooLarge { actual_bytes, max_bytes }))
+            Err(OcError::State { source: EngineStateError::SnapshotTooLarge { actual_bytes, max_bytes } })
                 if actual_bytes == max_bytes + past as u64
         ));
         // The snapshot holds an identity in place of the text, so every capture works, and what
@@ -87,7 +87,9 @@ fn an_export_at_the_cap_round_trips_and_one_byte_more_refuses_only_the_export() 
         over.restore_checkpoint(&kept).unwrap();
         assert!(matches!(
             short.restore_checkpoint(&kept),
-            Err(OcError::State(EngineStateError::ProgramMismatch { .. }))
+            Err(OcError::State {
+                source: EngineStateError::ProgramMismatch { .. }
+            })
         ));
     }
 }
@@ -205,10 +207,13 @@ fn compatibility_diagnostics_bound_large_parameter_values_and_model_ids() {
     let error = target
         .restore_checkpoint(&source.checkpoint().unwrap())
         .unwrap_err();
-    let OcError::State(EngineStateError::ProgramMismatch {
-        snapshot,
-        target: held,
-    }) = &error
+    let OcError::State {
+        source:
+            EngineStateError::ProgramMismatch {
+                snapshot,
+                target: held,
+            },
+    } = &error
     else {
         panic!("parameter mismatch returned the wrong error: {error:?}")
     };
@@ -260,12 +265,15 @@ fn hostile_placement_texts_are_bounded_before_they_are_read() {
         arch: "x".repeat(32),
         os: "y".repeat(32),
     };
-    let OcError::State(EngineStateError::TargetDomainMismatch {
-        snapshot_arch,
-        snapshot_os,
-        target_arch,
-        target_os,
-    }) = target.restore_state(&image.decode().unwrap()).unwrap_err()
+    let OcError::State {
+        source:
+            EngineStateError::TargetDomainMismatch {
+                snapshot_arch,
+                snapshot_os,
+                target_arch,
+                target_os,
+            },
+    } = target.restore_state(&image.decode().unwrap()).unwrap_err()
     else {
         panic!("foreign target returned the wrong error")
     };

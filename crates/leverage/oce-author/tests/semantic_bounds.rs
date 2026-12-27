@@ -65,7 +65,7 @@ fn canonical_text_payload_limit_names_the_record_and_source_string() {
     s.outputs[0].records[1].payload = "\t".repeat(683);
     assert_eq!(
         print_text(&s).unwrap_err(),
-        expected!(PrintError::Record { 0: fault })
+        expected!(PrintError::Record { source: fault })
     );
 }
 

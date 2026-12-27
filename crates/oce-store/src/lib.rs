@@ -566,26 +566,47 @@ pub struct PointHandle(pub u64);
 #[non_exhaustive]
 pub enum StoreError {
     /// The requested element was not found.
-    #[error("element not found: {0:?}")]
-    NotFound(DomainKey),
+    #[error("element not found: {key:?}")]
+    NotFound {
+        /// The key of the element.
+        key: DomainKey,
+    },
     /// The requested model is not loaded.
-    #[error("model not loaded: {0:?}")]
-    ModelNotLoaded(DomainKey),
+    #[error("model not loaded: {key:?}")]
+    ModelNotLoaded {
+        /// The key of the model.
+        key: DomainKey,
+    },
     /// A durable write failed; a bounded window may be lost.
-    #[error("durable write failed (window may be lost): {0}")]
-    Durability(String),
+    #[error("durable write failed (window may be lost): {detail}")]
+    Durability {
+        /// What the backend reported.
+        detail: String,
+    },
     /// A schema/validation check rejected a write at commit time.
-    #[error("schema/validation rejected at commit: {0}")]
-    Validation(String),
+    #[error("schema/validation rejected at commit: {detail}")]
+    Validation {
+        /// What the backend reported.
+        detail: String,
+    },
     /// A backend error, flattened to a string (never a DB type).
-    #[error("backend error: {0}")]
-    Backend(String),
+    #[error("backend error: {detail}")]
+    Backend {
+        /// What the backend reported.
+        detail: String,
+    },
     /// The backend does not support this store operation.
-    #[error("operation unsupported by this backend: {0}")]
-    Unsupported(&'static str),
+    #[error("operation unsupported by this backend: {detail}")]
+    Unsupported {
+        /// What the backend does not support: a name or a sentence.
+        detail: &'static str,
+    },
     /// The backend does not support the requested retrieval.
-    #[error("retrieval unsupported by this backend: {0}")]
-    RetrievalUnsupported(&'static str),
+    #[error("retrieval unsupported by this backend: {detail}")]
+    RetrievalUnsupported {
+        /// What the backend does not support: a name or a sentence.
+        detail: &'static str,
+    },
 }
 
 /// Convenience result alias for store operations.

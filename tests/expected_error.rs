@@ -68,12 +68,12 @@ impl<T, E: 'static> PartialEq<Expected<E>> for Result<T, E> {
 }
 
 /// `expected!(BlobError::InvalidOutput { output: 1, fault: OutputFault::DuplicatePath })`. The
-/// field of a tuple variant is written by its number, `expected!(OcError::UnknownPoint { 0: path })`,
-/// and a variant without fields stands alone, `expected!(ReplayError::Header)`.
+/// name of a field stands alone for a variable of that name, `expected!(OcError::UnknownPoint { path })`,
+/// and so does a variant without fields, `expected!(ReplayError::Header)`.
 macro_rules! expected {
     (@value $field:ident) => { $field };
-    (@value $field:tt $value:expr) => { $value };
-    ($variant:path $({ $($field:tt $(: $value:expr)?),* $(,)? })?) => {
+    (@value $field:ident $value:expr) => { $value };
+    ($variant:path $({ $($field:ident $(: $value:expr)?),* $(,)? })?) => {
         $crate::expected_error::Expected::variant(stringify!($variant), |error| matches!(error, $variant { .. }))
             $($(.field(
                 stringify!($field),

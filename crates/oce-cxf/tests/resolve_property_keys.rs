@@ -73,14 +73,7 @@ fn bytes(doc: &Json) -> Vec<u8> {
 }
 
 mod source_facts;
-pub(crate) use source_facts::resolved;
-
-fn outcome(doc: &[u8]) -> String {
-    match import_cxf(doc, &ResolveOptions::default()) {
-        Ok((graph, report)) => resolved(graph, &report.diagnostics),
-        Err(error) => format!("err {error:?}"),
-    }
-}
+pub(crate) use source_facts::{outcome, resolved};
 
 fn import(doc: &[u8]) -> ModelGraph {
     import_cxf(doc, &ResolveOptions::default())
@@ -90,7 +83,9 @@ fn import(doc: &[u8]) -> ModelGraph {
 
 fn refusal(doc: &[u8]) -> Vec<Diagnostic> {
     match import_cxf(doc, &ResolveOptions::default()) {
-        Err(CxfError::Validation { 0: v, .. }) => v.into_iter().filter(|d| d.is_error()).collect(),
+        Err(CxfError::Validation { diagnostics, .. }) => {
+            diagnostics.into_iter().filter(|d| d.is_error()).collect()
+        }
         other => panic!("expected a resolver refusal, got {other:?}"),
     }
 }

@@ -87,7 +87,7 @@ fn a_parameter_that_sizes_a_block_moves_the_length_at_the_resume() {
         matches!(
             engine.state_snapshot_len(),
             Err(oce_api::OcError::State {
-                0: EngineStateError::PendingParameterEdits,
+                source: EngineStateError::PendingParameterEdits,
                 ..
             })
         ),
@@ -109,7 +109,7 @@ fn a_length_needs_a_loaded_program() {
     assert!(matches!(
         Engine::new().state_snapshot_len(),
         Err(oce_api::OcError::State {
-            0: EngineStateError::NoLoadedModel,
+            source: EngineStateError::NoLoadedModel,
             ..
         })
     ));

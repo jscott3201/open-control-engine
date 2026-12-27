@@ -9,10 +9,16 @@ use crate::frame::{Candidate, CheckedFrameError, CheckedLoadError, NumericFault}
 pub enum CheckedBlobError {
     /// Refused by the regular blob decoder.
     #[non_exhaustive]
-    Decode(BlobError),
+    Decode {
+        /// The refusal of the decoder.
+        source: BlobError,
+    },
     /// Refused while constructing checked execution.
     #[non_exhaustive]
-    Checked(CheckedLoadError),
+    Checked {
+        /// The refusal of the construction.
+        source: CheckedLoadError,
+    },
 }
 
 /// A proposed replacement for state words failed validation. No words were replaced.
@@ -21,10 +27,16 @@ pub enum CheckedBlobError {
 pub enum CheckedStateWordsError {
     /// Word-layout or state-contract refusal.
     #[non_exhaustive]
-    Structural(StateWordsRefusal),
+    Structural {
+        /// The refusal of the words.
+        source: StateWordsRefusal,
+    },
     /// Non-finite live continuation state.
     #[non_exhaustive]
-    Numeric(NumericFault),
+    Numeric {
+        /// The first non-finite value.
+        source: NumericFault,
+    },
 }
 
 /// Checked blob runtime with privately reserved candidate and warning storage.
@@ -40,8 +52,8 @@ impl<'a> CheckedExecutable<'a> {
     /// # Errors
     /// Blob errors are distinct from checked construction refusals.
     pub fn from_blob(bytes: &'a [u8]) -> Result<Self, CheckedBlobError> {
-        Self::from_decoded(decode(bytes).map_err(CheckedBlobError::Decode)?)
-            .map_err(CheckedBlobError::Checked)
+        Self::from_decoded(decode(bytes).map_err(|source| CheckedBlobError::Decode { source })?)
+            .map_err(|source| CheckedBlobError::Checked { source })
     }
 
     /// [`Self::from_blob`], refusing a blob that records another frame period than `requested`.
@@ -54,8 +66,11 @@ impl<'a> CheckedExecutable<'a> {
         bytes: &'a [u8],
         requested: Option<FramePeriod>,
     ) -> Result<Self, CheckedBlobError> {
-        Self::from_decoded(decode_declared(bytes, requested).map_err(CheckedBlobError::Decode)?)
-            .map_err(CheckedBlobError::Checked)
+        Self::from_decoded(
+            decode_declared(bytes, requested)
+                .map_err(|source| CheckedBlobError::Decode { source })?,
+        )
+        .map_err(|source| CheckedBlobError::Checked { source })
     }
 
     /// Prepare a freshly decoded executable for checked operation.
@@ -104,10 +119,12 @@ impl<'a> CheckedExecutable<'a> {
         self.live
             .restore_state_words_with_probe(words, oce_blocks::numeric::Probe::recording(&cell))
             .map_err(|fault| match fault {
-                RestoreFault::Structural(reason) => CheckedStateWordsError::Structural(reason),
-                RestoreFault::Numeric(reason) => CheckedStateWordsError::Numeric(
-                    NumericFault::block(&self.live.decoded.blocks, reason),
-                ),
+                RestoreFault::Structural(reason) => {
+                    CheckedStateWordsError::Structural { source: reason }
+                }
+                RestoreFault::Numeric(reason) => CheckedStateWordsError::Numeric {
+                    source: NumericFault::block(&self.live.decoded.blocks, reason),
+                },
             })
     }
 

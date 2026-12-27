@@ -111,11 +111,13 @@ impl<'a> Context<'a> {
                 {
                     return Err(refuse(
                         "document",
-                        Kind::Io(crate::IoFault::at(
-                            "document",
-                            crate::IoFaultKind::Placement,
-                            "io",
-                        )),
+                        Kind::Io {
+                            source: crate::IoFault::at(
+                                "document",
+                                crate::IoFaultKind::Placement,
+                                "io",
+                            ),
+                        },
                     ));
                 }
                 (_, Value::String(iri)) if iri == oce_api::semantic::PROPERTY => {

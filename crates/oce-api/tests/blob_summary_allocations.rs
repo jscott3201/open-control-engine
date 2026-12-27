@@ -286,7 +286,7 @@ fn refused_without_allocating(bytes: &[u8], refusal: Option<Expected<BlobError>>
     let facade = measure(|| {
         found = match inspect_blob(bytes) {
             Ok(_) => None,
-            Err(OcError::Blob { 0: error, .. }) => Some(error),
+            Err(OcError::Blob { source: error, .. }) => Some(error),
             Err(other) => panic!("a refusal that is not OcError::Blob: {other:?}"),
         };
     });

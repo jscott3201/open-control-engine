@@ -34,7 +34,7 @@ fn import(bytes: &[u8]) -> Imported {
 fn scalar_graphs_load_to_the_content_id_of_the_prototypes_cxf() {
     for name in ["ahu_0005", "ahu_0027"] {
         let imported = import(&read(name, "graph.json"));
-        assert_eq!(imported.report.source, SourceForm::GraphV0);
+        assert_eq!(imported.report.form, SourceForm::GraphV0);
         assert_eq!(imported.sequence.name.as_str(), name);
         let emitted =
             emit(&imported.sequence, &EmitOptions::new()).unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -48,7 +48,7 @@ fn scalar_graphs_load_to_the_content_id_of_the_prototypes_cxf() {
 #[test]
 fn prototype_element_names_are_refused_in_both_forms() {
     let imported = import(&read("width_max_min", "graph.json"));
-    let Err(oce_author::EmitError::Invalid { 0: findings, .. }) =
+    let Err(oce_author::EmitError::Invalid { findings, .. }) =
         emit(&imported.sequence, &EmitOptions::new())
     else {
         panic!("old vector names must be refused before emission");

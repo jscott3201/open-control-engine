@@ -151,9 +151,7 @@ fn output_accepted(input: &OsStr, output: &OsStr) -> Result<(), (&'static str, S
 /// namespace (exit 2).
 fn emit_refused(mut report: Report, parsed: &Parsed, error: EmitError) -> Outcome {
     match error {
-        EmitError::Invalid {
-            0: mut findings, ..
-        } => {
+        EmitError::Invalid { mut findings, .. } => {
             if let Some(spans) = &parsed.spans {
                 spans.apply(&parsed.sequence, &mut findings);
             }

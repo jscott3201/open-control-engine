@@ -168,7 +168,9 @@ fn diagnostic_free_refusals_retain_stage_and_original_error_source() {
     assert!(failure.diagnostics().records().is_empty());
     assert!(matches!(
         failure.error(),
-        OcError::Cxf(oce_cxf::CxfError::Json { .. })
+        OcError::Cxf {
+            source: oce_cxf::CxfError::Json { .. }
+        }
     ));
     assert_eq!(failure.to_string(), failure.error().to_string());
     assert!(
@@ -189,7 +191,7 @@ fn diagnostic_free_refusals_retain_stage_and_original_error_source() {
         failure.diagnostics().records()[0].key().stage(),
         DiagnosticStage::Export
     );
-    assert!(matches!(failure.into_error(), OcError::Cxf(_)));
+    assert!(matches!(failure.into_error(), OcError::Cxf { .. }));
 }
 
 #[test]
@@ -202,7 +204,7 @@ fn prior_import_warning_precedes_loop_records_in_a_refused_load() {
     assert_eq!(records[0].key().code(), "analog-coerced-to-real");
     assert!(failure.error().diagnostics().is_empty());
     assert_eq!(failure.error().all_diagnostics().count(), 1);
-    assert!(matches!(failure.error(), OcError::LoadContext(_)));
+    assert!(matches!(failure.error(), OcError::LoadContext { .. }));
 }
 
 #[test]
@@ -386,7 +388,7 @@ fn block_granularity_cycle_yields_one_bounded_record_per_member_block() {
     let error = loop_through(BLOCK_LOOP, members(&["urn:m#x", "urn:m#p"]));
     let mut capture = DiagnosticCapture::new(true, DiagnosticStage::Schedule);
     let refused = capture.build_refusal(error.clone());
-    assert!(matches!(refused, OcError::Build(_)));
+    assert!(matches!(refused, OcError::Build { .. }));
     let receipt = capture.finish();
     let observed: Vec<_> = receipt
         .records()
@@ -486,7 +488,7 @@ fn loop_refusal_without_receipt_capture_keeps_no_evidence() {
     let error = loop_through(LOOP, members(&["urn:m#a.y", "urn:m#a.u2"]));
     let mut capture = DiagnosticCapture::new(false, DiagnosticStage::Schedule);
     let refused = capture.build_refusal(error.clone());
-    assert!(matches!(refused, OcError::Build(_)));
+    assert!(matches!(refused, OcError::Build { .. }));
     assert!(capture.records.is_none());
     assert!(capture.finish().records().is_empty());
 }
@@ -496,7 +498,7 @@ fn connector_loop_records_sort_by_subject_not_by_cycle_order() {
     let error = loop_through(LOOP, members(&["urn:m#a.y", "urn:m#a.u2"]));
     let mut capture = DiagnosticCapture::new(true, DiagnosticStage::Schedule);
     let refused = capture.build_refusal(error.clone());
-    assert!(matches!(refused, OcError::Build(_)));
+    assert!(matches!(refused, OcError::Build { .. }));
     let receipt = capture.finish();
     let subjects: Vec<_> = receipt
         .records()
@@ -542,7 +544,7 @@ fn cycle_budget_keeps_prior_warning_and_direct_refusal_on_an_expanded_ring() {
         "{:?}",
         direct.diagnostics()
     );
-    assert!(matches!(direct, OcError::LoadContext(_)));
+    assert!(matches!(direct, OcError::LoadContext { .. }));
     assert!(failure.error().to_string() == direct.to_string());
     assert_eq!(direct.all_diagnostics().count(), 1);
     let records = failure.diagnostics().records();
@@ -613,12 +615,14 @@ fn cycle_budget_keeps_a_prefix_before_machine_sort_and_the_complete_build_error(
         let source = capture.build_refusal(error);
         let failure = OperationFailure::new(source, capture);
         match failure.error() {
-            OcError::Build(oce_graph::BuildError::AlgebraicLoop { members, .. }) if connector => {
+            OcError::Build {
+                source: oce_graph::BuildError::AlgebraicLoop { members, .. },
+            } if connector => {
                 assert_eq!(members, &paths)
             }
-            OcError::Build(oce_graph::BuildError::BlockAlgebraicLoop { members, .. })
-                if !connector =>
-            {
+            OcError::Build {
+                source: oce_graph::BuildError::BlockAlgebraicLoop { members, .. },
+            } if !connector => {
                 assert_eq!(members, &paths)
             }
             _ => panic!("lost build error"),

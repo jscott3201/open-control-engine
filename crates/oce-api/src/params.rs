@@ -236,7 +236,9 @@ impl Engine {
         let idx = self
             .params
             .find(path)
-            .ok_or_else(|| OcError::UnknownPoint(path.to_string()))?;
+            .ok_or_else(|| OcError::UnknownPoint {
+                path: path.to_string(),
+            })?;
         // `idx` came from our own index of `entries`, so it is in-bounds (R-ERR-1).
         Ok(self.params.entries[idx].value.clone())
     }

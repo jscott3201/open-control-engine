@@ -4,7 +4,10 @@ use super::*;
 
 #[test]
 fn each_refusal_has_its_code_and_names_its_side() {
-    let oce_api::OcError::Blob { 0: refusal, .. } = oce_api::inspect_blob(b"").unwrap_err() else {
+    let oce_api::OcError::Blob {
+        source: refusal, ..
+    } = oce_api::inspect_blob(b"").unwrap_err()
+    else {
         panic!("expected a blob refusal");
     };
     let errors = [

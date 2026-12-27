@@ -30,6 +30,8 @@ pub mod dto;
 mod dto_read;
 mod dto_read_objects;
 mod engineering;
+#[cfg(test)]
+mod error_texts_tests;
 mod excerpt;
 mod expand;
 mod export;
@@ -92,9 +94,13 @@ pub use unit_iri::{QUDT_SCHEMA_NAMESPACES, QUDT_UNIT_NAMESPACES, QUDT_UNITS, uni
 #[non_exhaustive]
 pub enum CxfError {
     /// The input was not valid JSON / JSON-LD.
-    #[error("CXF JSON parse error: {0}")]
+    #[error("CXF JSON parse error: {source}")]
     #[non_exhaustive]
-    Json(#[from] serde_json::Error),
+    Json {
+        /// What the JSON reader refused, with its line and column.
+        #[from]
+        source: serde_json::Error,
+    },
     /// Validation produced one or more diagnostics, at least one of them an error (the shared
     /// [`oce_diag`] vocabulary, so a host sees one diagnostic shape across resolve + validate).
     ///
@@ -110,9 +116,12 @@ pub enum CxfError {
     /// starts with how many diagnostics were raised and are not listed and names the first of
     /// them. An export's list is held to the same bound, its deferral warnings included
     /// (issue #753).
-    #[error("CXF validation failed with {} diagnostic(s)", .0.len())]
+    #[error("CXF validation failed with {} diagnostic(s)", .diagnostics.len())]
     #[non_exhaustive]
-    Validation(Vec<oce_diag::Diagnostic>),
+    Validation {
+        /// The findings, warnings among them.
+        diagnostics: Vec<oce_diag::Diagnostic>,
+    },
 }
 
 /// Deserialize a CXF JSON-LD document into the lossless [`CxfDocument`] Layer-A DTO (doc 04 §6).
@@ -162,8 +171,9 @@ pub enum CxfError {
 pub fn parse_document(bytes: &[u8]) -> Result<CxfDocument, CxfError> {
     semantic::preflight(bytes)?;
     let mut doc = read_document(bytes)?;
-    expand::check_literal_tokens(&mut doc, bytes)
-        .map_err(|error| CxfError::Validation(vec![error]))?;
+    expand::check_literal_tokens(&mut doc, bytes).map_err(|error| CxfError::Validation {
+        diagnostics: vec![error],
+    })?;
     Ok(doc)
 }
 
@@ -176,7 +186,9 @@ fn read_document(bytes: &[u8]) -> Result<CxfDocument, CxfError> {
     if repeats.is_empty() {
         Ok(document)
     } else {
-        Err(CxfError::Validation(resolve::sorted_refusals(repeats)))
+        Err(CxfError::Validation {
+            diagnostics: resolve::sorted_refusals(repeats),
+        })
     }
 }
 

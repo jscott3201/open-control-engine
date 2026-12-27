@@ -295,7 +295,7 @@ fn a_model_with_no_content_id_is_refused_with_the_content_id_error_before_any_bl
     for (case, model, expected) in cases {
         let refusal = refuse(model);
         assert!(
-            matches!(&refusal.error, OcError::ContentId(error) if *error == expected),
+            matches!(&refusal.error, OcError::ContentId { source: error } if *error == expected),
             "{case}: {:?}",
             refusal.error
         );
@@ -377,7 +377,7 @@ fn a_model_with_no_durable_snapshot_is_refused_with_the_state_error_as_the_last_
         assert!(
             matches!(
                 &refusal.error,
-                OcError::State(EngineStateError::IneligibleModel { detail, .. })
+                OcError::State { source: EngineStateError::IneligibleModel { detail, .. } }
                     if detail == expected
             ),
             "{case}: {:?}",
@@ -399,7 +399,7 @@ fn a_hand_built_load_reports_the_validators_defect_before_the_missing_content_id
         .build_model_in_memory(model, None)
         .map(drop)
         .expect_err("refused");
-    assert!(matches!(error, OcError::Validate(_)), "{error:?}");
+    assert!(matches!(error, OcError::Validate { .. }), "{error:?}");
 }
 
 #[test]
@@ -413,7 +413,9 @@ fn the_missing_content_id_is_reported_before_an_algebraic_loop_and_the_snapshot_
     assert!(
         matches!(
             error,
-            OcError::ContentId(ContentIdError::UnnamedBlock { block: 1 })
+            OcError::ContentId {
+                source: ContentIdError::UnnamedBlock { block: 1 }
+            }
         ),
         "{error:?}"
     );
@@ -425,7 +427,12 @@ fn the_missing_content_id_is_reported_before_an_algebraic_loop_and_the_snapshot_
         .map(drop)
         .expect_err("refused");
     assert!(
-        matches!(error, OcError::Build(BuildError::AlgebraicLoop { .. })),
+        matches!(
+            error,
+            OcError::Build {
+                source: BuildError::AlgebraicLoop { .. }
+            }
+        ),
         "{error:?}"
     );
 }

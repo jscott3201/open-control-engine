@@ -155,7 +155,7 @@ fn content_id_tracks_applied_parameter_edits_while_model_id_stays_authored() {
     assert!(matches!(
         engine.content_id(),
         Err(OcError::State {
-            0: EngineStateError::PendingParameterEdits,
+            source: EngineStateError::PendingParameterEdits,
             ..
         })
     ));
@@ -282,7 +282,7 @@ fn unloaded_engine_returns_an_error_without_panicking() {
     assert!(matches!(
         Engine::new().content_id(),
         Err(OcError::State {
-            0: EngineStateError::NoLoadedModel,
+            source: EngineStateError::NoLoadedModel,
             ..
         })
     ));

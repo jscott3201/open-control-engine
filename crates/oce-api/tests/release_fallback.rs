@@ -105,7 +105,7 @@ fn cross_candidate_envelopes_refuse_before_decode_or_engine_mutation() {
             assert!(matches!(
                 target.restore_state(&before),
                 Err(OcError::State {
-                    0: EngineStateError::DurableTargetAdvanced,
+                    source: EngineStateError::DurableTargetAdvanced,
                     ..
                 })
             ));

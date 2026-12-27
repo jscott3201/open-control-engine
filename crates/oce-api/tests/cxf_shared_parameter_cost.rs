@@ -105,7 +105,10 @@ fn drained_fuel_refuses_long_shared_text_before_allocating_per_owner() {
                 1,
             );
             let (result, info) = read(input.as_bytes());
-            let Err(CxfError::Validation { 0: diags, .. }) = result else {
+            let Err(CxfError::Validation {
+                diagnostics: diags, ..
+            }) = result
+            else {
                 panic!("budget must refuse")
             };
             let refused = diags
@@ -143,7 +146,7 @@ fn leaves_listing_one_long_string_ground_it_once() {
     for leaves in [256, 512, 1_024] {
         let document = shared(leaves, TEXT_BYTES);
         let (result, info) = read(&document);
-        let Err(CxfError::Validation { 0: diagnostics, .. }) = result else {
+        let Err(CxfError::Validation { diagnostics, .. }) = result else {
             panic!("the string budget refuses the later listings")
         };
         let refusals = leaves - STRING_BUDGET / TEXT_BYTES;

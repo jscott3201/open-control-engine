@@ -67,7 +67,9 @@ fn node_mut<'a>(doc: &'a mut JsonValue, suffix: &str) -> &'a mut JsonValue {
 fn reject(doc: &JsonValue) -> Vec<Diagnostic> {
     let bytes = serde_json::to_vec(doc).expect("serialize fixture");
     match import_cxf(&bytes, &ResolveOptions::default()) {
-        Err(CxfError::Validation { 0: diags, .. }) => diags,
+        Err(CxfError::Validation {
+            diagnostics: diags, ..
+        }) => diags,
         other => panic!("expected a validation rejection, got {other:?}"),
     }
 }

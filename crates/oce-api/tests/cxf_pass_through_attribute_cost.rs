@@ -218,7 +218,7 @@ fn read_total(bytes: &[u8]) -> (u64, bool) {
     let mut ended = false;
     let info = measure(|| {
         ended = match oce_cxf::import_cxf(bytes, &oce_cxf::ResolveOptions::default()) {
-            Err(oce_cxf::CxfError::Validation { 0: diagnostics, .. }) => diagnostics
+            Err(oce_cxf::CxfError::Validation { diagnostics, .. }) => diagnostics
                 .last()
                 .is_some_and(|d| d.code == DiagCode::ResourceLimitExceeded),
             _ => false,

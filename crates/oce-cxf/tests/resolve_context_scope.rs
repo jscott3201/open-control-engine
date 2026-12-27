@@ -13,7 +13,9 @@ const NODE_SCOPED_CONTEXTS_GOLDEN: &str =
 fn import_bytes(bytes: &[u8]) -> Result<(), Vec<Diagnostic>> {
     match import_cxf(bytes, &ResolveOptions::default()) {
         Ok(_) => Ok(()),
-        Err(CxfError::Validation { 0: diags, .. }) => Err(diags),
+        Err(CxfError::Validation {
+            diagnostics: diags, ..
+        }) => Err(diags),
         Err(other) => panic!("expected validation diagnostics, got {other:?}"),
     }
 }

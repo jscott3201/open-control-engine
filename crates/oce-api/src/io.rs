@@ -71,7 +71,7 @@ mod frame_alias_tests {
             ],
         ] {
             assert!(
-                matches!(engine.prepare_frame(0.0, &entries), Err(OcError::FrameDuplicateInput(path)) if path == canonical)
+                matches!(engine.prepare_frame(0.0, &entries), Err(OcError::FrameDuplicateInput { path }) if path == canonical)
             );
             assert_eq!(
                 engine.state_snapshot().unwrap().as_bytes(),

@@ -152,10 +152,12 @@ fn next_node<W: io::Write, N: Serialize>(out: &mut W, node: &N) -> Result<(), Cx
 /// The refusal of a planned parameter with no binding: unreachable, as the plan refuses every
 /// value [`Binding::of`] has no binding for.
 fn unbound() -> CxfError {
-    CxfError::Validation(vec![Diagnostic::error(
-        DiagCode::ExportUnsupported,
-        MSG_STRUCTURE,
-    )])
+    CxfError::Validation {
+        diagnostics: vec![Diagnostic::error(
+            DiagCode::ExportUnsupported,
+            MSG_STRUCTURE,
+        )],
+    }
 }
 
 /// Something a reference edge names: the `@id` it spells.

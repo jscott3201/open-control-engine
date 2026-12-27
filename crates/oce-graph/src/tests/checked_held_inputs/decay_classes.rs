@@ -62,11 +62,15 @@ fn a_non_finite_input_is_refused_and_the_state_stays_bit_identical() {
         for slot in 0..5 {
             let mut bad = all(4.0);
             bad[slot] = Real(value);
-            let gate = CheckedFrameError::Admission(FrameRefusal::InputNonFinite { slot });
-            let numeric = CheckedFrameError::Numeric(NumericFault {
-                kind,
-                origin: NumericOrigin::BoundaryInput { slot },
-            });
+            let gate = CheckedFrameError::Admission {
+                source: FrameRefusal::InputNonFinite { slot },
+            };
+            let numeric = CheckedFrameError::Numeric {
+                source: NumericFault {
+                    kind,
+                    origin: NumericOrigin::BoundaryInput { slot },
+                },
+            };
             for (policy, refusal) in [
                 (NonFiniteInputPolicy::Refuse, &gate),
                 (NonFiniteInputPolicy::Admit, &numeric),
@@ -257,14 +261,16 @@ fn the_largest_finite_inputs_overflow_no_step() {
     assert!(
         matches!(
             refusal,
-            Err(CheckedFrameError::Numeric(NumericFault {
-                kind: NumericKind::PositiveInfinity,
-                origin: NumericOrigin::Block {
-                    index: 0,
-                    pass: NumericPass::Emit,
-                    ..
-                },
-            }))
+            Err(CheckedFrameError::Numeric {
+                source: NumericFault {
+                    kind: NumericKind::PositiveInfinity,
+                    origin: NumericOrigin::Block {
+                        index: 0,
+                        pass: NumericPass::Emit,
+                        ..
+                    },
+                }
+            })
         ),
         "{refusal:?}"
     );
@@ -289,14 +295,16 @@ fn derivative_frame(
 fn overflows_downward(frame: &Result<u64, CheckedFrameError>) -> bool {
     matches!(
         frame,
-        Err(CheckedFrameError::Numeric(NumericFault {
-            kind: NumericKind::NegativeInfinity,
-            origin: NumericOrigin::Block {
-                index: 0,
-                pass: NumericPass::Emit,
-                ..
-            },
-        }))
+        Err(CheckedFrameError::Numeric {
+            source: NumericFault {
+                kind: NumericKind::NegativeInfinity,
+                origin: NumericOrigin::Block {
+                    index: 0,
+                    pass: NumericPass::Emit,
+                    ..
+                },
+            }
+        })
     )
 }
 
@@ -376,10 +384,12 @@ fn a_refused_frame_moves_no_state_and_holds_no_input() {
     let refused = with_divisor(0.0, frame_of(3.0, 0.1, [-700.0; 3], false));
     assert!(matches!(
         checked.execute_frame(1.0, &refused, &NoopDiagnostics),
-        Err(CheckedFrameError::Numeric(NumericFault {
-            origin: NumericOrigin::Block { index: 0, .. },
-            ..
-        }))
+        Err(CheckedFrameError::Numeric {
+            source: NumericFault {
+                origin: NumericOrigin::Block { index: 0, .. },
+                ..
+            }
+        })
     ));
     same_frame(&checked.live, &reference);
     // Forty time constants bring the derivative's state to its input; the limiters rise at 2 per second.
@@ -485,7 +495,7 @@ fn restored_words_no_frame_could_hold_are_refused_and_change_nothing() {
         assert_eq!(reference.restore_state_words(&words), Err(refusal));
         assert_eq!(
             checked.restore_state_words(&words),
-            Err(CheckedStateWordsError::Structural(refusal))
+            Err(CheckedStateWordsError::Structural { source: refusal })
         );
         assert_eq!(reference.state_words(), good);
         assert_eq!(checked.live.state_words(), good);
@@ -497,7 +507,7 @@ fn restored_words_no_frame_could_hold_are_refused_and_change_nothing() {
         assert!(
             matches!(
                 checked.restore_state_words(&words),
-                Err(CheckedStateWordsError::Numeric(_))
+                Err(CheckedStateWordsError::Numeric { .. })
             ),
             "word {word}"
         );

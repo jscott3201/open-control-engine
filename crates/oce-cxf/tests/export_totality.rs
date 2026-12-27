@@ -28,7 +28,7 @@ fn block(inputs: Vec<ConnectorId>, outputs: Vec<ConnectorId>, class_path: &str) 
 fn assert_structure_rejection(graph: &ModelGraph) {
     let result = catch_unwind(AssertUnwindSafe(|| export(graph))).expect("export must not unwind");
     let diagnostics = match result {
-        Err(CxfError::Validation { 0: diagnostics, .. }) => diagnostics,
+        Err(CxfError::Validation { diagnostics, .. }) => diagnostics,
         other => panic!("expected structural rejection, got {other:?}"),
     };
     assert_eq!(

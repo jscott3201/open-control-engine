@@ -161,12 +161,16 @@ fn sum_integer_overflow_is_a_domain_error_not_a_panic() {
     // i64::MAX + 1 overflows only at the final i128 → i64 narrowing; the fold itself is safe.
     assert_eq!(
         eval_str("sum(cat(1, fill(hi, 1), fill(1, 1)))", &scope).unwrap_err(),
-        ExprError::DomainError("integer overflow in sum")
+        ExprError::DomainError {
+            detail: "integer overflow in sum"
+        }
     );
     // Three copies of i64::MAX: far outside i64 yet nowhere near the i128 accumulator's range.
     assert_eq!(
         eval_str("sum(fill(hi, 3))", &scope).unwrap_err(),
-        ExprError::DomainError("integer overflow in sum")
+        ExprError::DomainError {
+            detail: "integer overflow in sum"
+        }
     );
     // A cancelling fold (MAX + MIN = -1) succeeds. Every partial sum here stays inside i64,
     // so this pins totality of the success path only — the accumulator-width golden is
@@ -360,12 +364,16 @@ fn negative_fill_counts_are_domain_errors_not_wraps() {
     // on every target width.
     assert_eq!(
         run("fill(1, -1)").unwrap_err(),
-        ExprError::DomainError("negative array size")
+        ExprError::DomainError {
+            detail: "negative array size"
+        }
     );
     let scope = TestScope::new(&[("lo", Value::Integer(i64::MIN))]);
     assert_eq!(
         eval_str("fill(1, lo)", &scope).unwrap_err(),
-        ExprError::DomainError("negative array size")
+        ExprError::DomainError {
+            detail: "negative array size"
+        }
     );
 }
 
@@ -415,15 +423,15 @@ fn fill_rejects_non_integer_counts_and_non_scalar_operands() {
 
 #[test]
 fn fill_with_more_than_one_extent_is_a_deferred_parse_error() {
-    let Err(ExprError::Parse(msg)) = parse("fill(1, 2, 3)") else {
+    let Err(ExprError::Parse { detail: msg }) = parse("fill(1, 2, 3)") else {
         panic!("fill(1, 2, 3) should be a parse error");
     };
     assert!(
         msg.contains("deferred"),
         "message should name the deferral: {msg}"
     );
-    assert!(matches!(parse("fill(1)"), Err(ExprError::Parse(_))));
-    assert!(matches!(parse("fill()"), Err(ExprError::Parse(_))));
+    assert!(matches!(parse("fill(1)"), Err(ExprError::Parse { .. })));
+    assert!(matches!(parse("fill()"), Err(ExprError::Parse { .. })));
 }
 
 // --- size -----------------------------------------------------------------------------------
@@ -447,11 +455,15 @@ fn size_with_a_dimension_index_returns_a_scalar_extent() {
 fn size_dimension_indexes_below_one_are_shape_mismatches() {
     assert_eq!(
         run("size(fill(1, 4), 0)").unwrap_err(),
-        ExprError::ShapeMismatch("array dimension index must be at least 1")
+        ExprError::ShapeMismatch {
+            detail: "array dimension index must be at least 1"
+        }
     );
     assert_eq!(
         run("size(fill(1, 4), -1)").unwrap_err(),
-        ExprError::ShapeMismatch("array dimension index must be at least 1")
+        ExprError::ShapeMismatch {
+            detail: "array dimension index must be at least 1"
+        }
     );
 }
 
@@ -459,11 +471,15 @@ fn size_dimension_indexes_below_one_are_shape_mismatches() {
 fn size_dimension_two_names_the_two_d_deferral() {
     assert_eq!(
         run("size(fill(1, 4), 2)").unwrap_err(),
-        ExprError::ShapeMismatch("only dimension 1 exists until 2-D arrays land")
+        ExprError::ShapeMismatch {
+            detail: "only dimension 1 exists until 2-D arrays land"
+        }
     );
     assert_eq!(
         run("size(fill(1, 4), 99)").unwrap_err(),
-        ExprError::ShapeMismatch("only dimension 1 exists until 2-D arrays land")
+        ExprError::ShapeMismatch {
+            detail: "only dimension 1 exists until 2-D arrays land"
+        }
     );
 }
 
@@ -478,8 +494,11 @@ fn size_rejects_scalar_arguments_and_non_integer_indexes() {
         run("size(fill(1, 2), {1})"), // array dimension index
         Err(ExprError::TypeError { .. })
     ));
-    assert!(matches!(parse("size()"), Err(ExprError::Parse(_))));
-    assert!(matches!(parse("size(a, 1, 2)"), Err(ExprError::Parse(_))));
+    assert!(matches!(parse("size()"), Err(ExprError::Parse { .. })));
+    assert!(matches!(
+        parse("size(a, 1, 2)"),
+        Err(ExprError::Parse { .. })
+    ));
 }
 
 // --- cat ------------------------------------------------------------------------------------
@@ -566,17 +585,21 @@ fn cat_result_cap_applies_to_the_summed_length_before_allocation() {
 fn cat_dimension_errors_are_typed() {
     assert_eq!(
         run("cat(2, {1}, {2})").unwrap_err(),
-        ExprError::ShapeMismatch(
-            "concatenation along dimension 2 or higher needs 2-D arrays, which are deferred"
-        )
+        ExprError::ShapeMismatch {
+            detail: "concatenation along dimension 2 or higher needs 2-D arrays, which are deferred"
+        }
     );
     assert_eq!(
         run("cat(0, {1}, {2})").unwrap_err(),
-        ExprError::ShapeMismatch("concatenation dimension must be at least 1")
+        ExprError::ShapeMismatch {
+            detail: "concatenation dimension must be at least 1"
+        }
     );
     assert_eq!(
         run("cat(-1, {1}, {2})").unwrap_err(),
-        ExprError::ShapeMismatch("concatenation dimension must be at least 1")
+        ExprError::ShapeMismatch {
+            detail: "concatenation dimension must be at least 1"
+        }
     );
     assert!(matches!(
         run("cat(1.0, {1}, {2})"), // Real dimension
@@ -594,9 +617,9 @@ fn cat_dimension_errors_are_typed() {
 
 #[test]
 fn cat_needs_a_dimension_and_at_least_two_operands() {
-    assert!(matches!(parse("cat(1, {1})"), Err(ExprError::Parse(_))));
-    assert!(matches!(parse("cat(1)"), Err(ExprError::Parse(_))));
-    assert!(matches!(parse("cat()"), Err(ExprError::Parse(_))));
+    assert!(matches!(parse("cat(1, {1})"), Err(ExprError::Parse { .. })));
+    assert!(matches!(parse("cat(1)"), Err(ExprError::Parse { .. })));
+    assert!(matches!(parse("cat()"), Err(ExprError::Parse { .. })));
 }
 
 // --- Closed world and parse flips -----------------------------------------------------------
@@ -605,15 +628,21 @@ fn cat_needs_a_dimension_and_at_least_two_operands() {
 fn unlisted_array_functions_stay_unsupported() {
     assert_eq!(
         run("product({1, 2})").unwrap_err(),
-        ExprError::UnsupportedFunction("product".to_string())
+        ExprError::UnsupportedFunction {
+            name: "product".to_string()
+        }
     );
     assert_eq!(
         run("transpose({1, 2})").unwrap_err(),
-        ExprError::UnsupportedFunction("transpose".to_string())
+        ExprError::UnsupportedFunction {
+            name: "transpose".to_string()
+        }
     );
     assert_eq!(
         run("zeros(3)").unwrap_err(),
-        ExprError::UnsupportedFunction("zeros".to_string())
+        ExprError::UnsupportedFunction {
+            name: "zeros".to_string()
+        }
     );
 }
 
@@ -626,13 +655,21 @@ fn one_argument_reductions_parse_and_fail_only_at_evaluation() {
     assert!(parse("max(a)").is_ok());
     assert_eq!(
         run("sum(x)").unwrap_err(),
-        ExprError::UnknownIdent("x".to_string())
+        ExprError::UnknownIdent {
+            name: "x".to_string()
+        }
     );
     // Zero- and three-argument min/max stay arity errors at parse.
-    assert!(matches!(parse("min()"), Err(ExprError::Parse(_))));
-    assert!(matches!(parse("max(1, 2, 3)"), Err(ExprError::Parse(_))));
-    assert!(matches!(parse("sum()"), Err(ExprError::Parse(_))));
-    assert!(matches!(parse("sum({1}, {2})"), Err(ExprError::Parse(_))));
+    assert!(matches!(parse("min()"), Err(ExprError::Parse { .. })));
+    assert!(matches!(
+        parse("max(1, 2, 3)"),
+        Err(ExprError::Parse { .. })
+    ));
+    assert!(matches!(parse("sum()"), Err(ExprError::Parse { .. })));
+    assert!(matches!(
+        parse("sum({1}, {2})"),
+        Err(ExprError::Parse { .. })
+    ));
 }
 
 #[test]

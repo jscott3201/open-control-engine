@@ -407,7 +407,7 @@ fn every_public_fact_has_an_ordered_typed_eligibility_refusal() {
             let record = ReplayRecord::from_bytes(&bytes).unwrap();
             assert_eq!(
                 record.check_compatible(&expected),
-                expected!(ReplayError::DescriptorMismatch { 0: cause })
+                expected!(ReplayError::DescriptorMismatch { source: cause })
             );
         }
     }
@@ -430,7 +430,7 @@ fn every_public_fact_has_an_ordered_typed_eligibility_refusal() {
     assert_eq!(
         record.check_compatible(&descriptor),
         expected!(ReplayError::DescriptorMismatch {
-            0: CompatibilityMismatch::ContentIdMismatch
+            source: CompatibilityMismatch::ContentIdMismatch
         })
     );
 }
@@ -457,7 +457,7 @@ fn a_record_carrying_a_release_0_12_0_descriptor_has_the_same_profile_and_anothe
         assert_eq!(
             record.check_compatible(&expected),
             expected!(ReplayError::DescriptorMismatch {
-                0: CompatibilityMismatch::Build
+                source: CompatibilityMismatch::Build
             })
         );
     }
@@ -494,7 +494,7 @@ fn a_well_formed_profile_label_decodes_and_compares_exactly_never_as_compatible(
             assert_eq!(
                 record.check_compatible(&expected),
                 expected!(ReplayError::DescriptorMismatch {
-                    0: CompatibilityMismatch::ExecutionProfile
+                    source: CompatibilityMismatch::ExecutionProfile
                 }),
                 "{label}"
             );

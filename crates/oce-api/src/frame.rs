@@ -206,10 +206,10 @@ impl Engine {
     ///
     /// # Errors
     /// An unwind during frame staging or evaluation leaves the engine tainted until a successful
-    /// reload or compatible restore. First cause: `State(FrameTainted)`, `State(NoLoadedModel)`,
-    /// `State(PendingParameterEdits)`, `StalePreparedFrame`,
-    /// `NonFiniteTime`, `TimeOutOfRange`, `TimeRegression`, `NonFiniteTimeStep`,
-    /// `ModelTimeUnrepresentable`, `InputNonFinite` (only under
+    /// reload or compatible restore. First cause: `State { source: FrameTainted }`,
+    /// `State { source: NoLoadedModel }`, `State { source: PendingParameterEdits }`,
+    /// `StalePreparedFrame`, `NonFiniteTime`, `TimeOutOfRange`, `TimeRegression`,
+    /// `NonFiniteTimeStep`, `ModelTimeUnrepresentable`, `InputNonFinite` (only under
     /// [`crate::NonFiniteInputPolicy::Refuse`], for the first such input in canonical order),
     /// `FrameSequenceExhausted`.
     /// After admission, checked execution can return [`OcError::Numeric`] naming the first live
@@ -363,8 +363,9 @@ impl Engine {
     /// is its expanded identity.
     ///
     /// # Errors
-    /// Returns `State(NoLoadedModel)` before a successful load, or `State(PendingParameterEdits)`
-    /// while edits await resume. Does not panic on caller input.
+    /// Returns `State { source: NoLoadedModel }` before a successful load, or
+    /// `State { source: PendingParameterEdits }` while edits await resume. Does not panic on caller
+    /// input.
     pub fn input_definitions(&self) -> Result<Vec<crate::InputDefinition>, OcError> {
         self.capture_preconditions()?;
         Ok(self.io.frame_definitions.clone())
@@ -403,11 +404,11 @@ impl Engine {
     /// ```
     ///
     /// # Errors
-    /// Deterministic precedence: `State(FrameTainted)`, unloaded, pending edits, nonfinite/out-of-range/regressing time,
-    /// nonfinite time step, unrepresentable time; then unknown/non-boundary keys in lexical UTF-8
-    /// order; duplicate canonical input; missing canonical input; finally type/non-finite/domain
-    /// in canonical input order (type, then `InputNonFinite` under the `Refuse` policy, then
-    /// domain).
+    /// Deterministic precedence: `State { source: FrameTainted }`, unloaded, pending edits,
+    /// nonfinite/out-of-range/regressing time, nonfinite time step, unrepresentable time; then
+    /// unknown/non-boundary keys in lexical UTF-8 order; duplicate canonical input; missing
+    /// canonical input; finally type/non-finite/domain in canonical input order (type, then
+    /// `InputNonFinite` under the `Refuse` policy, then domain).
     /// Only the first typed cause is returned. Unknown/non-boundary key errors retain at most
     /// 64 UTF-8 bytes plus the original byte count; schema-key errors name the canonical path.
     /// No staging prefix, time advance, diagnostic replacement or restore-window closure occurs
@@ -454,12 +455,14 @@ impl Engine {
             });
         }
         if let Some(index) = duplicate {
-            return Err(OcError::FrameDuplicateInput(
-                definitions[index].path.clone(),
-            ));
+            return Err(OcError::FrameDuplicateInput {
+                path: definitions[index].path.clone(),
+            });
         }
         if let Some(index) = values.iter().position(Option::is_none) {
-            return Err(OcError::FrameMissingInput(definitions[index].path.clone()));
+            return Err(OcError::FrameMissingInput {
+                path: definitions[index].path.clone(),
+            });
         }
         let mut inputs = Vec::with_capacity(definitions.len());
         for (slot, (definition, value)) in definitions.iter().zip(values).enumerate() {
@@ -544,16 +547,20 @@ impl Engine {
             // omission; a long one has no input to name.
             FrameRefusal::InputCount {
                 expected, found, ..
-            } if found < expected => OcError::FrameMissingInput(path(found)),
+            } if found < expected => OcError::FrameMissingInput { path: path(found) },
             FrameRefusal::InputCount {
                 expected, found, ..
             } => OcError::FrameExtraInputs { expected, found },
-            FrameRefusal::InputType { slot, .. } => OcError::InputType(path(slot)),
-            FrameRefusal::InputNonFinite { slot, .. } => OcError::InputNonFinite(path(slot)),
-            FrameRefusal::InputDomain { slot, .. } => OcError::InputDomain(path(slot)),
+            FrameRefusal::InputType { slot, .. } => OcError::InputType { path: path(slot) },
+            FrameRefusal::InputNonFinite { slot, .. } => {
+                OcError::InputNonFinite { path: path(slot) }
+            }
+            FrameRefusal::InputDomain { slot, .. } => OcError::InputDomain { path: path(slot) },
             FrameRefusal::SequenceExhausted => OcError::FrameSequenceExhausted,
             // `oce-cli`'s `public_errors_and_reports` test holds that every refusal is named above.
-            other => OcError::CheckedFrame(other.into()),
+            other => OcError::CheckedFrame {
+                source: other.into(),
+            },
         }
     }
 }

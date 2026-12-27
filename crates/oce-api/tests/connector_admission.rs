@@ -66,7 +66,7 @@ fn check(bytes: &[u8], low: Value, high: Value, rejected: &[Value]) {
         for value in rejected {
             assert!(matches!(
                 host.prepare_frame(0.0, &[(input.path.as_str(), value.clone())]),
-                Err(OcError::InputDomain { 0: path, .. }) if path == input.path
+                Err(OcError::InputDomain { path, .. }) if path == input.path
             ));
             assert!(matches!(
                 compiled.execute_frame(0.0, std::slice::from_ref(value), &NoopDiagnostics),

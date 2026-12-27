@@ -169,7 +169,9 @@ fn ties_refuse_across_continuations_then_the_next_odd_clock_fires_once() {
 /// The refusal of a time by the clock, in the form that the reference mode has.
 fn admission(error: CheckedFrameError) -> FrameRefusal {
     match error {
-        CheckedFrameError::Admission { 0: refusal, .. } => refusal,
+        CheckedFrameError::Admission {
+            source: refusal, ..
+        } => refusal,
         other => panic!("expected a refused admission, got {other:?}"),
     }
 }

@@ -18,7 +18,7 @@ fn import(bytes: &[u8]) -> Result<Imported, ImportError> {
 fn refusal(text: &str) -> (&'static str, String) {
     match import(text.as_bytes()) {
         Err(error) => {
-            assert_eq!(error.source, SourceForm::GraphV0);
+            assert_eq!(error.form, SourceForm::GraphV0);
             (error.code(), error.subject)
         }
         Ok(_) => ("imported", String::new()),
@@ -240,7 +240,7 @@ fn the_strict_reader_refuses_what_serde_json_would_resolve() {
     assert_eq!(
         kind(&duplicate),
         expected!(ImportErrorKind::NotStrictJson {
-            0: expected!(StrictJson::DuplicateKey {
+            source: expected!(StrictJson::DuplicateKey {
                 key: "name".to_owned()
             })
         })
@@ -248,7 +248,7 @@ fn the_strict_reader_refuses_what_serde_json_would_resolve() {
     assert_eq!(
         kind(&document("9223372036854775808")),
         expected!(ImportErrorKind::NotStrictJson {
-            0: expected!(StrictJson::IntegerOutOfRange {
+            source: expected!(StrictJson::IntegerOutOfRange {
                 token: "9223372036854775808".to_owned()
             })
         })
@@ -263,7 +263,7 @@ fn the_strict_reader_refuses_what_serde_json_would_resolve() {
             matches!(
                 kind(&text),
                 ImportErrorKind::NotStrictJson {
-                    0: StrictJson::Syntax { .. },
+                    source: StrictJson::Syntax { .. },
                     ..
                 }
             ),
@@ -275,7 +275,7 @@ fn the_strict_reader_refuses_what_serde_json_would_resolve() {
     assert_eq!(
         import(&bytes).map(|_| ()).expect_err("refused").kind,
         expected!(ImportErrorKind::NotStrictJson {
-            0: expected!(StrictJson::NotUtf8 { offset: 10 })
+            source: expected!(StrictJson::NotUtf8 { offset: 10 })
         })
     );
 }
@@ -314,7 +314,7 @@ fn nesting_is_bounded_at_the_wire_depth() {
         assert_eq!(
             kind(&document(&nested(k))),
             expected!(ImportErrorKind::LimitExceeded {
-                0: expected!(Limit::Depth {
+                source: expected!(Limit::Depth {
                     limit: MAX_WIRE_DEPTH
                 })
             }),
@@ -337,7 +337,7 @@ fn a_list_is_bounded_at_the_wire_list_length() {
     assert_eq!(
         kind(&blocks(MAX_WIRE_LIST_LEN)),
         expected!(ImportErrorKind::LimitExceeded {
-            0: expected!(Limit::ListLength {
+            source: expected!(Limit::ListLength {
                 limit: MAX_WIRE_LIST_LEN
             })
         })
@@ -357,7 +357,7 @@ fn a_string_is_bounded_at_the_wire_string_length() {
     assert_eq!(
         kind(&with(MAX_WIRE_STRING_BYTES + 1)),
         expected!(ImportErrorKind::LimitExceeded {
-            0: expected!(Limit::StringLength {
+            source: expected!(Limit::StringLength {
                 limit: MAX_WIRE_STRING_BYTES
             })
         })
@@ -378,7 +378,7 @@ fn a_string_is_bounded_at_the_wire_string_length() {
     assert_eq!(
         kind(&long_key),
         expected!(ImportErrorKind::LimitExceeded {
-            0: expected!(Limit::StringLength {
+            source: expected!(Limit::StringLength {
                 limit: MAX_WIRE_STRING_BYTES
             })
         })

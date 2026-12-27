@@ -82,7 +82,9 @@ fn real_param(k: f64) -> Vec<(Arc<str>, Value)> {
 fn export_ok(g: &ModelGraph) -> ExportReport {
     match export_with_report(g) {
         Ok(report) => report,
-        Err(CxfError::Validation { 0: diags, .. }) => {
+        Err(CxfError::Validation {
+            diagnostics: diags, ..
+        }) => {
             panic!("expected a deferring export to succeed, but it rejected: {diags:?}")
         }
         Err(other) => panic!("unexpected error shape: {other:?}"),
@@ -195,7 +197,9 @@ fn a_cascade_warning_never_names_an_output_port() {
 
     // Direction mismatch is itself a rejection; the warnings ride along with the error list.
     let diags = match export_with_report(&g) {
-        Err(CxfError::Validation { 0: diags, .. }) => diags,
+        Err(CxfError::Validation {
+            diagnostics: diags, ..
+        }) => diags,
         Ok(report) => report.warnings,
         Err(other) => panic!("unexpected error shape: {other:?}"),
     };

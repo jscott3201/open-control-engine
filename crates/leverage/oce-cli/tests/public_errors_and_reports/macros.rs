@@ -132,6 +132,7 @@ fn variants(body: &[TokenTree]) -> Vec<Variant> {
         found.push(Variant {
             name: name.to_string(),
             has_fields: true,
+            unnamed: group.delimiter() == Delimiter::Parenthesis,
             non_exhaustive: attributes
                 .iter()
                 .any(|a| is_word(a.first(), "non_exhaustive")),

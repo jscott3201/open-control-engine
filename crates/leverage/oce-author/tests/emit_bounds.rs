@@ -182,7 +182,7 @@ fn a_stage_one_error_is_refused_with_every_finding() {
     let mut s = econ_enable();
     s.blocks[0].class_path = "CDL.Reals.Nope".to_owned();
     match emit(&s, &EmitOptions::new()) {
-        Err(EmitError::Invalid { 0: findings, .. }) => {
+        Err(EmitError::Invalid { findings, .. }) => {
             assert_eq!(findings, oce_author::validate_author_side(&s));
         }
         other => panic!("{other:?}"),

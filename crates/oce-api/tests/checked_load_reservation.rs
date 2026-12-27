@@ -97,7 +97,7 @@ fn fresh_engine_state_reservation<S>(
         assert!(matches!(
             result,
             Err(OcError::Build {
-                0: oce_graph::BuildError::StateTooLarge {
+                source: oce_graph::BuildError::StateTooLarge {
                     requested: 131072,
                     ..
                 },

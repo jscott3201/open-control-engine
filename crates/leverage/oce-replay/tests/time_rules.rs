@@ -133,7 +133,7 @@ fn equal_times_are_refused_by_default_and_kept_as_separate_frames_under_allow() 
     assert!(matches!(
         progress,
         Err(ReplayError::Source {
-            0: SourceError::DuplicateTime { row: 3 },
+            source: SourceError::DuplicateTime { row: 3 },
             ..
         })
     ));
@@ -143,7 +143,7 @@ fn equal_times_are_refused_by_default_and_kept_as_separate_frames_under_allow() 
     assert!(matches!(
         progress,
         Err(ReplayError::Source {
-            0: SourceError::DuplicateTime { row: 2 },
+            source: SourceError::DuplicateTime { row: 2 },
             ..
         })
     ));
@@ -177,7 +177,7 @@ fn a_time_regression_is_refused_before_the_engine() {
     assert!(matches!(
         progress,
         Err(ReplayError::Source {
-            0: SourceError::TimeRegression { row: 3 },
+            source: SourceError::TimeRegression { row: 3 },
             ..
         })
     ));
@@ -190,7 +190,7 @@ fn a_missing_or_infinite_time_is_refused_before_the_engine() {
     assert!(matches!(
         progress,
         Err(ReplayError::Source {
-            0: SourceError::MissingTime { row: 2 },
+            source: SourceError::MissingTime { row: 2 },
             ..
         })
     ));
@@ -199,7 +199,7 @@ fn a_missing_or_infinite_time_is_refused_before_the_engine() {
     assert!(matches!(
         progress,
         Err(ReplayError::Source {
-            0: SourceError::NonFiniteTime { row: 1 },
+            source: SourceError::NonFiniteTime { row: 1 },
             ..
         })
     ));
@@ -220,7 +220,7 @@ fn a_missing_or_infinite_time_is_refused_before_the_engine() {
     assert!(matches!(
         replay.advance(10),
         Err(ReplayError::Source {
-            0: SourceError::MissingTime { row: 2 },
+            source: SourceError::MissingTime { row: 2 },
             ..
         })
     ));
@@ -245,7 +245,7 @@ fn a_missing_or_infinite_time_is_refused_before_the_engine() {
             matches!(
                 replay.advance(10),
                 Err(ReplayError::Source {
-                    0: SourceError::MissingTime { row: 2 },
+                    source: SourceError::MissingTime { row: 2 },
                     ..
                 })
             ),
@@ -368,7 +368,7 @@ fn rfc_3339_instants_parse_with_explicit_offsets_negative_ones_included() {
     assert!(matches!(
         replay.advance(10),
         Err(ReplayError::Source {
-            0: SourceError::BadInstant { row: 2 },
+            source: SourceError::BadInstant { row: 2 },
             ..
         })
     ));

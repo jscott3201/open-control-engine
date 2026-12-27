@@ -77,7 +77,9 @@ fn loads(doc: &Json) -> usize {
 
 fn refusal(doc: &Json) -> Vec<Diagnostic> {
     match import(doc) {
-        Err(CxfError::Validation { 0: diags, .. }) => diags,
+        Err(CxfError::Validation {
+            diagnostics: diags, ..
+        }) => diags,
         other => panic!("expected a refusal, got {other:?}"),
     }
 }

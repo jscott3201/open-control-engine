@@ -161,15 +161,15 @@ fn the_engine_surfaces_the_refusal_as_a_typed_error() {
     std::sync::Arc::make_mut(&mut engine.model).blocks[0].instance_iri = None;
     assert!(matches!(
         engine.content_id(),
-        Err(crate::OcError::ContentId(
-            ContentIdError::UnnamedBlock { .. }
-        ))
+        Err(crate::OcError::ContentId {
+            source: ContentIdError::UnnamedBlock { .. }
+        })
     ));
     assert!(matches!(
         engine.compile_blob(),
-        Err(crate::OcError::ContentId(
-            ContentIdError::UnnamedBlock { .. }
-        ))
+        Err(crate::OcError::ContentId {
+            source: ContentIdError::UnnamedBlock { .. }
+        })
     ));
 }
 
@@ -186,9 +186,9 @@ fn any_other_minting_failure_refuses_the_blob_instead_of_dropping_its_id() {
     assert!(
         matches!(
             refused,
-            Err(crate::OcError::ContentId(
-                ContentIdError::UnregisteredClass { .. }
-            ))
+            Err(crate::OcError::ContentId {
+                source: ContentIdError::UnregisteredClass { .. }
+            })
         ),
         "{refused:?}"
     );

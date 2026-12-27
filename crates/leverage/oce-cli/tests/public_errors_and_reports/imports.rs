@@ -3,18 +3,27 @@
 //! Two crates can have a type of one name, and an import can give a type a new name, twice over.
 //! So each path of a file is written out in full before anything else reads the file:
 //! `R::BadCell` below `use ReplayError as R;` in a file with
-//! `use oce_replay::SourceError as ReplayError;` becomes `oce_replay::SourceError::BadCell`.
+//! `use oce_replay::SourceError as ReplayError;` becomes `oce_replay::SourceError::BadCell`. A path
+//! from `self` or `super` starts at `crate` then, and the path of a `use` is written out too.
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use proc_macro2::Span;
 use syn::punctuated::Punctuated;
 use syn::visit_mut::{self, VisitMut};
-use syn::{Attribute, Block, File, Item, Pat, PatPath, Path, PathSegment, Stmt, Token, UseTree};
+use syn::{
+    Attribute, Block, File, Ident, Item, Pat, PatPath, Path, PathSegment, Stmt, Token, UsePath,
+    UseTree,
+};
 
-/// Write out every path of `file` whose first name a `use` of the file, or of a block in it,
-/// brings in.
-pub fn write_out(file: &mut File) {
-    let mut names = Names::default();
+/// Write out every path of `file` that starts with `self` or `super`, or with a name that a `use`
+/// of the file or of a block in it brings in. `module` is the module of the file, as
+/// `oce-api::params`.
+pub fn write_out(file: &mut File, module: &str) {
+    let mut names = Names {
+        module: module.split("::").skip(1).map(str::to_owned).collect(),
+        ..Names::default()
+    };
     names.add(&file.items);
     names.visit_file_mut(file);
 }
@@ -48,17 +57,51 @@ pub fn each_name(tree: &UseTree, visit: &mut dyn FnMut(String, Vec<String>)) {
 #[derive(Clone, Default)]
 struct Names {
     paths: BTreeMap<String, Vec<String>>,
+    /// The module they are in, from the root of its crate.
+    module: Vec<String>,
 }
 
 impl Names {
     fn add<'i>(&mut self, items: impl IntoIterator<Item = &'i Item>) {
+        let mut modules = Vec::new();
         for item in items {
-            if let Item::Use(import) = item {
-                each_name(&import.tree, &mut |name, path| {
+            match item {
+                Item::Use(import) => each_name(&import.tree, &mut |name, path| {
+                    let path = self.rooted(&path);
                     self.paths.insert(name, path);
-                });
+                }),
+                Item::Mod(module) => modules.push(module.ident.to_string()),
+                _ => {}
             }
         }
+        // Last, because a path starts at the module `validate` and not at a function of that name.
+        for name in modules {
+            let path = self.rooted(&["self".to_owned(), name.clone()]);
+            self.paths.insert(name, path);
+        }
+    }
+
+    /// `path` with the module that `self` and `super` mean, from the root of the crate.
+    fn rooted(&self, path: &[String]) -> Vec<String> {
+        let steps = path.iter().take_while(|name| is_relative(name)).count();
+        if steps == 0 {
+            return path.to_vec();
+        }
+        let up = path[..steps].iter().filter(|name| *name == "super");
+        let module = &self.module[..self.module.len().saturating_sub(up.count())];
+        let crate_root = std::iter::once("crate".to_owned());
+        let all = crate_root.chain(module.iter().chain(&path[steps..]).cloned());
+        all.collect()
+    }
+
+    /// `path` as one that says where it starts, or `None` when it does already.
+    fn written_out(&self, path: &[String]) -> Option<Vec<String>> {
+        if is_relative(&path[0]) {
+            return Some(self.rooted(path));
+        }
+        let mut written = self.path(&path[0])?;
+        written.extend_from_slice(&path[1..]);
+        Some(written)
     }
 
     /// The path that `name` stands for, through every new name on the way.
@@ -71,6 +114,31 @@ impl Names {
             path.splice(..1, next.iter().cloned());
         }
         Some(path)
+    }
+
+    /// Write out the path of a `use`.
+    fn import(&self, tree: &mut UseTree) {
+        match tree {
+            UseTree::Group(group) => group.items.iter_mut().for_each(|tree| self.import(tree)),
+            UseTree::Path(_) => {
+                let mut path = Vec::new();
+                while let UseTree::Path(step) = tree {
+                    path.push(step.ident.to_string());
+                    *tree = (*step.tree).clone();
+                }
+                // `use a::a;` brings in `a` itself.
+                let written = self.written_out(&path).filter(|to| to[0] != path[0]);
+                let path = written.unwrap_or(path);
+                for name in path.iter().rev() {
+                    *tree = UseTree::Path(UsePath {
+                        ident: Ident::new(name, Span::call_site()),
+                        colon2_token: Default::default(),
+                        tree: Box::new(tree.clone()),
+                    });
+                }
+            }
+            _ => {}
+        }
     }
 
     /// Visit with the names of an inner scope in place of these.
@@ -91,10 +159,16 @@ impl VisitMut for Names {
         if items.iter().any(is_all_of_super) {
             inner = self.clone();
         }
+        inner.module.clone_from(&self.module);
+        inner.module.push(module.ident.to_string());
         inner.add(items);
         self.within(inner, |names| {
             visit_mut::visit_item_mod_mut(names, module);
         });
+    }
+
+    fn visit_item_use_mut(&mut self, import: &mut syn::ItemUse) {
+        self.import(&mut import.tree);
     }
 
     fn visit_block_mut(&mut self, block: &mut Block) {
@@ -108,21 +182,26 @@ impl VisitMut for Names {
 
     fn visit_path_mut(&mut self, path: &mut Path) {
         visit_mut::visit_path_mut(self, path);
-        let first = path.segments.first().map(|first| first.ident.clone());
-        let written = first.and_then(|first| Some((self.path(&first.to_string())?, first.span())));
-        let Some((written, span)) = written else {
+        let names: Vec<String> = path
+            .segments
+            .iter()
+            .map(|it| it.ident.to_string())
+            .collect();
+        if names.len() == 1 && is_relative(&names[0]) {
+            return; // the value `self`
+        }
+        let Some(written) = self.written_out(&names) else {
             return;
         };
-        let mut rest = std::mem::take(&mut path.segments).into_iter();
+        let span = path.segments[0].ident.span();
         let mut segments: Punctuated<PathSegment, Token![::]> = written
             .iter()
-            .map(|name| PathSegment::from(syn::Ident::new(name, span)))
+            .map(|name| PathSegment::from(Ident::new(name, span)))
             .collect();
         // `Result<T>` keeps its arguments under the full name.
-        if let (Some(last), Some(first)) = (segments.last_mut(), rest.next()) {
-            last.arguments = first.arguments;
+        for (new, old) in segments.iter_mut().rev().zip(path.segments.iter().rev()) {
+            new.arguments = old.arguments.clone();
         }
-        segments.extend(rest);
         path.segments = segments;
     }
 
@@ -146,6 +225,10 @@ impl VisitMut for Names {
     }
 
     fn visit_attribute_mut(&mut self, _: &mut Attribute) {}
+}
+
+fn is_relative(name: &str) -> bool {
+    matches!(name, "self" | "super")
 }
 
 /// Whether `item` is `use super::*`, alone or in a group.

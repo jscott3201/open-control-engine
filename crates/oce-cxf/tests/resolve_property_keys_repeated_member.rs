@@ -44,7 +44,7 @@ fn written_twice(node: &str, key: &str, repeated: &str) -> (DiagCode, Option<Str
 /// The diagnostics `doc` is refused with.
 fn refusal(doc: &[u8]) -> Vec<Diagnostic> {
     match import_cxf(doc, &ResolveOptions::default()) {
-        Err(CxfError::Validation { 0: diagnostics, .. }) => diagnostics,
+        Err(CxfError::Validation { diagnostics, .. }) => diagnostics,
         other => panic!("the document is refused: {:?}", other.map(|_| ())),
     }
 }
@@ -133,8 +133,8 @@ fn without_position(error: &serde_json::Error) -> String {
 /// the twin was refused.
 fn assert_twins(compact: &[u8], aliased: &[u8], id: &str, key: &str, case: &str) -> bool {
     match import_cxf(compact, &ResolveOptions::default()) {
-        Err(CxfError::Json { 0: error, .. }) => {
-            if let Err(CxfError::Json { 0: twin, .. }) =
+        Err(CxfError::Json { source: error, .. }) => {
+            if let Err(CxfError::Json { source: twin, .. }) =
                 import_cxf(aliased, &ResolveOptions::default())
             {
                 assert_eq!(twin.to_string(), error.to_string(), "{case} under {key}");
@@ -402,7 +402,7 @@ fn a_repeated_member_is_refused_by_the_parse_under_every_key_a_term_is_written_b
         // The compact spelling: the parse error it gave before, or the repeat listed on the
         // node, naming the compact key.
         let compact_listed = match import_cxf(&compact, &ResolveOptions::default()) {
-            Err(CxfError::Json { 0: error, .. }) => {
+            Err(CxfError::Json { source: error, .. }) => {
                 let message = without_position(&error);
                 assert!(
                     !parse_error.is_empty() && message.starts_with(parse_error),
@@ -410,7 +410,7 @@ fn a_repeated_member_is_refused_by_the_parse_under_every_key_a_term_is_written_b
                 );
                 None
             }
-            Err(CxfError::Validation { 0: diagnostics, .. }) => {
+            Err(CxfError::Validation { diagnostics, .. }) => {
                 let raised: Vec<_> = diagnostics.into_iter().map(triple).collect();
                 assert_eq!(parse_error, "", "{case}: {raised:?}");
                 assert_eq!(
@@ -524,7 +524,7 @@ fn a_value_nested_to_the_limit_under_a_key_written_by_its_iri_reads_as_its_twin(
             let past = |doc: &[u8]| {
                 matches!(
                     import_cxf(doc, &ResolveOptions::default()),
-                    Err(CxfError::Json { 0: ref error, .. })
+                    Err(CxfError::Json { source: ref error, .. })
                         if error.to_string().starts_with("recursion limit exceeded")
                 )
             };
@@ -620,7 +620,7 @@ fn many_keys_written_by_their_iri_each_with_a_repeat_are_refused_as_their_twins_
     // a key written by its IRI each port is refused for its repeat, one diagnostic each, the key
     // echoed whole (as every refusal of the rewrite echoes a key: issue #690).
     let min = format!(r#"{{"@value":"0","@value":"1","@type":"{DOUBLE}"}}"#);
-    let Err(CxfError::Json { 0: error, .. }) = import_cxf(
+    let Err(CxfError::Json { source: error, .. }) = import_cxf(
         &with_constants(200, &member("S231:min", &min)),
         &ResolveOptions::default(),
     ) else {
@@ -659,7 +659,7 @@ fn every_modeled_term_on_one_node_written_by_its_iri_with_a_repeat_is_refused_on
         )
         .into_bytes()
     };
-    let Err(CxfError::Json { 0: error, .. }) = import_cxf(
+    let Err(CxfError::Json { source: error, .. }) = import_cxf(
         &written(&|term| format!("S231:{term}")),
         &ResolveOptions::default(),
     ) else {

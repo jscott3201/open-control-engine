@@ -279,9 +279,9 @@ fn a_change_is_judged_together_with_the_pending_ones() {
         // Nothing runs with a pending change: the engine takes no frame before `resume`.
         assert!(matches!(
             advance(&mut engine, 3.0, &[]),
-            Err(OcError::State(
-                crate::EngineStateError::PendingParameterEdits
-            ))
+            Err(OcError::State {
+                source: crate::EngineStateError::PendingParameterEdits
+            })
         ));
         runs_like_a_load_of(engine, class, &longer);
     }
@@ -382,7 +382,10 @@ fn one_call_refuses_a_table_that_a_load_refuses() {
         let load = oce_validate::validate(&graph(class, &falling)).unwrap_err();
         let mut engine = stopped(class, &start);
         let refused = set_all(&mut engine, class, &falling).unwrap_err();
-        assert!(matches!(refused, OcError::ParamsRefused(_)), "{refused:?}");
+        assert!(
+            matches!(refused, OcError::ParamsRefused { .. }),
+            "{refused:?}"
+        );
         assert_eq!(refused.diagnostics(), load.diagnostics, "{class}");
         assert!(same(&held(&engine, class, &start), &start), "{class}");
         runs_like_a_load_of(engine, class, &start);

@@ -58,7 +58,7 @@ fn outcome(bytes: &[u8], count: usize) -> (Option<String>, String) {
             Some(format!("{:?}", tables(&model))),
             renamed(&format!("{report:?}"), count),
         ),
-        Err(CxfError::Validation(diagnostics)) => {
+        Err(CxfError::Validation { diagnostics }) => {
             (None, renamed(&format!("{diagnostics:?}"), count))
         }
         Err(other) => (None, other.to_string()),
@@ -111,7 +111,8 @@ fn a_later_owner_can_use_a_list_after_a_length_refusal() {
         let end = doc.rfind(']').unwrap();
         doc.insert_str(end, &node(&format!("urn:c{i}.width"), &(i + 1).to_string()));
     }
-    let Err(CxfError::Validation(diags)) = import_cxf(doc.as_bytes(), &ResolveOptions::default())
+    let Err(CxfError::Validation { diagnostics: diags }) =
+        import_cxf(doc.as_bytes(), &ResolveOptions::default())
     else {
         panic!("expected two grounding failures");
     };

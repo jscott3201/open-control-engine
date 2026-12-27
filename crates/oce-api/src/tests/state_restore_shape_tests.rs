@@ -22,7 +22,7 @@ fn refused(target: &mut Engine, image: &SnapshotImage, sound: &SnapshotImage) ->
     let snapshot = image.decode().expect("every payload here decodes");
     let before = target.state_snapshot().unwrap().into_bytes();
     let error = match target.restore_state(&snapshot) {
-        Err(OcError::State(error)) => error,
+        Err(OcError::State { source: error }) => error,
         other => panic!("expected a refusal, got {other:?}"),
     };
     assert_eq!(target.state_snapshot().unwrap().as_bytes(), before);

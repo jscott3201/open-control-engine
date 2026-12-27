@@ -297,11 +297,15 @@ fn chained_indexing_hits_the_scalar_base_type_error() {
 fn base_and_subscript_evaluation_errors_propagate() {
     assert_eq!(
         run("missing[1]").unwrap_err(),
-        ExprError::UnknownIdent("missing".to_string())
+        ExprError::UnknownIdent {
+            name: "missing".to_string()
+        }
     );
     assert_eq!(
         run("{1}[missing]").unwrap_err(),
-        ExprError::UnknownIdent("missing".to_string())
+        ExprError::UnknownIdent {
+            name: "missing".to_string()
+        }
     );
 }
 
@@ -320,7 +324,7 @@ fn subscripts_bind_tighter_than_the_unary_sign() {
 #[test]
 fn slicing_subscripts_are_a_typed_parse_error() {
     for s in ["a[1:2]", "a[1:2:3]", "a[(1:2)]", "{1, 2}[1:2]"] {
-        let Err(ExprError::Parse(msg)) = parse(s) else {
+        let Err(ExprError::Parse { detail: msg }) = parse(s) else {
             panic!("{s:?} should be a parse error");
         };
         assert!(
@@ -332,11 +336,11 @@ fn slicing_subscripts_are_a_typed_parse_error() {
 
 #[test]
 fn empty_subscript_brackets_are_a_parse_error() {
-    let Err(ExprError::Parse(msg)) = parse("a[]") else {
+    let Err(ExprError::Parse { detail: msg }) = parse("a[]") else {
         panic!("a[] should be a parse error");
     };
     assert!(msg.contains("empty subscript"), "got: {msg}");
-    assert!(matches!(parse("{1, 2}[]"), Err(ExprError::Parse(_))));
+    assert!(matches!(parse("{1, 2}[]"), Err(ExprError::Parse { .. })));
 }
 
 #[test]
@@ -346,14 +350,14 @@ fn multiple_subscripts_parse_then_defer_at_evaluation() {
                     (multi-dimensional indexing is deferred)";
     assert_eq!(
         run("{1, 2}[1, 2]").unwrap_err(),
-        ExprError::DomainError(deferral)
+        ExprError::DomainError { detail: deferral }
     );
     // The count gate runs before any subscript evaluates: unbound subscript identifiers
     // still get the deferral message, not UnknownIdent.
     let scope = TestScope::new(&[]).bind_array("arr", array_in("1:3", &TestScope::new(&[])));
     assert_eq!(
         eval_str("arr[i, j]", &scope).unwrap_err(),
-        ExprError::DomainError(deferral)
+        ExprError::DomainError { detail: deferral }
     );
 }
 
@@ -362,11 +366,13 @@ fn matrix_constructor_rejection_is_byte_identical() {
     // The primary-position `[` rejection predates indexing and must not have shifted.
     assert_eq!(
         parse("[1, 2]").unwrap_err(),
-        ExprError::Parse("matrix constructor [a,b;c,d] is not supported".to_string())
+        ExprError::Parse {
+            detail: "matrix constructor [a,b;c,d] is not supported".to_string()
+        }
     );
     // The full matrix spelling never reaches the parser — `;` is outside the lexical subset
     // (pre-existing behavior, pinned at variant granularity).
-    assert!(matches!(parse("[a,b;c,d]"), Err(ExprError::Parse(_))));
+    assert!(matches!(parse("[a,b;c,d]"), Err(ExprError::Parse { .. })));
 }
 
 // --- Determinism goldens --------------------------------------------------------------------

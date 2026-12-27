@@ -549,7 +549,7 @@ fn checked_reference_and_checked_blob_emit_the_same_warnings_in_the_same_order()
     let refused = executable
         .execute_frame(2.0, &equal, &recorded)
         .unwrap_err();
-    let CheckedFrameError::Numeric { 0: fault, .. } = refused else {
+    let CheckedFrameError::Numeric { source: fault, .. } = refused else {
         panic!("{refused:?}")
     };
     assert_eq!(fault.kind, NumericKind::PositiveInfinity);

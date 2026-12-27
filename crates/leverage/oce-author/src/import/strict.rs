@@ -35,7 +35,10 @@ pub(super) struct Bounds {
 pub(super) fn parse(bytes: &[u8]) -> Result<Value, ImportErrorKind> {
     let (occurrences, settings) = spellings(bytes)?;
     let document = parse_bounded(bytes, None).map_err(|mut error| {
-        if let ImportErrorKind::NotStrictJson(StrictJson::DuplicateKey { key }) = &mut error {
+        if let ImportErrorKind::NotStrictJson {
+            source: StrictJson::DuplicateKey { key },
+        } = &mut error
+        {
             if key == oce_api::engineering::PROPERTY {
                 return io_error(crate::IoFaultKind::Duplicate, "io");
             }
@@ -97,7 +100,9 @@ fn contains_alias(value: &Value, suffix: &str) -> bool {
 }
 
 fn io_error(kind: crate::IoFaultKind, field: &'static str) -> ImportErrorKind {
-    ImportErrorKind::Io(crate::IoFault::at("document", kind, field))
+    ImportErrorKind::Io {
+        source: crate::IoFault::at("document", kind, field),
+    }
 }
 
 // Match aliases by prefix and suffix without allocating expanded keys.
@@ -197,11 +202,14 @@ pub(super) fn parse_bounded(
     bounds: Option<Bounds>,
 ) -> Result<Value, ImportErrorKind> {
     if let Err(error) = std::str::from_utf8(bytes) {
-        return Err(ImportErrorKind::NotStrictJson(StrictJson::NotUtf8 {
-            offset: error.valid_up_to(),
-        }));
+        return Err(ImportErrorKind::NotStrictJson {
+            source: StrictJson::NotUtf8 {
+                offset: error.valid_up_to(),
+            },
+        });
     }
-    let negative_zeros = integer_tokens(bytes).map_err(ImportErrorKind::NotStrictJson)?;
+    let negative_zeros =
+        integer_tokens(bytes).map_err(|source| ImportErrorKind::NotStrictJson { source })?;
     let mut owned;
     let mut source = bytes;
     if !negative_zeros.is_empty() {
@@ -226,9 +234,11 @@ pub(super) fn parse_bounded(
     match (parsed, failure.into_inner()) {
         (_, Some(kind)) => Err(kind),
         (Ok(value), None) => Ok(value),
-        (Err(error), None) => Err(ImportErrorKind::NotStrictJson(StrictJson::Syntax {
-            detail: error.to_string(),
-        })),
+        (Err(error), None) => Err(ImportErrorKind::NotStrictJson {
+            source: StrictJson::Syntax {
+                detail: error.to_string(),
+            },
+        }),
     }
 }
 
@@ -307,11 +317,13 @@ impl Strict<'_> {
 
     fn check_string<E: de::Error>(&self, v: &str) -> Result<(), E> {
         match self.bounds {
-            Some(bounds) if v.len() > bounds.string => Err(self.refuse(
-                ImportErrorKind::LimitExceeded(Limit::StringLength {
-                    limit: bounds.string,
-                }),
-            )),
+            Some(bounds) if v.len() > bounds.string => {
+                Err(self.refuse(ImportErrorKind::LimitExceeded {
+                    source: Limit::StringLength {
+                        limit: bounds.string,
+                    },
+                }))
+            }
             _ => Ok(()),
         }
     }
@@ -321,9 +333,11 @@ impl Strict<'_> {
         let depth = self.depth + 1;
         match self.bounds {
             Some(bounds) if depth > bounds.depth => {
-                Err(self.refuse(ImportErrorKind::LimitExceeded(Limit::Depth {
-                    limit: bounds.depth,
-                })))
+                Err(self.refuse(ImportErrorKind::LimitExceeded {
+                    source: Limit::Depth {
+                        limit: bounds.depth,
+                    },
+                }))
             }
             _ => Ok(Self { depth, ..*self }),
         }
@@ -357,19 +371,21 @@ impl<'de> Visitor<'de> for Strict<'_> {
         i64::try_from(v)
             .map(|i| Value::Number(i.into()))
             .map_err(|_| {
-                self.refuse(ImportErrorKind::NotStrictJson(
-                    StrictJson::IntegerOutOfRange {
+                self.refuse(ImportErrorKind::NotStrictJson {
+                    source: StrictJson::IntegerOutOfRange {
                         token: v.to_string(),
                     },
-                ))
+                })
             })
     }
 
     fn visit_f64<E: de::Error>(self, v: f64) -> Result<Value, E> {
         Number::from_f64(v).map(Value::Number).ok_or_else(|| {
-            self.refuse(ImportErrorKind::NotStrictJson(StrictJson::Syntax {
-                detail: "a number that is not finite".to_owned(),
-            }))
+            self.refuse(ImportErrorKind::NotStrictJson {
+                source: StrictJson::Syntax {
+                    detail: "a number that is not finite".to_owned(),
+                },
+            })
         })
     }
 
@@ -394,11 +410,9 @@ impl<'de> Visitor<'de> for Strict<'_> {
             if let Some(bounds) = self.bounds
                 && items.len() >= bounds.list
             {
-                return Err(
-                    self.refuse(ImportErrorKind::LimitExceeded(Limit::ListLength {
-                        limit: bounds.list,
-                    })),
-                );
+                return Err(self.refuse(ImportErrorKind::LimitExceeded {
+                    source: Limit::ListLength { limit: bounds.list },
+                }));
             }
             items.push(item);
         }
@@ -411,9 +425,9 @@ impl<'de> Visitor<'de> for Strict<'_> {
         while let Some(key) = map.next_key::<String>()? {
             self.check_string(&key)?;
             if object.contains_key(&key) {
-                return Err(self.refuse(ImportErrorKind::NotStrictJson(
-                    StrictJson::DuplicateKey { key },
-                )));
+                return Err(self.refuse(ImportErrorKind::NotStrictJson {
+                    source: StrictJson::DuplicateKey { key },
+                }));
             }
             let value = map.next_value_seed(inner)?;
             object.insert(key, value);

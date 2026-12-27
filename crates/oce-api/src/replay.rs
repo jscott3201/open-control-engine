@@ -195,9 +195,13 @@ pub enum ReplayError {
     #[error("nonfinite replay model time")]
     NonFiniteTime,
     /// Public descriptor facts disagree; this is not unique-build qualification.
-    #[error("replay descriptor: {0}")]
+    #[error("replay descriptor: {source}")]
     #[non_exhaustive]
-    DescriptorMismatch(CompatibilityMismatch),
+    DescriptorMismatch {
+        /// The first fact that disagrees.
+        // `r#`: thiserror reports a field written as `source` as the cause, and there is none here.
+        r#source: CompatibilityMismatch,
+    },
     /// Foreign architecture/OS, or recorded placement differs from the completed receipt.
     #[error("replay target placement mismatch")]
     TargetMismatch,

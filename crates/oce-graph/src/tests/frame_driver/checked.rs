@@ -50,10 +50,12 @@ fn a_zero_target_slot_is_checked_under_admit_before_staging() {
                 &[real(1.0), real(2.0), real(value)],
                 &sink
             ),
-            Err(CheckedFrameError::Numeric(NumericFault {
-                kind,
-                origin: NumericOrigin::BoundaryInput { slot: 2 }
-            }))
+            Err(CheckedFrameError::Numeric {
+                source: NumericFault {
+                    kind,
+                    origin: NumericOrigin::BoundaryInput { slot: 2 }
+                }
+            })
         );
         same_run_state(&rig.state, &before);
         assert_eq!((rig.prev_t, rig.sequence, rig.tainted), (None, 0, false));

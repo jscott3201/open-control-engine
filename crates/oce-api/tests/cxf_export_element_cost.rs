@@ -169,7 +169,7 @@ fn the_plan_holds_a_fixed_size_for_each_parameter_whatever_its_blocks_iri() {
     let mut peaks = Vec::new();
     for iri_bytes in [1_024, 4_096, 16_384] {
         let (result, info) = exported_graph(&one_block(iri_bytes, 1_024, true));
-        let Err(CxfError::Validation { 0: diagnostics, .. }) = result else {
+        let Err(CxfError::Validation { diagnostics, .. }) = result else {
             panic!("the export is refused: {result:?}");
         };
         assert_eq!(diagnostics.len(), 1);

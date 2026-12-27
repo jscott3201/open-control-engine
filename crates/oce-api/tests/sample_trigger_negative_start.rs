@@ -109,7 +109,7 @@ fn a_restore_refuses_a_corrupted_trigger_region_at_a_negative_index() {
     ] {
         match restore(index, flags) {
             Err(OcError::State {
-                0: EngineStateError::InvalidBlockState { block, detail, .. },
+                source: EngineStateError::InvalidBlockState { block, detail, .. },
                 ..
             }) => {
                 assert!(block.ends_with("pulse_snapshot.s1"), "{block}");

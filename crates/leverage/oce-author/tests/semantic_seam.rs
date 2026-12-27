@@ -425,7 +425,7 @@ fn the_same_second_record_fault_survives_each_adapter() {
     assert_eq!(error.subject, subject);
     assert_eq!(
         error.kind,
-        expected!(ImportErrorKind::Record { 0: expected() })
+        expected!(ImportErrorKind::Record { source: expected() })
     );
     let parsed = parse_text(&text).unwrap_err();
     assert_eq!(parsed.code, "semantic-record");
@@ -451,7 +451,7 @@ fn the_same_second_record_fault_survives_each_adapter() {
     s.inputs[0].records[1].format = "bad".into();
     assert_eq!(
         print_text(&s).unwrap_err(),
-        expected!(PrintError::Record { 0: expected() })
+        expected!(PrintError::Record { source: expected() })
     );
     assert_eq!(
         to_wire_string(&s).unwrap_err(),
@@ -466,15 +466,15 @@ fn the_same_second_record_fault_survives_each_adapter() {
         .input(s.inputs[0].clone());
     assert_eq!(
         build.err().unwrap(),
-        expected!(BuildError::Record { 0: expected() })
+        expected!(BuildError::Record { source: expected() })
     );
-    let EmitError::Invalid { 0: findings, .. } = emit(&s, &EmitOptions::new()).unwrap_err() else {
+    let EmitError::Invalid { findings, .. } = emit(&s, &EmitOptions::new()).unwrap_err() else {
         panic!("expected findings")
     };
     assert_eq!(findings[0].record, expected());
     assert_eq!(
         s.rebase("urn:new:", |_, _, _| true).unwrap_err(),
-        expected!(EvidenceError::Record { 0: expected() })
+        expected!(EvidenceError::Record { source: expected() })
     );
 }
 

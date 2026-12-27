@@ -69,7 +69,9 @@ fn an_export_is_the_programs_and_never_the_runs() {
 fn an_export_needs_a_loaded_model_with_no_edit_waiting() {
     assert!(matches!(
         Engine::new().program_manifest(),
-        Err(OcError::State(EngineStateError::NoLoadedModel))
+        Err(OcError::State {
+            source: EngineStateError::NoLoadedModel
+        })
     ));
     let mut engine = engine();
     let before = engine.program_manifest().unwrap();
@@ -86,7 +88,9 @@ fn an_export_needs_a_loaded_model_with_no_edit_waiting() {
     engine.set_param(&path, Value::Real(value)).unwrap();
     assert!(matches!(
         engine.program_manifest(),
-        Err(OcError::State(EngineStateError::PendingParameterEdits))
+        Err(OcError::State {
+            source: EngineStateError::PendingParameterEdits
+        })
     ));
     let _ = engine.resume().unwrap();
     let after = engine.program_manifest().unwrap();

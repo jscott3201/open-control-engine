@@ -96,14 +96,16 @@ fn a_canonical_reference_and_an_unknown_class_keep_their_results() {
     );
     assert_eq!(
         run("Foo.Bar.PD").unwrap_err(),
-        ExprError::UnknownIdent("Foo.Bar".to_owned())
+        ExprError::UnknownIdent {
+            name: "Foo.Bar".to_owned()
+        }
     );
     // A canonical class with an unknown or miscased member keeps its refusal.
     for member in ["XX", "pd"] {
         let text = format!("{SIMPLE_CONTROLLER}.{member}");
         assert_eq!(
             run(&text).unwrap_err(),
-            ExprError::UnknownIdent(text.clone())
+            ExprError::UnknownIdent { name: text.clone() }
         );
     }
 }

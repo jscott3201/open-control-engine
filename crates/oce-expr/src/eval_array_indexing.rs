@@ -56,10 +56,10 @@ pub(crate) fn eval_index(
     // The count gate runs before any subscript evaluates, so `A[i, j]` names the deferral
     // even when `i`/`j` are unbound.
     let [index] = indices else {
-        return Err(ExprError::DomainError(
-            "arrays are 1-D, so a subscript takes exactly one index \
+        return Err(ExprError::DomainError {
+            detail: "arrays are 1-D, so a subscript takes exactly one index \
              (multi-dimensional indexing is deferred)",
-        ));
+        });
     };
     // The scalar path already rejects an array-valued subscript with the established
     // array-in-scalar-position TypeError; any other non-Integer scalar is NonIntegerIndex.
@@ -83,7 +83,7 @@ pub(crate) fn eval_index(
         .ok()
         .and_then(|offset| array.as_slice().get(offset))
         .map(|elem| EvalResult::Scalar(elem.clone()))
-        .ok_or(ExprError::DomainError(
-            "array subscript escaped its bounds check",
-        ))
+        .ok_or(ExprError::DomainError {
+            detail: "array subscript escaped its bounds check",
+        })
 }

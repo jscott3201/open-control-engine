@@ -136,7 +136,9 @@ fn default_evaluation_keeps_ieee_propagation_unchanged() {
     // `integer()` of a non-finite argument is outside the Integer range in every mode (#374).
     assert_eq!(
         eval_str("integer(1/0)", &nan_scope()).unwrap_err(),
-        ExprError::DomainError("integer() argument is outside the Integer range [-2^63, 2^63)")
+        ExprError::DomainError {
+            detail: "integer() argument is outside the Integer range [-2^63, 2^63)"
+        }
     );
     assert!(matches!(
         eval_str("nanK > 0", &nan_scope()),
@@ -220,9 +222,9 @@ fn inf_alias_arithmetic_is_ordinary_finite_arithmetic() {
             ("A/1e-300", ExprError::NonFinite { value: "inf" }),
             (
                 "integer(A)",
-                ExprError::DomainError(
-                    "integer() argument is outside the Integer range [-2^63, 2^63)",
-                ),
+                ExprError::DomainError {
+                    detail: "integer() argument is outside the Integer range [-2^63, 2^63)",
+                },
             ),
         ] {
             let text = template.replace('A', alias);

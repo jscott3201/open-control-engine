@@ -36,7 +36,7 @@ fn assert_incompatible(mutate: impl FnOnce(&mut ExecutionManifest), expected_sub
     assert!(
         matches!(
             target.restore_checkpoint(&checkpoint),
-            Err(OcError::State(EngineStateError::ProgramMismatch { snapshot, target: held }))
+            Err(OcError::State { source: EngineStateError::ProgramMismatch { snapshot, target: held } })
                 if snapshot.identity == identity && held.identity == before.program_identity()
         ),
         "accepted {expected_subject} mutation"
@@ -58,7 +58,7 @@ fn assert_refused_as_incompatible(result: Result<(), OcError>, expected_subject:
     };
     assert!(matches!(
         error,
-        OcError::State(EngineStateError::IncompatibleExecution { subject, .. })
+        OcError::State { source: EngineStateError::IncompatibleExecution { subject, .. } }
             if subject.contains(expected_subject)
     ));
 }
@@ -195,7 +195,7 @@ fn enum_member_identity_change_is_incompatible() {
         .unwrap();
     assert!(matches!(
         target.restore_state(&image.decode().unwrap()),
-        Err(OcError::State(EngineStateError::ProgramMismatch { snapshot, .. }))
+        Err(OcError::State { source: EngineStateError::ProgramMismatch { snapshot, .. } })
             if *snapshot.identity.digest() == image.identity
     ));
     let other = export_of(EXECUTION_ABI_REVISION, &manifest).unwrap();
@@ -257,8 +257,8 @@ fn foreign_target_domain_refuses_before_commit() {
     let _ = target.load_cxf(MINIMAL_LOOP).unwrap();
     assert!(matches!(
         target.restore_state(&image.decode().unwrap()),
-        Err(OcError::State(
-            EngineStateError::TargetDomainMismatch { .. }
-        ))
+        Err(OcError::State {
+            source: EngineStateError::TargetDomainMismatch { .. }
+        })
     ));
 }

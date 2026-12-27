@@ -245,7 +245,9 @@ fn iterator_binding_does_not_leak_into_the_outer_scope() {
     assert_integer_elements(&array_in("{j for j in 1:2}", &empty), &[1, 2]);
     assert_eq!(
         eval_str("j", &empty).unwrap_err(),
-        ExprError::UnknownIdent("j".to_string())
+        ExprError::UnknownIdent {
+            name: "j".to_string()
+        }
     );
 }
 
@@ -351,19 +353,19 @@ fn multi_iterator_comprehensions_parse_then_defer_at_evaluation() {
     assert!(parse("{i+j for i in 1:2, j in 1:2}").is_ok());
     assert_eq!(
         run("{i+j for i in 1:2, j in 1:2}").unwrap_err(),
-        ExprError::DomainError(deferral)
+        ExprError::DomainError { detail: deferral }
     );
     // The clause-count gate runs before any source evaluates: unbound sources still get the
     // deferral message, not UnknownIdent.
     assert_eq!(
         run("{i+j for i in a, j in b}").unwrap_err(),
-        ExprError::DomainError(deferral)
+        ExprError::DomainError { detail: deferral }
     );
     // The sum sugar parses the same multi-clause surface and defers identically.
     assert!(parse("sum(i+j for i in 1:2, j in 1:2)").is_ok());
     assert_eq!(
         run("sum(i+j for i in 1:2, j in 1:2)").unwrap_err(),
-        ExprError::DomainError(deferral)
+        ExprError::DomainError { detail: deferral }
     );
 }
 
@@ -381,7 +383,9 @@ fn for_stays_a_plain_identifier_outside_comprehensions() {
     // Unbound, it fails at evaluation like any identifier — never at parse.
     assert_eq!(
         run("for").unwrap_err(),
-        ExprError::UnknownIdent("for".to_string())
+        ExprError::UnknownIdent {
+            name: "for".to_string()
+        }
     );
     // `in` is contextual the same way.
     let scope = TestScope::new(&[("in", Value::Integer(4))]);
@@ -412,7 +416,7 @@ fn malformed_comprehensions_are_typed_parse_errors_never_panics() {
     ];
     for s in cases {
         assert!(
-            matches!(run(s), Err(ExprError::Parse(_))),
+            matches!(run(s), Err(ExprError::Parse { .. })),
             "{s:?} should be a parse error, got {:?}",
             run(s)
         );
@@ -421,7 +425,7 @@ fn malformed_comprehensions_are_typed_parse_errors_never_panics() {
 
 #[test]
 fn mixed_elements_and_for_clause_are_a_parse_error() {
-    let Err(ExprError::Parse(msg)) = parse("{1, 2 for i in 1:3}") else {
+    let Err(ExprError::Parse { detail: msg }) = parse("{1, 2 for i in 1:3}") else {
         panic!("{{1, 2 for i in 1:3}} should be a parse error");
     };
     assert!(
@@ -430,7 +434,7 @@ fn mixed_elements_and_for_clause_are_a_parse_error() {
     );
     assert!(matches!(
         parse("{1, 2, 3 for i in 1:3}"),
-        Err(ExprError::Parse(_))
+        Err(ExprError::Parse { .. })
     ));
 }
 
@@ -442,7 +446,7 @@ fn reduction_sugar_outside_sum_is_a_parse_error_naming_sum() {
         "abs(i for i in 1:3)",
         "fill(x for x in 1:2, 3)",
     ] {
-        let Err(ExprError::Parse(msg)) = parse(s) else {
+        let Err(ExprError::Parse { detail: msg }) = parse(s) else {
             panic!("{s:?} should be a parse error");
         };
         assert!(
@@ -454,7 +458,7 @@ fn reduction_sugar_outside_sum_is_a_parse_error_naming_sum() {
     // the `for` is structural, so the argument list never finishes parsing.
     assert!(matches!(
         parse("product(i for i in 1:3)"),
-        Err(ExprError::Parse(_))
+        Err(ExprError::Parse { .. })
     ));
 }
 
@@ -552,7 +556,9 @@ fn body_errors_halt_iteration_with_the_typed_error_never_a_partial_array() {
     // First element: sqrt(1 - 3) fails before any element is collected.
     assert_eq!(
         run("{sqrt(i - 3) for i in 1:3}").unwrap_err(),
-        ExprError::DomainError("sqrt of a negative value")
+        ExprError::DomainError {
+            detail: "sqrt of a negative value"
+        }
     );
     // Mid-iteration: div(1, i - 2) succeeds at i = 1 and fails at i = 2 — one element was
     // already collected, and the error still surfaces instead of a shortened array.

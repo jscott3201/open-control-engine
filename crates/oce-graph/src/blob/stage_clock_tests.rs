@@ -28,7 +28,7 @@ fn old_same_clock_latches_are_refused_before_the_first_resumed_frame() {
         assert_eq!(reference.restore_state_words(&bad), Err(error));
         assert_eq!(
             checked.restore_state_words(&bad),
-            Err(CheckedStateWordsError::Structural(error))
+            Err(CheckedStateWordsError::Structural { source: error })
         );
         for live in [&reference, &checked.live] {
             assert_eq!(live.state_words(), good);
@@ -45,7 +45,7 @@ fn old_same_clock_latches_are_refused_before_the_first_resumed_frame() {
         );
         assert_eq!(
             checked.execute_frame(t, input, &NoopDiagnostics),
-            Err(crate::frame::CheckedFrameError::Admission(refusal))
+            Err(crate::frame::CheckedFrameError::Admission { source: refusal })
         );
         if t < 0.0 {
             reference

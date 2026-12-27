@@ -87,7 +87,7 @@ fn scrambled_connector_ids_refuse_before_execution() {
     model.connectors[1].id = ConnectorId(0);
     let mut engine = Engine::new();
     let error = engine.build_model_in_memory(model, None).unwrap_err();
-    let OcError::Validate(error) = error else {
+    let OcError::Validate { source: error } = error else {
         panic!("wrong refusal: {error:?}")
     };
     assert_eq!(error.diagnostics.len(), 2);

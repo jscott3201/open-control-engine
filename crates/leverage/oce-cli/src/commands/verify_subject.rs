@@ -93,9 +93,7 @@ pub(crate) fn load(args: &VectorArgs, report: &mut Report) -> Option<Vec<u8>> {
     let parsed = input::parse(&loaded, report)?;
     let emitted = match emit(&parsed.sequence, &EmitOptions::default()) {
         Ok(bytes) => bytes,
-        Err(EmitError::Invalid {
-            0: mut findings, ..
-        }) => {
+        Err(EmitError::Invalid { mut findings, .. }) => {
             if let Some(spans) = &parsed.spans {
                 spans.apply(&parsed.sequence, &mut findings);
             }

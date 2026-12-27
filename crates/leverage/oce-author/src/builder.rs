@@ -50,10 +50,16 @@ pub enum BuildError {
     },
     /// A boundary record failed the shared codec.
     #[non_exhaustive]
-    Record(crate::RecordFault),
+    Record {
+        /// The record and what is wrong with it.
+        source: crate::RecordFault,
+    },
     /// Invalid or repeated engineering settings.
     #[non_exhaustive]
-    Io(crate::IoFault),
+    Io {
+        /// The settings and what is wrong with them.
+        source: crate::IoFault,
+    },
     /// A boundary's semantic slot, `quantity` or `display_unit` is malformed.
     #[non_exhaustive]
     InvalidSemanticPoint {
@@ -109,9 +115,12 @@ pub enum BuildError {
 impl BuildError {
     fn evidence(name: String, problem: crate::EvidenceError) -> Self {
         match problem {
-            crate::EvidenceError::Record(e) => Self::Record(e),
-            crate::EvidenceError::Io(e) => Self::Io(e),
-            crate::EvidenceError::Invalid(problem) => Self::InvalidSemanticPoint { name, problem },
+            crate::EvidenceError::Record { source } => Self::Record { source },
+            crate::EvidenceError::Io { source } => Self::Io { source },
+            crate::EvidenceError::Invalid { detail } => Self::InvalidSemanticPoint {
+                name,
+                problem: detail,
+            },
         }
     }
 }
@@ -119,8 +128,8 @@ impl BuildError {
 impl fmt::Display for BuildError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Record(e) => e.fmt(f),
-            Self::Io(e) => e.fmt(f),
+            Self::Record { source } => source.fmt(f),
+            Self::Io { source } => source.fmt(f),
             Self::InvalidRootPrefix => write!(f, "invalid local root qualifier"),
             Self::InvalidName { name, error } => write!(f, "name `{name}`: {error}"),
             Self::DuplicateName { name } => write!(f, "name `{name}` is already declared"),
@@ -243,16 +252,18 @@ impl SequenceBuilder {
     /// Invalid, repeated or over-budget settings return [`BuildError::Io`].
     pub fn io(mut self, settings: crate::RootSettings) -> Result<Self, BuildError> {
         if self.sequence.io.is_some() {
-            return Err(BuildError::Io(crate::IoFault::at(
-                &self.sequence.io_subject(None),
-                crate::IoFaultKind::Duplicate,
-                "io",
-            )));
+            return Err(BuildError::Io {
+                source: crate::IoFault::at(
+                    &self.sequence.io_subject(None),
+                    crate::IoFaultKind::Duplicate,
+                    "io",
+                ),
+            });
         }
         self.sequence.io = Some(settings);
         self.sequence
             .root_json(&mut self.io)
-            .map_err(BuildError::Io)?;
+            .map_err(|source| BuildError::Io { source })?;
         Ok(self)
     }
 

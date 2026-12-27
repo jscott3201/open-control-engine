@@ -39,7 +39,7 @@ fn edited(from: &str, to: &str) -> Vec<u8> {
 fn not_strict(bytes: &[u8], detail: &str) {
     match import(bytes).map(|_| ()) {
         Err(ImportError {
-            kind: ImportErrorKind::NotStrictJson { 0: why, .. },
+            kind: ImportErrorKind::NotStrictJson { source: why, .. },
             ..
         }) => assert!(why.to_string().contains(detail), "{why}"),
         other => panic!("expected not-strict-json `{detail}`, got {other:?}"),
@@ -137,7 +137,7 @@ fn an_integer_beyond_i64_is_refused_not_guessed_as_a_real() {
         assert_eq!(
             import(&doc).map(|_| ()).map_err(|e| e.kind),
             expected!(ImportErrorKind::NotStrictJson {
-                0: expected!(StrictJson::IntegerOutOfRange {
+                source: expected!(StrictJson::IntegerOutOfRange {
                     token: token.to_owned()
                 })
             })
@@ -170,7 +170,7 @@ fn a_key_written_twice_is_refused() {
         assert_eq!(
             import(&edited(from, to)).map(|_| ()).map_err(|e| e.kind),
             expected!(ImportErrorKind::NotStrictJson {
-                0: expected!(StrictJson::DuplicateKey {
+                source: expected!(StrictJson::DuplicateKey {
                     key: key.to_owned()
                 })
             })
@@ -272,7 +272,7 @@ fn integer_tokens_outside_i64_are_refused_at_any_depth() {
                 import(&doc),
                 Err(ImportError {
                     kind: ImportErrorKind::NotStrictJson {
-                        0: StrictJson::IntegerOutOfRange { .. },
+                        source: StrictJson::IntegerOutOfRange { .. },
                         ..
                     },
                     ..

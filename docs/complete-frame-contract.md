@@ -92,7 +92,7 @@ are specified below; execution retains this prevalidation boundary.
 | Duplicate boundary input | Refuse even if both values are bit-identical; do not use first-wins or last-wins. Fan-out is not a duplicate. |
 | Missing required input | Refuse; no hold-last, zero/false seed or stored-sample fill-in. Apply only explicit executable omission semantics. |
 | Wrong type or declared domain | Refuse the complete candidate, including any otherwise valid prefix. |
-| NaN or either infinite Real input value, bounded or not | By default, refuse with `InputNonFinite(path)`; the host substitutes a finite value or holds the frame. Under explicit `Admit`, unbounded inputs accept it and declared bounds must still hold. |
+| NaN or either infinite Real input value, bounded or not | By default, refuse with `InputNonFinite { path, .. }`; the host substitutes a finite value or holds the frame. Under explicit `Admit`, unbounded inputs accept it and declared bounds must still hold. |
 | NaN or either infinite model time | Refuse. |
 | Finite model time whose magnitude exceeds `MAX_FRAME_TIME_MAGNITUDE` (`f64::MAX / 4`) | Refuse, whatever blocks the model contains. |
 | Finite time below the preceding accepted model time | Refuse. |
@@ -116,7 +116,7 @@ actuator guarantee. The engine calls no storage port, so it cannot undo earlier 
 operations either. No scheduler, deadline guarantee or universal panic freedom is introduced.
 
 If staging or evaluation unwinds and the host retains the engine, subsequent frames,
-`get_output`, `watch` and state capture refuse with `State(FrameTainted)` until successful
+`get_output`, `watch` and state capture refuse with `State { source: FrameTainted }` until successful
 reload or compatible restore.
 The interrupted transition is not rolled back. See [host responsibilities](host-responsibilities.md#native-complete-frames-and-the-host-delivery-boundary)
 for recovery, including on a blob target.
@@ -162,7 +162,7 @@ or restore a compatible checkpoint to rewind. A loop is not a whole-horizon tran
 `get_output` and `watch` are explicitly latest-state, non-receipt inspection. They can read internal
 points, and load/restore/resume may replace their state without a frame. Read refusal precedence:
 
-1. `State(FrameTainted)` before any key lookup, including for `watch(&[])`.
+1. `State { source: FrameTainted }` before any key lookup, including for `watch(&[])`.
 2. `UnknownPoint` for the first unresolved key in caller order.
 
 Only `CompletedFrame` retains committed boundary results and diagnostics. There is no engine
@@ -244,7 +244,7 @@ changes watches/outputs/time, or closes durable-restore readiness. There is no n
 
 First-cause refusal precedence is:
 
-1. `State(FrameTainted)`, then `State(NoLoadedModel)`, then `State(PendingParameterEdits)`.
+1. `State { source: FrameTainted }`, then `State { source: NoLoadedModel }`, then `State { source: PendingParameterEdits }`.
 2. `NonFiniteTime`, `TimeOutOfRange`, `TimeRegression`, `NonFiniteTimeStep`, then
    `ModelTimeUnrepresentable`, in that order.
 3. The lexically first invalid submitted key: `FrameUnknownInput` or `FrameNotInput` (outputs and
@@ -427,7 +427,7 @@ the loads being compared.
 
 **Refusal order.** First cause, every one before any mutation:
 
-1. `State(FrameTainted)`, then `State(NoLoadedModel)`, `State(PendingParameterEdits)`, then `StalePreparedFrame`.
+1. `State { source: FrameTainted }`, then `State { source: NoLoadedModel }`, `State { source: PendingParameterEdits }`, then `StalePreparedFrame`.
 2. `NonFiniteTime`, `TimeOutOfRange`, `TimeRegression`, `NonFiniteTimeStep`, then
    `ModelTimeUnrepresentable`.
 3. The value count. A shorter vector is `FrameMissingInput` naming the first absent slot's

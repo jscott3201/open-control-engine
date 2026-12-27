@@ -31,7 +31,9 @@ fn import_json(doc: &Json) -> Result<(ModelGraph, Vec<Diagnostic>), Vec<Diagnost
     let bytes = serde_json::to_vec(doc).expect("serializable test document");
     match import_cxf(&bytes, &ResolveOptions::default()) {
         Ok((graph, report)) => Ok((graph, report.diagnostics)),
-        Err(CxfError::Validation { 0: diags, .. }) => Err(diags),
+        Err(CxfError::Validation {
+            diagnostics: diags, ..
+        }) => Err(diags),
         Err(other) => panic!("unexpected non-validation import failure: {other:?}"),
     }
 }

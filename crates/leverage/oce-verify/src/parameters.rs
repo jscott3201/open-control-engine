@@ -175,7 +175,9 @@ fn causes(
     classify: fn(ParamRefusalCause) -> Option<&'static str>,
 ) -> Option<Causes> {
     let (mut listed, unlisted) = match error {
-        OcError::ParamsRefused { 0: refused, .. } => {
+        OcError::ParamsRefused {
+            source: refused, ..
+        } => {
             let listed: Option<Vec<Cause>> = refused
                 .refusals()
                 .map(|refusal| {
@@ -193,7 +195,7 @@ fn causes(
         // A list of one edit is refused as the single edit.
         single => {
             let (cause, path) = match single {
-                OcError::UnknownPoint { 0: path, .. } => (ParamRefusalCause::UnknownPath, path),
+                OcError::UnknownPoint { path, .. } => (ParamRefusalCause::UnknownPath, path),
                 OcError::ParamType { path, .. } => (ParamRefusalCause::Type, path),
                 OcError::ParamStructural { path, .. } => (ParamRefusalCause::Structural, path),
                 OcError::ParamRange { path, .. } => (ParamRefusalCause::Range, path),

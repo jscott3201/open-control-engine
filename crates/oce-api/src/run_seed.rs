@@ -73,7 +73,7 @@ impl Engine {
     ///
     /// # Errors
     /// On refusal returns the original engine intact alongside
-    /// `OcError::State(EngineStateError::NotPristine)`.
+    /// `OcError::State { source: EngineStateError::NotPristine }`.
     ///
     /// # Panics
     /// Never panics.
@@ -96,7 +96,9 @@ impl Engine {
             _ => {
                 return Err((
                     Box::new(self),
-                    OcError::State(EngineStateError::NotPristine),
+                    OcError::State {
+                        source: EngineStateError::NotPristine,
+                    },
                 ));
             }
         };
@@ -153,7 +155,7 @@ impl RunSeed {
     ///
     /// # Errors
     /// In either mode, failure to reserve the state words returns
-    /// `OcError::Build(BuildError::StateTooLarge { .. })` even when the state
+    /// `OcError::Build { source: BuildError::StateTooLarge { .. } }` even when the state
     /// fits the size limit. Checked workspace reservation can also fail with
     /// [`OcError::CheckedLoad`] (`Reservation`). Either leaves the seed reusable.
     ///
@@ -167,7 +169,7 @@ impl RunSeed {
     ///
     /// # Allocation failure
     /// State-word reservation is fallible: on
-    /// `OcError::Build(BuildError::StateTooLarge { .. })`, the host can retry
+    /// `OcError::Build { source: BuildError::StateTooLarge { .. } }`, the host can retry
     /// with the same seed. Outside this and the checked workspace reservation,
     /// allocations such as blocks, state slots and the parameter table use the
     /// standard allocation failure handler, which may abort the process.

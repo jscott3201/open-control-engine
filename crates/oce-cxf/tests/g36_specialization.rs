@@ -24,7 +24,9 @@ fn import_doc(doc: JsonValue) -> Result<oce_model::ModelGraph, CxfError> {
 fn validation_codes(doc: JsonValue) -> Vec<DiagCode> {
     let bytes = serde_json::to_vec(&doc).expect("serialize fixture");
     match import_cxf(&bytes, &ResolveOptions::default()) {
-        Err(CxfError::Validation { 0: diags, .. }) => diags.iter().map(|diag| diag.code).collect(),
+        Err(CxfError::Validation {
+            diagnostics: diags, ..
+        }) => diags.iter().map(|diag| diag.code).collect(),
         other => panic!("expected validation error, got {other:?}"),
     }
 }
@@ -487,7 +489,7 @@ fn root_output_driven_only_by_a_pruned_child_is_refused() {
 
     let bytes = serde_json::to_vec(&doc).expect("serialize fixture");
     match import_cxf(&bytes, &ResolveOptions::default()) {
-        Err(CxfError::Validation { 0: diagnostics, .. }) => assert_eq!(
+        Err(CxfError::Validation { diagnostics, .. }) => assert_eq!(
             diagnostics,
             vec![
                 Diagnostic::error(

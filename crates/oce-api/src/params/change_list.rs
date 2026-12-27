@@ -102,7 +102,7 @@ impl Engine {
     ///     (feedback, Value::Real(4.0)),
     ///     ("http://example.org#m.b.delay", Value::Real(1.0)),
     /// ]);
-    /// let Err(OcError::ParamsRefused { 0: refused, .. }) = refused else {
+    /// let Err(OcError::ParamsRefused { source: refused, .. }) = refused else {
     ///     panic!("two of the changes cannot be made");
     /// };
     /// let causes: Vec<_> = refused.refusals().map(|refusal| refusal.cause).collect();
@@ -273,7 +273,7 @@ fn refused_list(refused: RefusedParams, changes: usize) -> OcError {
     if changes == 1 {
         refused.into_single()
     } else {
-        OcError::ParamsRefused(refused)
+        OcError::ParamsRefused { source: refused }
     }
 }
 

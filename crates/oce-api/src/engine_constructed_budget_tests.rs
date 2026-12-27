@@ -102,12 +102,15 @@ fn build(model: ModelGraph) -> (Result<(), OcError>, DiagnosticCapture) {
 
 fn crossed(result: Result<(), OcError>) -> (String, u64, usize) {
     match result {
-        Err(OcError::Build(BuildError::ConstructedTooLarge {
-            block,
-            requested,
-            limit,
-            ..
-        })) => (block.0, requested, limit),
+        Err(OcError::Build {
+            source:
+                BuildError::ConstructedTooLarge {
+                    block,
+                    requested,
+                    limit,
+                    ..
+                },
+        }) => (block.0, requested, limit),
         other => panic!("expected ConstructedTooLarge, got {other:?}"),
     }
 }
@@ -162,7 +165,9 @@ fn the_receipt_records_the_refusal_as_a_resource_limit_at_instantiation() {
     let error = result.expect_err("past the budget");
     assert!(matches!(
         error,
-        OcError::Build(BuildError::ConstructedTooLarge { .. })
+        OcError::Build {
+            source: BuildError::ConstructedTooLarge { .. }
+        }
     ));
     let failure = OperationFailure::new(error, capture);
     assert_eq!(failure.stage(), DiagnosticStage::Instantiation);
@@ -204,7 +209,9 @@ fn the_constructed_refusal_comes_before_the_loop_check_and_the_state_budget() {
     assert!(
         matches!(
             within,
-            Err(OcError::Build(BuildError::AlgebraicLoop { .. }))
+            Err(OcError::Build {
+                source: BuildError::AlgebraicLoop { .. }
+            })
         ),
         "{within:?}"
     );
@@ -246,7 +253,12 @@ fn the_constructed_refusal_comes_before_the_loop_check_and_the_state_budget() {
     };
     let (state, _) = build(with_mean(&[SMALLEST]));
     assert!(
-        matches!(state, Err(OcError::Build(BuildError::StateTooLarge { .. }))),
+        matches!(
+            state,
+            Err(OcError::Build {
+                source: BuildError::StateTooLarge { .. }
+            })
+        ),
         "{state:?}"
     );
     let (both, _) = build(with_mean(&[QUARTER_BUDGET; 5]));
@@ -262,7 +274,7 @@ fn the_structural_gate_in_front_refuses_lone_corners_and_charges_its_own_probes(
     // constructed, so instantiation is never reached.
     let mut engine = Engine::new();
     let refused = engine.build_model_in_memory(graph(&[QUARTER_BUDGET; 6]), None);
-    let Err(OcError::Validate(error)) = refused else {
+    let Err(OcError::Validate { source: error }) = refused else {
         panic!("expected the load gate's refusal, got {refused:?}");
     };
     let limits: Vec<_> = error
@@ -290,7 +302,7 @@ fn the_structural_gate_in_front_refuses_lone_corners_and_charges_its_own_probes(
 
     // Exactly the budget passes the gate's probes: only the unfilled tables are refused.
     let refused = Engine::new().build_model_in_memory(graph(&[QUARTER_BUDGET; 4]), None);
-    let Err(OcError::Validate(error)) = refused else {
+    let Err(OcError::Validate { source: error }) = refused else {
         panic!("expected the load gate's refusal, got {refused:?}");
     };
     assert!(

@@ -90,11 +90,15 @@ fn a_non_finite_input_is_refused_at_the_frame_that_supplies_it_and_nothing_is_he
             (3, inputs(2.0, value, true, false)),
         ] {
             // At the input gate, and at the check behind it when the host opens the gate.
-            let gate = CheckedFrameError::Admission(FrameRefusal::InputNonFinite { slot });
-            let numeric = CheckedFrameError::Numeric(NumericFault {
-                kind,
-                origin: NumericOrigin::BoundaryInput { slot },
-            });
+            let gate = CheckedFrameError::Admission {
+                source: FrameRefusal::InputNonFinite { slot },
+            };
+            let numeric = CheckedFrameError::Numeric {
+                source: NumericFault {
+                    kind,
+                    origin: NumericOrigin::BoundaryInput { slot },
+                },
+            };
             // At the first frame, inside an interval, and at a repeated time.
             let frames = [(0, 0.0), (1, 1.0), (1, 0.0)];
             let policies = [
@@ -224,15 +228,17 @@ fn an_overflowing_interval_is_refused_until_a_repeated_time_or_a_reset_replaces_
         checked.execute_frame(0.0, &big, &NoopDiagnostics).unwrap();
         checked
     };
-    let refused = Err(CheckedFrameError::Numeric(NumericFault {
-        kind: NumericKind::PositiveInfinity,
-        origin: NumericOrigin::Block {
-            index: 0,
-            class: INTEGRATOR,
-            pass: NumericPass::Emit,
-            site: NumericSite::Output(0),
+    let refused = Err(CheckedFrameError::Numeric {
+        source: NumericFault {
+            kind: NumericKind::PositiveInfinity,
+            origin: NumericOrigin::Block {
+                index: 0,
+                class: INTEGRATOR,
+                pass: NumericPass::Emit,
+                site: NumericSite::Output(0),
+            },
         },
-    }));
+    });
     // Every later frame is refused, whatever its inputs, and keeps the state as it was.
     let mut checked = start();
     let words = checked.live.state_words().to_vec();
@@ -270,7 +276,7 @@ fn an_overflowing_interval_is_left_by_words_from_before_the_large_input() {
     let overflows = |checked: &mut CheckedExecutable<'_>| {
         let refusal = checked.execute_frame(2.0, &good, &NoopDiagnostics);
         assert!(
-            matches!(refusal, Err(CheckedFrameError::Numeric(fault))
+            matches!(refusal, Err(CheckedFrameError::Numeric { source: fault })
                 if fault.kind == NumericKind::PositiveInfinity),
             "{refusal:?}"
         );
@@ -286,9 +292,9 @@ fn an_overflowing_interval_is_left_by_words_from_before_the_large_input() {
     // In place the clock stands at 1 s, and the average refuses a history that ends at 0 s.
     assert_eq!(
         failed.restore_state_words(&before),
-        Err(CheckedStateWordsError::Structural(
-            StateWordsRefusal::InvalidRegion { block: 1 }
-        ))
+        Err(CheckedStateWordsError::Structural {
+            source: StateWordsRefusal::InvalidRegion { block: 1 }
+        })
     );
     overflows(&mut failed);
     let mut resumed = at(1.0);
@@ -394,10 +400,12 @@ fn a_refused_frame_holds_none_of_its_inputs() {
     let refused = with_divisor(0.0, inputs(700.0, 900.0, false, false));
     assert!(matches!(
         checked.execute_frame(1.0, &refused, &NoopDiagnostics),
-        Err(CheckedFrameError::Numeric(NumericFault {
-            origin: NumericOrigin::Block { index: 0, .. },
-            ..
-        }))
+        Err(CheckedFrameError::Numeric {
+            source: NumericFault {
+                origin: NumericOrigin::Block { index: 0, .. },
+                ..
+            }
+        })
     ));
     same_frame(&checked.live, &reference);
     let last = with_divisor(1.0, inputs(0.0, 0.0, false, false));

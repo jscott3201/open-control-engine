@@ -109,7 +109,7 @@ fn the_content_id_and_the_blob_do_not_depend_on_the_context_spelling_or_the_labe
         .load_cxf(&bytes(&replaced))
         .expect_err("a replaced binding is refused");
     let OcError::Cxf {
-        0: oce_cxf::CxfError::Validation { 0: diagnostics, .. },
+        source: oce_cxf::CxfError::Validation { diagnostics, .. },
         ..
     } = &refused
     else {

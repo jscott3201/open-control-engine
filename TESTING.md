@@ -467,6 +467,9 @@ case" is itself a finding to resolve, not a pass.
   `expected!(BlobError::UnknownClass { class: 0 })`.
 - **New errors and reports (issue #1379):** give a public error `#[non_exhaustive]` on the type and
   on each variant with fields, and a public report `#[must_use = "..."]` that says what it can hold.
+  Give each field of an error a name, the one that other errors use for the same meaning, such as
+  `path`. A variant that only wraps another error calls it `source`: `thiserror` then reports it as
+  the cause, and `r#source` keeps it from doing so (issue #1387).
   `oce-cli`'s `public_errors_and_reports` test reads the sources and names what is missing. It also
   names a `match` whose last arm takes a new variant of another crate's error. It does not see an
   `if let`, so take such an error apart with a `match` where the code decides something about it.

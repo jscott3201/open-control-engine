@@ -60,10 +60,10 @@ fn build_model_validate_error(model: ModelGraph) -> oce_validate::ValidationErro
         .expect("build_model_in_memory must return a typed error, not panic")
         .expect_err("malformed graph must not build");
     assert!(
-        matches!(&err, OcError::Validate(_)),
+        matches!(&err, OcError::Validate { .. }),
         "expected OcError::Validate for malformed graph, got {err:?}"
     );
-    if let OcError::Validate(err) = err {
+    if let OcError::Validate { source: err } = err {
         err
     } else {
         unreachable!("matches! asserted the error variant")

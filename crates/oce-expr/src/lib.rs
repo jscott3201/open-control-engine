@@ -173,6 +173,8 @@ use alloc::{boxed::Box, string::String, sync::Arc, vec, vec::Vec};
 
 use oce_model::{EnumClassId, Value, ValueType};
 
+#[cfg(test)]
+mod error_texts_tests;
 mod eval;
 mod eval_array;
 mod eval_array_builtins;
@@ -589,17 +591,26 @@ pub enum ExprError {
         limit: usize,
     },
     /// A parse failure with a human-readable detail.
-    #[error("expression parse error: {0}")]
+    #[error("expression parse error: {detail}")]
     #[non_exhaustive]
-    Parse(String),
+    Parse {
+        /// What the parser refused.
+        detail: String,
+    },
     /// A function outside the §7.7.2 table (and §7.3 whitelist) appeared in a binding (R9).
-    #[error("unsupported function in binding: {0}")]
+    #[error("unsupported function in binding: {name}")]
     #[non_exhaustive]
-    UnsupportedFunction(String),
+    UnsupportedFunction {
+        /// The function as written.
+        name: String,
+    },
     /// A referenced identifier was not in scope.
-    #[error("unknown identifier: {0}")]
+    #[error("unknown identifier: {name}")]
     #[non_exhaustive]
-    UnknownIdent(String),
+    UnknownIdent {
+        /// The identifier as written.
+        name: String,
+    },
     /// An enumeration reference names a known enumeration or constant package by a path other
     /// than its canonical class path (`Foo.SimpleController.PD`, `SimpleController.PD`; issue
     /// #762). The reference is refused, never read by its last segment.
@@ -617,9 +628,12 @@ pub enum ExprError {
         member: String,
     },
     /// A domain violation, e.g. `sqrt` of a negative value (R10.4) or integer overflow.
-    #[error("domain error: {0}")]
+    #[error("domain error: {detail}")]
     #[non_exhaustive]
-    DomainError(&'static str),
+    DomainError {
+        /// The rule that the operands break.
+        detail: &'static str,
+    },
     /// Division by zero in `div`/`mod`/`rem`.
     #[error("division by zero")]
     DivisionByZero,
@@ -698,9 +712,12 @@ pub enum ExprError {
     /// An array built-in was asked about a dimension the value's shape does not have: a
     /// dimension index below 1, or a dimension of 2 or higher while every array is 1-D
     /// (2-D arrays are deferred).
-    #[error("shape mismatch: {0}")]
+    #[error("shape mismatch: {detail}")]
     #[non_exhaustive]
-    ShapeMismatch(&'static str),
+    ShapeMismatch {
+        /// What does not fit the shape.
+        detail: &'static str,
+    },
     /// An array subscript outside the array's 1-based bounds — CDL/Modelica indexing is
     /// 1-based, so the valid subscripts are exactly `1..=size`. Every subscript of an empty
     /// array is out of bounds (`size` is 0). The check runs on the `i64` subscript itself,

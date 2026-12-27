@@ -45,9 +45,11 @@ impl std::error::Error for LoadErrorContext {
 /// The single typed error returned by every fallible `oce-api` operation.
 ///
 /// A later version can add a variant, or a field to one (issue #1379). So a `match` in another crate
-/// ends the fields in `..`, calls a field without a name by its number, and has a last arm. No other
-/// crate can write out a variant with fields: a host's test takes a real error from an engine that
-/// refuses.
+/// ends the fields in `..` and has a last arm. No other crate can write out a variant with fields: a
+/// host's test takes a real error from an engine that refuses.
+///
+/// A variant that only wraps another error calls the field `source`, also where
+/// [`std::error::Error::source`] reports no cause.
 ///
 /// ```
 /// use oce_api::{Engine, OcError, Value};
@@ -58,7 +60,7 @@ impl std::error::Error for LoadErrorContext {
 /// engine.halt()?;
 /// let error = engine.set_param("urn:site#no-such-parameter", Value::Real(1.0)).unwrap_err();
 /// let shown = match &error {
-///     OcError::UnknownPoint { 0: path, .. } => format!("correct the path {path}"),
+///     OcError::UnknownPoint { path, .. } => format!("correct the path {path}"),
 ///     OcError::ParamType { path, .. } => format!("correct the type of {path}"),
 ///     other => other.to_string(), // also each variant that a later version adds
 /// };
@@ -105,9 +107,13 @@ pub enum OcError {
     #[non_exhaustive]
     WarningStorage,
     /// A checked driver refusal without a more specific facade translation.
-    #[error("checked frame refused: {0}")]
+    #[error("checked frame refused: {source}")]
     #[non_exhaustive]
-    CheckedFrame(oce_graph::frame::CheckedFrameError),
+    CheckedFrame {
+        /// The refusal of the driver.
+        // `r#`: thiserror reports a field written as `source` as the cause, and there is none here.
+        r#source: oce_graph::frame::CheckedFrameError,
+    },
     /// Serialized CXF exceeded the engine's byte limit, before parsing or engine mutation.
     /// Carries counts only, never input content; has no source or structured diagnostics.
     #[error("serialized CXF size {actual_bytes} bytes exceeds limit {limit_bytes} bytes")]
@@ -128,17 +134,29 @@ pub enum OcError {
         limit_bytes: usize,
     },
     /// A CXF ingest failure.
-    #[error("CXF ingest error: {0}")]
+    #[error("CXF ingest error: {source}")]
     #[non_exhaustive]
-    Cxf(#[from] oce_cxf::CxfError),
+    Cxf {
+        /// What the ingest refused.
+        #[from]
+        source: oce_cxf::CxfError,
+    },
     /// A loader-conformance failure.
-    #[error("validation failed: {0}")]
+    #[error("validation failed: {source}")]
     #[non_exhaustive]
-    Validate(#[from] oce_validate::ValidationError),
+    Validate {
+        /// The findings of the validation.
+        #[from]
+        source: oce_validate::ValidationError,
+    },
     /// A model build/schedule failure (algebraic loop, etc.).
-    #[error("model build/schedule error: {0}")]
+    #[error("model build/schedule error: {source}")]
     #[non_exhaustive]
-    Build(#[from] oce_graph::BuildError),
+    Build {
+        /// Why no schedule could be built.
+        #[from]
+        source: oce_graph::BuildError,
+    },
     /// A failed load with earlier-stage diagnostics or warnings admitted by the failing
     /// semantic stage.
     ///
@@ -148,7 +166,10 @@ pub enum OcError {
     /// a second copy of the terminal payload.
     #[error(transparent)]
     #[non_exhaustive]
-    LoadContext(LoadErrorContext),
+    LoadContext {
+        /// The terminal failure with the findings of the earlier stages.
+        source: LoadErrorContext,
+    },
     /// A generic load failure (also the typed surface for deferred load paths).
     #[error("load failed: {detail}")]
     #[non_exhaustive]
@@ -189,9 +210,13 @@ pub enum OcError {
     /// that no cause names is not always in order: [`crate::RefusedParams`] says which values are
     /// not judged until the named causes are corrected. A list of one change gives the
     /// error of `set_param` instead. [`OcError::diagnostics`] returns the findings of every cause.
-    #[error("{0}")]
+    #[error("{source}")]
     #[non_exhaustive]
-    ParamsRefused(crate::RefusedParams),
+    ParamsRefused {
+        /// Every cause, with its parameters and findings.
+        // `r#`: thiserror reports a field written as `source` as the cause, and there is none here.
+        r#source: crate::RefusedParams,
+    },
     /// A `set_param` value whose type does not match the parameter's declared type (no coercion).
     #[error("parameter '{path}' type mismatch")]
     #[non_exhaustive]
@@ -277,13 +302,19 @@ pub enum OcError {
     /// present in the loaded model's IO inventory, or present with the wrong direction
     /// (e.g. `get_output` on an input point). Also returned by
     /// the parameter surface for a path that is not a parameter.
-    #[error("unknown point/connector '{0}'")]
+    #[error("unknown point/connector '{path}'")]
     #[non_exhaustive]
-    UnknownPoint(String),
+    UnknownPoint {
+        /// The name as the host gave it.
+        path: String,
+    },
     /// A staged input value whose type does not match the target connector (no coercion; `01` §5).
-    #[error("input type mismatch for '{0}'")]
+    #[error("input type mismatch for '{path}'")]
     #[non_exhaustive]
-    InputType(String),
+    InputType {
+        /// The path of the input.
+        path: String,
+    },
     /// A prepared frame or a [`crate::FrameSlots`] map belongs to another engine or a superseded
     /// executable incarnation (a successful reload or a dirty parameter resume); nothing is
     /// rebound and nothing is mutated.
@@ -311,13 +342,19 @@ pub enum OcError {
         bytes: usize,
     },
     /// One canonical boundary input was supplied more than once, even with identical values.
-    #[error("duplicate frame input '{0}'")]
+    #[error("duplicate frame input '{path}'")]
     #[non_exhaustive]
-    FrameDuplicateInput(String),
+    FrameDuplicateInput {
+        /// The path of the input.
+        path: String,
+    },
     /// One required canonical boundary input was omitted; no hold-last or seed substitution.
-    #[error("missing frame input '{0}'")]
+    #[error("missing frame input '{path}'")]
     #[non_exhaustive]
-    FrameMissingInput(String),
+    FrameMissingInput {
+        /// The path of the first input without a value.
+        path: String,
+    },
     /// A slot-indexed frame ([`crate::Engine::execute_slots`]) supplied more values than the
     /// executable has input slots. Refused before any value is read; nothing is staged. A frame
     /// with fewer values is [`Self::FrameMissingInput`] instead, naming the first absent slot.
@@ -334,13 +371,19 @@ pub enum OcError {
     /// nothing is staged and model time does not advance. The host substitutes a finite value
     /// (for example a sensor-fault fallback) or does not execute the frame. Never returned under
     /// [`crate::NonFiniteInputPolicy::Admit`].
-    #[error("non-finite Real value for input '{0}'; the host must substitute a finite value")]
+    #[error("non-finite Real value for input '{path}'; the host must substitute a finite value")]
     #[non_exhaustive]
-    InputNonFinite(String),
+    InputNonFinite {
+        /// The path of the input.
+        path: String,
+    },
     /// Exact type matched but the value violates the canonical input's declared domain.
-    #[error("input value outside declared domain for '{0}'")]
+    #[error("input value outside declared domain for '{path}'")]
     #[non_exhaustive]
-    InputDomain(String),
+    InputDomain {
+        /// The path of the input.
+        path: String,
+    },
     /// A checkpoint, snapshot, restore or run-seed conversion failure
     /// ([`crate::EngineStateError::NotPristine`] for a non-pristine source).
     ///
@@ -355,13 +398,21 @@ pub enum OcError {
     /// except for the state contract.
     #[error(transparent)]
     #[non_exhaustive]
-    State(#[from] crate::state::EngineStateError),
+    State {
+        /// Why the snapshot was refused.
+        #[from]
+        source: crate::state::EngineStateError,
+    },
     /// The loaded executable cannot be compiled to a compiled-schedule blob, or the blob it
     /// produced did not decode ([`crate::Engine::compile_blob`]); or bytes given to
     /// [`crate::inspect_blob`] are not a blob this build reads.
-    #[error("compiled-schedule blob: {0}")]
+    #[error("compiled-schedule blob: {source}")]
     #[non_exhaustive]
-    Blob(#[from] crate::BlobError),
+    Blob {
+        /// Why the blob was refused.
+        #[from]
+        source: crate::BlobError,
+    },
     /// A model has no canonical content id ([`crate::ContentIdError`]).
     ///
     /// A load refuses such a model with it (issue #817, owner ruling of 2026-11-28), before any
@@ -369,9 +420,13 @@ pub enum OcError {
     /// keeps its prior model. Only a hand-built model reaches it, such as one with an unnamed
     /// block; no public load path builds one. [`crate::Engine::content_id`] returns it for the
     /// same reasons.
-    #[error("canonical content id: {0}")]
+    #[error("canonical content id: {source}")]
     #[non_exhaustive]
-    ContentId(#[from] crate::ContentIdError),
+    ContentId {
+        /// Why there is no content id.
+        #[from]
+        source: crate::ContentIdError,
+    },
 }
 
 impl OcError {
@@ -381,17 +436,21 @@ impl OcError {
             return self;
         }
         match self {
-            Self::LoadContext(context) => {
+            Self::LoadContext { source: context } => {
                 prior.extend(context.prior_diagnostics);
-                Self::LoadContext(LoadErrorContext {
-                    source: context.source,
-                    prior_diagnostics: prior,
-                })
+                Self::LoadContext {
+                    source: LoadErrorContext {
+                        source: context.source,
+                        prior_diagnostics: prior,
+                    },
+                }
             }
-            source => Self::LoadContext(LoadErrorContext {
-                source: Box::new(source),
-                prior_diagnostics: prior,
-            }),
+            source => Self::LoadContext {
+                source: LoadErrorContext {
+                    source: Box::new(source),
+                    prior_diagnostics: prior,
+                },
+            },
         }
     }
 
@@ -404,11 +463,11 @@ impl OcError {
     /// ([`Self::ParamRange`], [`Self::ParamsRefused`]). Two variants are a load's own, and until
     /// this accessor existed only one of those two could be read through this crate: `Validate`'s
     /// payload is a struct with a public field, which Rust reaches through a type the caller
-    /// cannot name, while `Cxf`'s sits in a tuple variant, which
-    /// needs the variant path and therefore a dependency on `oce-cxf`. That asymmetry was an
-    /// accident of how the two errors happen to be shaped, and it fell on the wrong side: the
-    /// resolver arm is where the composite-contract rejections land, and its `Display` is a bare
-    /// count, so two documents refused for unrelated reasons print the same sentence.
+    /// cannot name, while `Cxf`'s sits in a variant of another enum, which needs the variant path
+    /// and therefore a dependency on `oce-cxf`. That asymmetry was an accident of how the two
+    /// errors happen to be shaped, and it fell on the wrong side: the resolver arm is where the
+    /// composite-contract rejections land, and its `Display` is a bare count, so two documents
+    /// refused for unrelated reasons print the same sentence.
     ///
     /// **The seams filter differently, so read severity rather than position.** `Validate`
     /// carries `shall`-level errors only — `oce-validate` drops the warnings before constructing
@@ -439,11 +498,13 @@ impl OcError {
     #[must_use]
     pub fn diagnostics(&self) -> &[Diagnostic] {
         match self {
-            Self::Cxf(oce_cxf::CxfError::Validation { 0: diagnostics, .. }) => diagnostics,
-            Self::Validate(error) => &error.diagnostics,
+            Self::Cxf {
+                source: oce_cxf::CxfError::Validation { diagnostics, .. },
+            } => diagnostics,
+            Self::Validate { source: error } => &error.diagnostics,
             Self::ParamRange { findings, .. } => findings,
-            Self::ParamsRefused(refused) => refused.findings(),
-            Self::LoadContext(context) => context.source.diagnostics(),
+            Self::ParamsRefused { source: refused } => refused.findings(),
+            Self::LoadContext { source: context } => context.source.diagnostics(),
             _ => &[],
         }
     }
@@ -456,7 +517,7 @@ impl OcError {
     /// both vectors and allocates nothing.
     pub fn all_diagnostics(&self) -> impl Iterator<Item = &Diagnostic> {
         let prior = match self {
-            Self::LoadContext(context) => context.prior_diagnostics.as_slice(),
+            Self::LoadContext { source: context } => context.prior_diagnostics.as_slice(),
             _ => &[],
         };
         prior.iter().chain(self.diagnostics())
@@ -506,29 +567,35 @@ mod tests {
 
     #[test]
     fn context_preserves_the_terminal_lower_level_source_chain() {
-        let terminal = OcError::Validate(oce_validate::ValidationError::from_diagnostics(vec![
-            Diagnostic::error(DiagCode::UnitQuantityMismatch, "terminal error"),
-        ]));
+        let terminal = OcError::Validate {
+            source: oce_validate::ValidationError::from_diagnostics(vec![Diagnostic::error(
+                DiagCode::UnitQuantityMismatch,
+                "terminal error",
+            )]),
+        };
         let error = terminal.with_load_context(vec![warning("first")]);
         let terminal = error
             .source()
             .and_then(|source| source.downcast_ref::<OcError>())
             .expect("terminal OcError source");
-        assert!(matches!(terminal, OcError::Validate(_)));
+        assert!(matches!(terminal, OcError::Validate { .. }));
         assert!(terminal.source().is_some());
     }
 
     #[test]
     fn attaching_context_flattens_the_stream_and_keeps_terminal_diagnostics_once() {
-        let terminal = OcError::Validate(oce_validate::ValidationError::from_diagnostics(vec![
-            Diagnostic::error(DiagCode::UnitQuantityMismatch, "terminal error"),
-        ]));
+        let terminal = OcError::Validate {
+            source: oce_validate::ValidationError::from_diagnostics(vec![Diagnostic::error(
+                DiagCode::UnitQuantityMismatch,
+                "terminal error",
+            )]),
+        };
         let nested = terminal.with_load_context(vec![warning("second")]);
         let error = nested.with_load_context(vec![warning("first")]);
-        let OcError::LoadContext(context) = &error else {
+        let OcError::LoadContext { source: context } = &error else {
             panic!("context must be flattened")
         };
-        assert!(matches!(context.source.as_ref(), OcError::Validate(_)));
+        assert!(matches!(context.source.as_ref(), OcError::Validate { .. }));
         assert_eq!(
             error
                 .all_diagnostics()
@@ -553,9 +620,12 @@ mod tests {
 
     #[test]
     fn complete_diagnostic_iteration_allocates_nothing() {
-        let terminal = OcError::Validate(oce_validate::ValidationError::from_diagnostics(vec![
-            Diagnostic::error(DiagCode::UnitQuantityMismatch, "terminal error"),
-        ]));
+        let terminal = OcError::Validate {
+            source: oce_validate::ValidationError::from_diagnostics(vec![Diagnostic::error(
+                DiagCode::UnitQuantityMismatch,
+                "terminal error",
+            )]),
+        };
         let error = terminal.with_load_context(vec![warning("first")]);
         let mut count = 0;
 

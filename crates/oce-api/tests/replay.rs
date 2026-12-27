@@ -302,7 +302,7 @@ fn host_eligibility_refusals_preserve_fresh_and_advanced_state_and_restore_windo
                 replay_oracle::DESCRIPTOR.replace("io-schema:1", "io-schema:2"),
                 None,
                 expected!(ReplayError::DescriptorMismatch {
-                    0: oce_api::CompatibilityMismatch::IoSchema
+                    source: oce_api::CompatibilityMismatch::IoSchema
                 }),
             ),
             (
@@ -325,7 +325,7 @@ fn host_eligibility_refusals_preserve_fresh_and_advanced_state_and_restore_windo
             assert!(matches!(
                 engine.restore_state(&before),
                 Err(oce_api::OcError::State {
-                    0: oce_api::EngineStateError::DurableTargetAdvanced,
+                    source: oce_api::EngineStateError::DurableTargetAdvanced,
                     ..
                 })
             ));

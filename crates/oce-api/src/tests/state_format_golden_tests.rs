@@ -540,7 +540,7 @@ fn an_unknown_execution_revision_decodes_and_refuses_at_restore() {
     ] {
         assert!(matches!(
             refused,
-            OcError::State(EngineStateError::IncompatibleExecution { subject, snapshot, target })
+            OcError::State { source: EngineStateError::IncompatibleExecution { subject, snapshot, target } }
                 if subject == "execution-state ABI revision" && snapshot == "3" && target == "1"
         ));
     }

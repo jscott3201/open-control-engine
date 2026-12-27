@@ -125,7 +125,7 @@ fn dual_declarations_compare_the_last_paged_element_before_grounding() {
             let (model, _) = result.expect("identical paged declarations");
             assert_eq!(model.blocks[0].params.values.len(), PAGE + 1);
         } else {
-            let Err(CxfError::Validation(diags)) = result else {
+            let Err(CxfError::Validation { diagnostics: diags }) = result else {
                 panic!("expected a declaration conflict")
             };
             assert_eq!(diags.len(), 1, "{diags:?}");

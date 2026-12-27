@@ -101,12 +101,12 @@ fn import(doc: &Value) -> Result<(oce_model::ModelGraph, oce_cxf::ValidationRepo
 #[track_caller]
 fn assert_error_code(doc: &Value, code: DiagCode) -> Vec<Diagnostic> {
     match import(doc) {
-        Err(CxfError::Validation { 0: diags, .. }) => {
+        Err(CxfError::Validation { diagnostics, .. }) => {
             assert!(
-                diags.iter().any(|d| d.code == code && d.is_error()),
-                "expected an error diagnostic {code:?}, got {diags:#?}"
+                diagnostics.iter().any(|d| d.code == code && d.is_error()),
+                "expected an error diagnostic {code:?}, got {diagnostics:#?}"
             );
-            diags
+            diagnostics
         }
         Ok((_g, r)) => panic!("expected Validation({code:?}), but import succeeded: {r:?}"),
         Err(other) => panic!("expected Validation({code:?}), got {other:?}"),
@@ -502,12 +502,11 @@ fn diagnostics_are_deterministically_ordered_across_imports() {
         "S231:isOfDataType": { "@id": "S231:Real" }
     }));
 
-    let CxfError::Validation { 0: d1, .. } = import(&doc).unwrap_err() else {
-        panic!("expected Validation");
+    let refusal = || match import(&doc).unwrap_err() {
+        CxfError::Validation { diagnostics, .. } => diagnostics,
+        other => panic!("expected Validation, got {other:?}"),
     };
-    let CxfError::Validation { 0: d2, .. } = import(&doc).unwrap_err() else {
-        panic!("expected Validation");
-    };
+    let (d1, d2) = (refusal(), refusal());
     assert_eq!(
         d1, d2,
         "diagnostic vectors must be byte-identical across imports (sorted order)"
@@ -652,10 +651,10 @@ fn structural_diagnostics_sort_by_ascending_connector_id() {
         }));
     }
     let doc = json!({ "@context": { "S231": "http://data.ashrae.org/S231#" }, "@graph": graph });
-    let CxfError::Validation { 0: diags, .. } = import(&doc).unwrap_err() else {
+    let CxfError::Validation { diagnostics, .. } = import(&doc).unwrap_err() else {
         panic!("expected Validation");
     };
-    let subjects: Vec<&str> = diags
+    let subjects: Vec<&str> = diagnostics
         .iter()
         .filter(|d| d.code == DiagCode::SingleAssignment)
         .filter_map(|d| d.subject.as_deref())

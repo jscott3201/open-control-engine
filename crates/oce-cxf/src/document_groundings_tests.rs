@@ -169,8 +169,9 @@ fn shared_and_separate_parses_have_distinct_exact_edges() {
             read_counted(&bytes).1.expect("exact fit");
             assert_eq!(oce_expr::eval_fuel_remaining(), Some(0));
         });
-        let Err(CxfError::Validation(errors)) =
-            oce_expr::with_eval_budget(exact - 1, || read_counted(&bytes).1)
+        let Err(CxfError::Validation {
+            diagnostics: errors,
+        }) = oce_expr::with_eval_budget(exact - 1, || read_counted(&bytes).1)
         else {
             panic!("one unit short");
         };
@@ -198,7 +199,7 @@ fn owner_dependent_source_fills_the_document_budget_but_shared_source_does_not()
     let (_, exact) = read_counted(&shared(1024, &scoped));
     exact.expect("1024 × 65536 units");
     let (_, over) = read_counted(&shared(1025, &scoped));
-    let Err(CxfError::Validation(diags)) = over else {
+    let Err(CxfError::Validation { diagnostics: diags }) = over else {
         panic!("extra parse must refuse")
     };
     let errors: Vec<_> = diags.iter().filter(|d| d.is_error()).collect();
@@ -234,7 +235,7 @@ fn a_shared_value_that_fails_is_grounded_once_and_reported_for_every_leaf() {
     // leaf's own copy reports it.
     let (grounded, result) = read_counted(&shared(8, "\"1/0\""));
     assert_eq!(grounded, MODEL_GROUNDINGS + 8 + 1);
-    let Err(CxfError::Validation(diagnostics)) = result else {
+    let Err(CxfError::Validation { diagnostics }) = result else {
         panic!("refused")
     };
     let failures: Vec<&Diagnostic> = diagnostics
@@ -242,7 +243,10 @@ fn a_shared_value_that_fails_is_grounded_once_and_reported_for_every_leaf() {
         .filter(|d| d.code == DiagCode::NonFiniteParameter)
         .collect();
     assert_eq!(failures.len(), 8);
-    let Err(CxfError::Validation(separate)) = read_counted(&separate(8, "\"1/0\"")).1 else {
+    let Err(CxfError::Validation {
+        diagnostics: separate,
+    }) = read_counted(&separate(8, "\"1/0\"")).1
+    else {
         panic!("refused")
     };
     let separate: Vec<&Diagnostic> = separate
@@ -355,7 +359,9 @@ fn pending_and_refused_own_names_mask_an_enclosing_enum_at_both_widths() {
                 let result = read_counted(&serde_json::to_vec(&doc).unwrap()).1;
                 let errors = match result {
                     Ok(_) if !masked && !pending => continue,
-                    Err(CxfError::Validation(errors)) => errors,
+                    Err(CxfError::Validation {
+                        diagnostics: errors,
+                    }) => errors,
                     other => panic!("unexpected result: {other:?}"),
                 };
                 assert_eq!(
@@ -417,7 +423,9 @@ fn leaf_enum_probe_prefers_enclosing_even_when_non_enum_at_both_widths() {
         );
         // The nearest non-enum masks both the parent enum and the leaf sibling.
         doc["@graph"].as_array_mut().unwrap().last_mut().unwrap()["S231:value"] = json!(1);
-        let Err(CxfError::Validation(errors)) = read_counted(&serde_json::to_vec(&doc).unwrap()).1
+        let Err(CxfError::Validation {
+            diagnostics: errors,
+        }) = read_counted(&serde_json::to_vec(&doc).unwrap()).1
         else {
             panic!("the non-enum must shadow both enums");
         };
@@ -505,7 +513,10 @@ fn a_declaration_many_composites_list_is_parsed_and_grounded_once_a_pass() {
         assert_eq!(parsed, 2 * count as u64);
         match (result, separate) {
             (Ok(a), Ok(b)) => assert!(same_tables(&tables(&a), &tables(&b))),
-            (Err(CxfError::Validation(a)), Err(CxfError::Validation(b))) => {
+            (
+                Err(CxfError::Validation { diagnostics: a }),
+                Err(CxfError::Validation { diagnostics: b }),
+            ) => {
                 let codes = |d: &[Diagnostic]| d.iter().map(|d| d.code).collect::<Vec<_>>();
                 assert_eq!(codes(&a), codes(&b));
             }

@@ -411,12 +411,12 @@ fn checked_wire(sequence: &Sequence, source: Option<&scan::Scan>) -> Result<Stri
     sequence
         .check_evidence()
         .map_err(|(anchor, _, detail)| match detail {
-            crate::EvidenceError::Io(fault) => WireError::Io {
+            crate::EvidenceError::Io { source: fault } => WireError::Io {
                 fault,
                 path: scan::io_path(anchor),
                 at: source.and_then(|s| s.location(anchor, 0, "io")),
             },
-            crate::EvidenceError::Record(fault) => {
+            crate::EvidenceError::Record { source: fault } => {
                 let mut path = format!("{}.records[{}]", boundary_path(anchor), fault.ordinal);
                 let field = match fault.field {
                     "language" | "version" | "format" | "payload" => fault.field,
@@ -430,7 +430,7 @@ fn checked_wire(sequence: &Sequence, source: Option<&scan::Scan>) -> Result<Stri
                 let at = source.and_then(|s| s.location(anchor, fault.ordinal, field));
                 WireError::Record { fault, path, at }
             }
-            crate::EvidenceError::Invalid(reason) => {
+            crate::EvidenceError::Invalid { detail: reason } => {
                 let field = match anchor {
                     Anchor::Input(i) => origin_field(&sequence.inputs[i], crate::Dir::In),
                     Anchor::Output(i) => origin_field(&sequence.outputs[i], crate::Dir::Out),

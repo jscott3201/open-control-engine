@@ -54,8 +54,7 @@ pub(crate) fn parse_prepared<'a, T: AsRef<str>>(
 fn display_expression_error(mut error: oce_expr::ExprError) -> oce_expr::ExprError {
     use oce_expr::ExprError;
     match &mut error {
-        ExprError::UnknownIdent { 0: name, .. }
-        | ExprError::UnsupportedFunction { 0: name, .. } => {
+        ExprError::UnknownIdent { name, .. } | ExprError::UnsupportedFunction { name, .. } => {
             *name = oce_diag::quoted_identifier(name);
         }
         ExprError::NonCanonicalEnumeration {

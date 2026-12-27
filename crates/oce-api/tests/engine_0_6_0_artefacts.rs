@@ -164,7 +164,7 @@ fn release_0_6_0_blob_is_refused_by_its_engine_version() {
     // The facade's summary reader refuses it the same way: it describes no other version's bytes.
     assert!(matches!(
         oce_api::inspect_blob(RELEASE_0_6_0),
-        Err(OcError::Blob { 0: BlobError::EngineVersionMismatch { found, expected, .. }, .. })
+        Err(OcError::Blob { source: BlobError::EngineVersionMismatch { found, expected, .. }, .. })
             if found == ENGINE_0_6_0 && expected == ENGINE_VERSION
     ));
 }
@@ -264,7 +264,7 @@ fn host_restore_path_stops_at_decode_for_the_release_0_6_0_snapshot() {
     let at_load = target.state_snapshot().unwrap().into_bytes();
     match restore_from_bytes(&mut target, &release_0_6_0_snapshot()) {
         Err(OcError::State {
-            0:
+            source:
                 EngineStateError::EngineVersionMismatch {
                     found, expected, ..
                 },
@@ -347,7 +347,7 @@ fn release_0_6_0_stage_snapshot_is_sound_and_refused_by_its_engine_version() {
     let at_load = target.state_snapshot().unwrap().into_bytes();
     match restore_from_bytes(&mut target, &bytes) {
         Err(OcError::State {
-            0:
+            source:
                 EngineStateError::EngineVersionMismatch {
                     found, expected, ..
                 },
@@ -407,7 +407,7 @@ fn release_0_6_0_stage_words_under_this_version_are_refused_by_length_then_by_th
     assert_ne!(trailer(&carried), trailer(&captured));
     match restore_from_bytes(&mut target, &carried) {
         Err(OcError::State {
-            0: EngineStateError::InvalidBlockState { block, detail, .. },
+            source: EngineStateError::InvalidBlockState { block, detail, .. },
             ..
         }) => {
             assert!(block.ends_with("stage_settled.sta"), "{block}");

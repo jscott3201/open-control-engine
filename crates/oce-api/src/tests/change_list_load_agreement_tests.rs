@@ -356,7 +356,7 @@ fn assert_names_every_cause(
     target: &ModelGraph,
     label: &str,
 ) {
-    let OcError::ParamsRefused(refused) = error else {
+    let OcError::ParamsRefused { source: refused } = error else {
         panic!("{label}: {error:?}");
     };
     assert_eq!(refused.omitted(), 0, "{label}");
@@ -406,7 +406,8 @@ fn assert_tells_every_needed_reload(
     let mut causes = |changes: &[(String, Value)]| -> Vec<(ParamRefusalCause, Vec<String>)> {
         let nowhere = [(format!("{MODEL}:nowhere"), Value::Real(1.0))];
         let changes = [changes, &nowhere, &nowhere].concat();
-        let Err(OcError::ParamsRefused(refused)) = engine.set_params(&list(&changes)) else {
+        let Err(OcError::ParamsRefused { source: refused }) = engine.set_params(&list(&changes))
+        else {
             panic!("{label}: a path that does not exist was accepted");
         };
         let refusals = refused.refusals();

@@ -141,7 +141,7 @@ pub(crate) fn check_canonical_encoding(
         Ok(length) => length,
         // Past `u32` is past the budget too.
         Err(ContentIdError::TooLarge) => usize::MAX,
-        Err(error) => return Err(OcError::ContentId(error)),
+        Err(error) => return Err(OcError::ContentId { source: error }),
     };
     if length <= MAX_CANONICAL_ENCODING_BYTES {
         return Ok(());
@@ -151,8 +151,8 @@ pub(crate) fn check_canonical_encoding(
     } else {
         format!("{length} bytes")
     };
-    Err(OcError::Validate(
-        oce_validate::ValidationError::from_diagnostics(vec![oce_diag::Diagnostic::error(
+    Err(OcError::Validate {
+        source: oce_validate::ValidationError::from_diagnostics(vec![oce_diag::Diagnostic::error(
             oce_diag::DiagCode::ResourceLimitExceeded,
             format!(
                 "the model's canonical encoding, which its content id hashes, would take \
@@ -160,7 +160,7 @@ pub(crate) fn check_canonical_encoding(
                  (it spells a block's name in every record that names it)"
             ),
         )]),
-    ))
+    })
 }
 
 #[cfg(test)]

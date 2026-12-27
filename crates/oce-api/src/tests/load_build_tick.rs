@@ -97,7 +97,12 @@ fn injected_algebraic_loop_is_rejected() {
         .build_model_in_memory(build_algebraic_loop_model(), None)
         .expect_err("a feedthrough cycle with no loop-breaker must be rejected (CDL §7.16)");
     assert!(
-        matches!(err, OcError::Build(BuildError::AlgebraicLoop { .. })),
+        matches!(
+            err,
+            OcError::Build {
+                source: BuildError::AlgebraicLoop { .. }
+            }
+        ),
         "expected a typed AlgebraicLoop build error, got {err:?}"
     );
 }
@@ -116,7 +121,7 @@ fn unknown_block_class_is_a_typed_load_error() {
     assert!(
         matches!(
             &err,
-            OcError::ContentId(crate::ContentIdError::UnregisteredClass { class_path })
+            OcError::ContentId { source: crate::ContentIdError::UnregisteredClass { class_path } }
                 if class_path == "CDL.Reals.NotARealBlock"
         ),
         "expected the typed content-id refusal, got {err:?}"

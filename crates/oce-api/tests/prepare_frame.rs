@@ -52,10 +52,10 @@ fn duplicate_missing_unknown_direction_and_type_refusals_are_read_only() {
         let error = engine.prepare_frame(4.0, &entries).unwrap_err();
         match kind {
             "duplicate" => {
-                assert!(matches!(error, OcError::FrameDuplicateInput { 0: p, .. } if p == A))
+                assert!(matches!(error, OcError::FrameDuplicateInput { path: p, .. } if p == A))
             }
             "missing" => {
-                assert!(matches!(error, OcError::FrameMissingInput { 0: p, .. } if p == A))
+                assert!(matches!(error, OcError::FrameMissingInput { path: p, .. } if p == A))
             }
             "unknown" => assert!(
                 matches!(error, OcError::FrameUnknownInput { prefix, bytes: 7, .. } if prefix == "unknown")
@@ -63,7 +63,7 @@ fn duplicate_missing_unknown_direction_and_type_refusals_are_read_only() {
             "direction" => {
                 assert!(matches!(error, OcError::FrameNotInput { prefix, .. } if prefix == Y))
             }
-            "type" => assert!(matches!(error, OcError::InputType { 0: p, .. } if p == A)),
+            "type" => assert!(matches!(error, OcError::InputType { path: p, .. } if p == A)),
             _ => unreachable!(),
         }
         assert_eq!(

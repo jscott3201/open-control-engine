@@ -230,7 +230,9 @@ fn as_range_f64(v: &Value) -> f64 {
 /// a typed belt-and-braces check, not a reachable error).
 fn integer_range(start: i64, step: i64, stop: i64) -> Result<EvalResult, ExprError> {
     if step == 0 {
-        return Err(ExprError::DomainError("range step is zero"));
+        return Err(ExprError::DomainError {
+            detail: "range step is zero",
+        });
     }
     let span = i128::from(stop) - i128::from(start);
     let count = (eval::ifloordiv_i128(span, i128::from(step)) + 1).max(0);
@@ -244,8 +246,9 @@ fn integer_range(start: i64, step: i64, stop: i64) -> Result<EvalResult, ExprErr
     let mut data = Vec::with_capacity(count);
     for k in 0..count {
         let elem = i128::from(start) + (k as i128) * i128::from(step);
-        let elem = i64::try_from(elem)
-            .map_err(|_| ExprError::DomainError("range element overflows Integer"))?;
+        let elem = i64::try_from(elem).map_err(|_| ExprError::DomainError {
+            detail: "range element overflows Integer",
+        })?;
         data.push(Value::Integer(elem));
     }
     Ok(EvalResult::Array(ArrayValue::vector(
@@ -264,7 +267,9 @@ fn integer_range(start: i64, step: i64, stop: i64) -> Result<EvalResult, ExprErr
 /// step's direction: the deliberate total-function policy, pinned by the goldens.
 fn real_range(start: f64, step: f64, stop: f64) -> Result<EvalResult, ExprError> {
     if step == 0.0 {
-        return Err(ExprError::DomainError("range step is zero"));
+        return Err(ExprError::DomainError {
+            detail: "range step is zero",
+        });
     }
     let count_f = math::floor((stop - start) / step) + 1.0;
     if count_f.is_nan() || count_f < 1.0 {

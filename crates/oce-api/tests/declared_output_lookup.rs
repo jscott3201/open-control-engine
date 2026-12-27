@@ -180,11 +180,11 @@ fn declared_output_lookup_outcome_is_uniform_across_the_three_surfaces() {
                 // The refusal is the typed UnknownPoint naming the queried key, never a panic
                 // and never a different error class.
                 assert!(
-                    matches!(engine.get_output(iri), Err(OcError::UnknownPoint { 0: ref p, .. }) if p == iri),
+                    matches!(engine.get_output(iri), Err(OcError::UnknownPoint { path: ref p, .. }) if p == iri),
                     "{fixture_name}: {iri} must refuse as UnknownPoint naming the key"
                 );
                 assert!(
-                    matches!(engine.watch(&[iri]), Err(OcError::UnknownPoint { 0: ref p, .. }) if p == iri),
+                    matches!(engine.watch(&[iri]), Err(OcError::UnknownPoint { path: ref p, .. }) if p == iri),
                     "{fixture_name}: watch({iri}) must refuse as UnknownPoint naming the key"
                 );
             }

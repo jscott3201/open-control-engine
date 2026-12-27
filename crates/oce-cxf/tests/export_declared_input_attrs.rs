@@ -34,7 +34,7 @@ pub fn census_bytes(mut graph: oce_model::ModelGraph) -> (Vec<u8>, bool) {
     });
     if flat {
         assert!(
-            matches!(oce_cxf::export(&graph),Err(oce_cxf::CxfError::Validation { 0: d, .. }) if d[0].code==oce_diag::DiagCode::IoIdentityLoss)
+            matches!(oce_cxf::export(&graph),Err(oce_cxf::CxfError::Validation { diagnostics: d, .. }) if d[0].code==oce_diag::DiagCode::IoIdentityLoss)
         );
         graph.interface = None;
     }

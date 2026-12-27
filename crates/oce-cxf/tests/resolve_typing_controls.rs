@@ -75,7 +75,9 @@ fn import(doc: &Json) -> Result<usize, CxfError> {
 
 fn refusal(doc: &Json) -> Vec<Diagnostic> {
     let diags = match import(doc) {
-        Err(CxfError::Validation { 0: diags, .. }) => diags,
+        Err(CxfError::Validation {
+            diagnostics: diags, ..
+        }) => diags,
         other => panic!("expected a refusal, got {other:?}"),
     };
     for diag in &diags {

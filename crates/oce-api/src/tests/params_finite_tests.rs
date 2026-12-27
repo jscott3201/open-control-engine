@@ -218,7 +218,7 @@ fn every_registered_real_parameter_refuses_non_finite_values_at_load_and_at_rest
                 let error = Engine::new()
                     .build_model_in_memory(model, None)
                     .expect_err(&format!("{case}={bad}: load must refuse"));
-                let OcError::Validate(error) = error else {
+                let OcError::Validate { source: error } = error else {
                     panic!("{case}={bad}: {error:?}")
                 };
                 let codes: Vec<_> = error.diagnostics.iter().map(|d| d.code).collect();
@@ -342,7 +342,7 @@ fn integer_and_boolean_parameters_are_outside_the_finiteness_gate() {
         None,
     );
     assert!(
-        matches!(&refused, Err(crate::OcError::Validate(error))
+        matches!(&refused, Err(crate::OcError::Validate { source: error })
             if error.diagnostics.len() == 1
                 && error.diagnostics[0].code == oce_diag::DiagCode::ParameterOutOfRange),
         "{refused:?}"

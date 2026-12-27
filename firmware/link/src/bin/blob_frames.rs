@@ -102,7 +102,7 @@ mod image {
             && matches!(
                 CheckedExecutable::from_blob(BLOB),
                 Err(CheckedBlobError::Checked {
-                    0: CheckedLoadError::Reservation { .. },
+                    source: CheckedLoadError::Reservation { .. },
                     ..
                 })
             )

@@ -21,7 +21,7 @@ fn portable_policy_is_public_owned_inspection_not_restore_authority() {
     assert!(matches!(
         unloaded.restore_state(&parsed),
         Err(OcError::State {
-            0: EngineStateError::NoLoadedModel,
+            source: EngineStateError::NoLoadedModel,
             ..
         })
     ));
@@ -61,7 +61,7 @@ fn changed_input_acceptance_domain_refuses_before_mutation() {
         assert!(matches!(
             target.restore_state(&snapshot),
             Err(OcError::State {
-                0: EngineStateError::ProgramMismatch { .. },
+                source: EngineStateError::ProgramMismatch { .. },
                 ..
             })
         ));
@@ -93,7 +93,7 @@ fn changed_computation_units_and_quantities_refuse_before_mutation() {
         assert!(matches!(
             target.restore_state(&snapshot),
             Err(OcError::State {
-                0: EngineStateError::ProgramMismatch { .. },
+                source: EngineStateError::ProgramMismatch { .. },
                 ..
             })
         ));

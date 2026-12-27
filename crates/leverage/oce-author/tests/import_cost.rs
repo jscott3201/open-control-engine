@@ -158,7 +158,7 @@ fn a_giant_reference_list_is_refused_within_the_three_allocations_per_reference_
         // Refused at the first reference, whatever follows it.
         let refusal = refusal.expect("a refusal");
         assert_eq!(
-            (refusal.source, refusal.subject.as_str()),
+            (refusal.form, refusal.subject.as_str()),
             (SourceForm::Cxf, ROOT)
         );
         let first = format!("{ROOT}.p0");

@@ -66,6 +66,8 @@ pub mod canonical;
 mod columnar;
 mod csv_source;
 mod error;
+#[cfg(test)]
+mod error_texts_tests;
 mod frame;
 mod limits;
 mod map;

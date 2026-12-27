@@ -160,11 +160,11 @@ impl RefusedParams {
     /// refusal of a list of one change, which has one cause about one parameter.
     pub(super) fn into_single(self) -> OcError {
         let Some(first) = self.refusals().next() else {
-            return OcError::ParamsRefused(self);
+            return OcError::ParamsRefused { source: self };
         };
         let path = first.paths.first().cloned().unwrap_or_default();
         match first.cause {
-            ParamRefusalCause::UnknownPath => OcError::UnknownPoint(path),
+            ParamRefusalCause::UnknownPath => OcError::UnknownPoint { path },
             ParamRefusalCause::Type => OcError::ParamType { path },
             ParamRefusalCause::Structural => OcError::ParamStructural { path },
             ParamRefusalCause::Range => OcError::ParamRange {
@@ -172,7 +172,7 @@ impl RefusedParams {
                 findings: self.findings,
             },
             // A list of one change repeats nothing.
-            ParamRefusalCause::Repeated => OcError::ParamsRefused(self),
+            ParamRefusalCause::Repeated => OcError::ParamsRefused { source: self },
         }
     }
 }

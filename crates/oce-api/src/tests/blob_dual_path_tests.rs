@@ -305,9 +305,9 @@ fn facade_key(engine: &Engine, error: &OcError) -> String {
         }
         OcError::NonFiniteTimeStep { now, .. } => format!("TimeStep {:x}", now.to_bits()),
         OcError::ModelTimeUnrepresentable { now } => format!("Unrepresentable {:x}", now.to_bits()),
-        OcError::InputType(path) => format!("InputType {}", slot(path)),
-        OcError::InputNonFinite(path) => format!("InputNonFinite {}", slot(path)),
-        OcError::InputDomain(path) => format!("InputDomain {}", slot(path)),
+        OcError::InputType { path } => format!("InputType {}", slot(path)),
+        OcError::InputNonFinite { path } => format!("InputNonFinite {}", slot(path)),
+        OcError::InputDomain { path } => format!("InputDomain {}", slot(path)),
         OcError::FrameSequenceExhausted => "SequenceExhausted".into(),
         other => format!("facade-only {other:?}"),
     }

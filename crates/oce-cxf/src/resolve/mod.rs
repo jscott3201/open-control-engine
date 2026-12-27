@@ -104,7 +104,7 @@ pub use report::ValidationReport;
 use attrs::connector_attrs;
 use composite::lower;
 use connection_endpoints::EndpointLookups;
-use diags::{finalize_diags, subject_of};
+use diags::{finalize_diags, refused, subject_of};
 use instance_params::{Inst, ground_instance_params};
 use specialize::specialize;
 use value_types::{derive_value_type, first_type};
@@ -246,12 +246,12 @@ pub(crate) fn resolve(
     let mut sources = crate::expand::Sources::default();
     let expanded = match crate::expand::expand_with_sources(doc, Some(raw), &mut sources) {
         Ok(expanded) => expanded,
-        Err(diags) => return Err(CxfError::Validation(sorted_refusals(diags))),
+        Err(diags) => return Err(refused(sorted_refusals(diags))),
     };
     let (mut graph, report, mut pending) = resolve_expanded(expanded, opts, &mut sources)?;
     sources
         .collect(raw, &mut graph)
-        .map_err(|d| CxfError::Validation(vec![d]))?;
+        .map_err(|d| refused(vec![d]))?;
     interface::link(&mut pending.interface, &graph, &pending.originals);
     graph.interface = Some(Arc::new(pending.interface));
     Ok((graph, report))
@@ -279,7 +279,7 @@ fn resolve_expanded(
     // (empty graph, duplicate ids) or a reference carrying other keys is fatal — return
     // immediately.
     if doc.graph.is_empty() {
-        return Err(CxfError::Validation(vec![Diagnostic::error(
+        return Err(refused(vec![Diagnostic::error(
             DiagCode::MalformedDocument,
             "CXF @graph is empty — nothing to resolve",
         )]));
@@ -315,7 +315,7 @@ fn resolve_expanded(
         vocabulary_roles::check(doc, &by_id, &mut diags);
     }
     if has_errors(&diags) {
-        return Err(CxfError::Validation(finalize_diags(diags, &HashMap::new())));
+        return Err(refused(finalize_diags(diags, &HashMap::new())));
     }
 
     let by_id: HashMap<&str, &Node> = by_id
@@ -327,7 +327,7 @@ fn resolve_expanded(
     // structure (see `extension_blocks`); the withheld findings are released on this path too.
     if extension_blocks::refuse(doc, &specialization, &mut diags) {
         withheld.emit_unvisited(&HashSet::new(), &mut diags);
-        return Err(CxfError::Validation(finalize_diags(diags, &HashMap::new())));
+        return Err(refused(finalize_diags(diags, &HashMap::new())));
     }
     array_nodes::reject_unsupported(doc, &specialization, &mut diags);
     // The identities held under instance IRIs (issue #807): padded outputs now, before lowering
@@ -336,7 +336,7 @@ fn resolve_expanded(
     if !instance_paths::charge_padded_outputs(doc, &specialization, &mut instance_paths, &mut diags)
     {
         withheld.emit_unvisited(&HashSet::new(), &mut diags);
-        return Err(CxfError::Validation(finalize_diags(diags, &HashMap::new())));
+        return Err(refused(finalize_diags(diags, &HashMap::new())));
     }
     // One set for the whole resolve: lowering's declarations and Step 7's leaf parameters both
     // shape-check through it, so a parameter node read twice is reported once (issue #559).
@@ -364,7 +364,7 @@ fn resolve_expanded(
     {
         Some(top) => top,
         None => {
-            return Err(CxfError::Validation(finalize_diags(diags, &HashMap::new())));
+            return Err(refused(finalize_diags(diags, &HashMap::new())));
         }
     };
     // Only an executable graph has a root. Vocabulary data (notably CXF-Core's class
@@ -908,7 +908,7 @@ fn resolve_expanded(
     // withhold the graph and return Err(CxfError::Validation).
     let diags = finalize_diags(diags, &conn_of_iri);
     if has_errors(&diags) || (opts.deny_warnings && !diags.is_empty()) {
-        return Err(CxfError::Validation(diags));
+        return Err(refused(diags));
     }
     Ok((
         graph,

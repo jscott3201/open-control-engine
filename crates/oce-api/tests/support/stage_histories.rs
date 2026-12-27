@@ -193,7 +193,7 @@ pub(crate) fn a_snapshot_whose_condition_word_breaks_the_equality_is_refused() {
     restore(0).expect("the captured region restores");
     match restore(1) {
         Err(OcError::State {
-            0: EngineStateError::InvalidBlockState { block, detail, .. },
+            source: EngineStateError::InvalidBlockState { block, detail, .. },
             ..
         }) => {
             assert!(block.ends_with("stage_settled.sta"), "{block}");
@@ -205,7 +205,7 @@ pub(crate) fn a_snapshot_whose_condition_word_breaks_the_equality_is_refused() {
     assert!(matches!(
         restore(2),
         Err(OcError::State {
-            0: EngineStateError::InvalidBlockState { .. },
+            source: EngineStateError::InvalidBlockState { .. },
             ..
         })
     ));
@@ -296,7 +296,7 @@ fn restore_with_words(source: &Engine, original: &[u64], words: [u64; 7]) -> Res
 fn assert_refused_naming(result: Result<(), OcError>, rule: &str) {
     match result {
         Err(OcError::State {
-            0: EngineStateError::InvalidBlockState { block, detail, .. },
+            source: EngineStateError::InvalidBlockState { block, detail, .. },
             ..
         }) => {
             assert!(block.ends_with("stage_settled.sta"), "{block}");
@@ -593,8 +593,7 @@ pub(crate) fn infinite_deadline_is_not_a_latch_and_checked_restore_still_refuses
     let _ = target.load_cxf(doc.as_bytes()).unwrap();
     let before = target.state_snapshot().unwrap();
     assert!(
-        matches!(target.restore_state(&snapshot), Err(OcError::State { 0: 
-        EngineStateError::Numeric { fault, .. }
+        matches!(target.restore_state(&snapshot), Err(OcError::State { source: EngineStateError::Numeric { fault, .. }
     , .. }) if fault.kind == oce_api::NumericKind::PositiveInfinity)
     );
     assert_eq!(

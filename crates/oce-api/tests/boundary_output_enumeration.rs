@@ -326,11 +326,11 @@ fn undriven_declared_output_is_absent_from_the_vector_and_unknown_to_lookup() {
     );
     let declared = "http://example.org#M.y";
     assert!(
-        matches!(engine.get_output(declared), Err(OcError::UnknownPoint { 0: ref p, .. }) if p == declared),
+        matches!(engine.get_output(declared), Err(OcError::UnknownPoint { path: ref p, .. }) if p == declared),
         "an undriven declared output must not resolve"
     );
     assert!(
-        matches!(engine.watch(&[declared]), Err(OcError::UnknownPoint { 0: ref p, .. }) if p == declared),
+        matches!(engine.watch(&[declared]), Err(OcError::UnknownPoint { path: ref p, .. }) if p == declared),
         "an undriven declared output must not watch"
     );
 }

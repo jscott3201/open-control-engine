@@ -185,7 +185,7 @@ fn a_parameter_bound_written_as_a_list_is_refused_as_wrong_shape() {
     assert_eq!(
         import_cxf(site.as_list_of_values(text).as_bytes(), &options).err(),
         expected!(ImportError {
-            source: SourceForm::Cxf,
+            form: SourceForm::Cxf,
             subject: "http://example.org#g36.source.multizone_vav_relief_damper.dpBuiSet",
             kind: expected!(ImportErrorKind::WrongShape {
                 key: "S231:max".to_owned(),

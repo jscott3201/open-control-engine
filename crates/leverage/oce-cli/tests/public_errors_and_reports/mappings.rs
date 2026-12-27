@@ -98,24 +98,40 @@ fn named_by_place<'s>(
     scan: &'s Scan,
     list: &[Row],
 ) -> BTreeMap<(String, String), (&'s PublicType, BTreeSet<String>)> {
-    let mut places = BTreeMap::new();
+    let mut places: BTreeMap<_, (&PublicType, BTreeSet<String>)> = BTreeMap::new();
     for found in &scan.matches {
+        let mut record = |error: &'s PublicType, cases: &Cases| {
+            let key = (found.place.clone(), error.path.clone());
+            let (_, named) = places.entry(key).or_insert((error, BTreeSet::new()));
+            let whole = cases.iter().filter(|(_, whole)| **whole);
+            named.extend(whole.map(|(case, _)| case.clone()));
+        };
         for (name, cases) in &found.cases {
-            for error in errors(scan, list, &found.krate, name, cases) {
-                let key = (found.place.clone(), error.path.clone());
-                let (_, named) = places
-                    .entry(key)
-                    .or_insert_with(|| (error, BTreeSet::new()));
-                named.extend(
-                    cases
-                        .iter()
-                        .filter(|(_, whole)| **whole)
-                        .map(|(case, _)| case.clone()),
-                );
+            for error in errors(scan, list, &found.krate, name) {
+                if cases.keys().all(|case| has(error, case)) {
+                    record(error, cases);
+                }
+            }
+        }
+        for name in &found.globs {
+            for error in errors(scan, list, &found.krate, name) {
+                let mut cases = found.alone.clone();
+                cases.retain(|case, _| has(error, case));
+                if !cases.is_empty() {
+                    record(error, &cases);
+                }
             }
         }
     }
     places
+}
+
+/// Whether `error` is an enum with the case `case`.
+fn has(error: &PublicType, case: &str) -> bool {
+    match &error.shape {
+        Shape::Enum(variants) => variants.iter().any(|variant| variant.name == case),
+        Shape::Struct(_) => false,
+    }
 }
 
 /// What is wrong with a `match` whose last arm takes the cases `rest` of `error`.
@@ -169,32 +185,15 @@ fn problem(
     }
 }
 
-/// The listed errors of other crates that `name` can mean in `krate` with all of `cases`.
-fn errors<'s>(
-    scan: &'s Scan,
-    list: &[Row],
-    krate: &str,
-    name: &str,
-    cases: &Cases,
-) -> Vec<&'s PublicType> {
-    let verdicts: BTreeMap<&str, Verdict> = list
-        .iter()
-        .map(|row| (row.path.as_str(), row.verdict))
-        .collect();
+/// The listed errors of other crates that `name` can mean in `krate`.
+fn errors<'s>(scan: &'s Scan, list: &[Row], krate: &str, name: &str) -> Vec<&'s PublicType> {
+    let is_error = |found: &&PublicType| {
+        let mut rows = list.iter().filter(|row| row.path == found.path);
+        rows.any(|row| matches!(row.verdict, Verdict::Error | Verdict::ImplementerError))
+    };
     let named = scan.named(krate, name).into_iter();
     named
-        .filter(|found| {
-            let is_error = matches!(
-                verdicts.get(found.path.as_str()),
-                Some(Verdict::Error | Verdict::ImplementerError)
-            );
-            let has_all = match &found.shape {
-                Shape::Enum(variants) => cases
-                    .keys()
-                    .all(|case| variants.iter().any(|variant| variant.name == *case)),
-                Shape::Struct(_) => false,
-            };
-            is_error && has_all && found.krate != krate
-        })
+        .filter(|found| found.krate != krate)
+        .filter(is_error)
         .collect()
 }

@@ -162,7 +162,7 @@ fn moving_mean_window_past_the_state_budget_is_a_typed_build_refusal_without_all
     let (result, info) = load(&moving_mean_document(&[4_611_686_018_427_387_904]));
     match result.expect_err("an over-budget window must refuse") {
         OcError::Build {
-            0:
+            source:
                 oce_graph::BuildError::StateTooLarge {
                     block,
                     requested,
@@ -210,7 +210,7 @@ fn state_budget_admits_exactly_its_limit_and_refuses_one_word_more() {
     let (refused, _) = load(&moving_mean_document(&[at_limit + 1]));
     match refused.expect_err("one word past the budget refuses") {
         OcError::Build {
-            0: oce_graph::BuildError::StateTooLarge { requested, .. },
+            source: oce_graph::BuildError::StateTooLarge { requested, .. },
             ..
         } => {
             assert_eq!(requested, (MAX_STATE_WORDS + 1) as u64);
@@ -224,7 +224,7 @@ fn state_budget_admits_exactly_its_limit_and_refuses_one_word_more() {
     let (pair, _) = load(&moving_mean_document(&[half, half]));
     match pair.expect_err("two half-budget windows plus fixed words exceed the budget") {
         OcError::Build {
-            0: oce_graph::BuildError::StateTooLarge { block, .. },
+            source: oce_graph::BuildError::StateTooLarge { block, .. },
             ..
         } => {
             assert_eq!(block.0, "http://example.org#M.mean1");
@@ -544,7 +544,7 @@ fn resume_past_the_state_budget_refuses_typed_and_stays_halted_until_corrected()
     engine.set_param(path, Value::Integer(1 << 23)).unwrap();
     match engine.resume() {
         Err(OcError::Build {
-            0:
+            source:
                 oce_graph::BuildError::StateTooLarge {
                     block,
                     requested,
@@ -568,7 +568,7 @@ fn resume_past_the_state_budget_refuses_typed_and_stays_halted_until_corrected()
         matches!(
             engine.checkpoint(),
             Err(OcError::State {
-                0: EngineStateError::PendingParameterEdits,
+                source: EngineStateError::PendingParameterEdits,
                 ..
             })
         ),

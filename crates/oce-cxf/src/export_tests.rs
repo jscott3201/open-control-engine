@@ -25,12 +25,12 @@ fn import(src: &str) -> ModelGraph {
     graph
 }
 
-/// Unwrap a rejection: `export` must return `Err(CxfError::Validation(_))` with a non-empty
+/// Unwrap a rejection: `export` must return `Err(CxfError::Validation { .. })` with a non-empty
 /// diagnostic list where every entry is an `ExportUnsupported` error. Panics (failing the
 /// calling test) on `Ok` or any other error shape.
 fn rejection(model: &ModelGraph) -> Vec<Diagnostic> {
     match export(model) {
-        Err(CxfError::Validation(diags)) => {
+        Err(CxfError::Validation { diagnostics: diags }) => {
             assert!(!diags.is_empty(), "a rejection must carry diagnostics");
             for d in &diags {
                 assert_eq!(
@@ -663,7 +663,7 @@ fn enum_typed_connector_defers_with_the_owning_block_subject() {
     // The corrected expectation for the lone-block shape: deferring the only block leaves no
     // runtime composite, so the export rejects instead of returning a root-only document.
     let diags = match export(&lone) {
-        Err(CxfError::Validation(diags)) => diags,
+        Err(CxfError::Validation { diagnostics: diags }) => diags,
         Ok(bytes) => panic!(
             "total deferral must reject, got Ok with {} byte(s)",
             bytes.len()
@@ -778,7 +778,7 @@ fn parameter_named_like_a_minted_port_id_is_rejected() {
 #[test]
 fn every_rejection_path_returns_instead_of_panicking() {
     // The never-panics property from the R4 floor survives on every path: every shape returns
-    // either `Ok` (acceptance) or `Err(Validation(_))` (rejection) — never a panic, never
+    // either `Ok` (acceptance) or `Err(Validation { .. })` (rejection) — never a panic, never
     // another error shape. After R6 the acceptance shapes are named explicitly and split out of
     // the rejection loop, and the rejection loop asserts each graph actually REJECTS (not
     // `Ok|Err(Validation)`), so the blanket test can no longer mask a silent-acceptance
@@ -806,7 +806,7 @@ fn every_rejection_path_returns_instead_of_panicking() {
     for g in &acceptance {
         match export(g) {
             Ok(_) => {}
-            Err(CxfError::Validation(diags)) => panic!(
+            Err(CxfError::Validation { diagnostics: diags }) => panic!(
                 "expected an acceptance shape to export, but it rejected: {:?}",
                 diags
             ),
@@ -814,7 +814,7 @@ fn every_rejection_path_returns_instead_of_panicking() {
         }
     }
 
-    // Rejection shapes: every one must return `Err(Validation(_))` (not `Ok`). The OOR external
+    // Rejection shapes: every one must return `Err(Validation { .. })` (not `Ok`). The OOR external
     // input (slice a) is in this list — a silent `continue` deletion would make it `Ok`, caught
     // here, where the old `Ok|Err(Validation)` blanket would have masked it. Enum-carrying graphs
     // are here only in their TOTALLY-deferred form: after R7 a partly enum-bearing graph defers
@@ -847,7 +847,7 @@ fn every_rejection_path_returns_instead_of_panicking() {
     ];
     for g in &rejections {
         match export(g) {
-            Err(CxfError::Validation(_)) => {}
+            Err(CxfError::Validation { .. }) => {}
             Ok(_) => panic!("a rejection shape was silently accepted (no diag) — {g:?}"),
             Err(other) => panic!("unexpected error shape for a rejection graph: {other:?}"),
         }

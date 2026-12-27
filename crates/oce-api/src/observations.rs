@@ -177,7 +177,9 @@ impl Engine {
         let id = self
             .io
             .resolve_output(point)
-            .ok_or_else(|| OcError::UnknownPoint(point.to_owned()))?;
+            .ok_or_else(|| OcError::UnknownPoint {
+                path: point.to_owned(),
+            })?;
         Ok(self.state.values[id.0 as usize].clone())
     }
 }

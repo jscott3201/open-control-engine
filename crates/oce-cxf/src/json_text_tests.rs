@@ -532,13 +532,13 @@ fn a_text_built_past_the_nesting_limit_fails_to_write_and_never_panics() {
     document.graph[0].other.insert("k", text.clone());
     assert!(matches!(
         crate::write_document(&document),
-        Err(crate::CxfError::Json(_))
+        Err(crate::CxfError::Json { .. })
     ));
     document.graph[0].other.remove("k");
     document.other.insert("k", text);
     assert!(matches!(
         crate::write_document(&document),
-        Err(crate::CxfError::Json(_))
+        Err(crate::CxfError::Json { .. })
     ));
 }
 

@@ -239,7 +239,7 @@ fn add_input_order_preserves_declared_bindings_and_misnamed_inputs_identify_both
     }
     let misnamed = COMPACT.replace(".u1", ".inLeft").replace(".u2", ".inRight");
     for bytes in documents::add_input_orders(&misnamed) {
-        let Err(oce_cxf::CxfError::Validation { 0: diagnostics, .. }) =
+        let Err(oce_cxf::CxfError::Validation { diagnostics, .. }) =
             import_cxf(&bytes, &ResolveOptions::default())
         else {
             panic!("unrecognized Add leaves must not bind positionally");
@@ -266,7 +266,7 @@ fn positional_markers_bind_only_at_their_own_indices_even_when_all_kinds_match()
         .as_array_mut()
         .unwrap()
         .reverse();
-    let Err(oce_cxf::CxfError::Validation { 0: diagnostics, .. }) = import_cxf(
+    let Err(oce_cxf::CxfError::Validation { diagnostics, .. }) = import_cxf(
         &serde_json::to_vec(&doc).unwrap(),
         &ResolveOptions::default(),
     ) else {
@@ -342,7 +342,7 @@ fn export_survivors_keep_nonlexical_vector_order_across_spellings() {
                 },
             ));
             assert!(
-                matches!(oce_cxf::export(&graph),Err(oce_cxf::CxfError::Validation { 0: d, .. }) if d[0].code==oce_diag::DiagCode::IoIdentityLoss)
+                matches!(oce_cxf::export(&graph),Err(oce_cxf::CxfError::Validation { diagnostics: d, .. }) if d[0].code==oce_diag::DiagCode::IoIdentityLoss)
             );
             graph.interface = None;
             let report = oce_cxf::export_with_report(&graph).unwrap();

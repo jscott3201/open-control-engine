@@ -53,8 +53,8 @@ pub struct Imported {
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ImportReport {
-    /// The source form read.
-    pub source: SourceForm,
+    /// The form of the document that was read.
+    pub form: SourceForm,
     /// Every property read and dropped.
     pub dropped: Vec<Dropped>,
     /// Every normalisation made.
@@ -64,10 +64,10 @@ pub struct ImportReport {
 }
 
 impl ImportReport {
-    /// An empty report for `source`.
-    pub fn new(source: SourceForm) -> Self {
+    /// An empty report for a document in `form`.
+    pub fn new(form: SourceForm) -> Self {
         Self {
-            source,
+            form,
             dropped: Vec::new(),
             normalised: Vec::new(),
             truncated: Vec::new(),

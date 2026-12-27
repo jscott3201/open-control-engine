@@ -37,7 +37,7 @@ impl ExecutionMode {
                 let index = match reason {
                     CheckedLoadError::EmptyExtremum { index, .. } => Some(index),
                     CheckedLoadError::Numeric {
-                        0:
+                        source:
                             NumericFault {
                                 origin: NumericOrigin::Block { index, .. },
                                 ..
@@ -81,13 +81,13 @@ impl Engine {
 
     pub(crate) fn execution_refusal(&self, error: CheckedFrameError) -> OcError {
         match error {
-            CheckedFrameError::Admission { 0: reason, .. } => self.frame_refusal(reason),
-            CheckedFrameError::Numeric { 0: fault, .. } => OcError::Numeric {
+            CheckedFrameError::Admission { source: reason, .. } => self.frame_refusal(reason),
+            CheckedFrameError::Numeric { source: fault, .. } => OcError::Numeric {
                 subject: self.numeric_subject(fault),
                 fault,
             },
             CheckedFrameError::WarningStorage { .. } => OcError::WarningStorage,
-            other => OcError::CheckedFrame(other),
+            other => OcError::CheckedFrame { source: other },
         }
     }
 }

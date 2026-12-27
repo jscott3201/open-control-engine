@@ -174,7 +174,7 @@ fn faults_in_either_pass_discard_writes_and_warnings_before_retry() {
         let mut bad = good.clone();
         bad[slot] = extreme;
         assert!(matches!(checked.execute_frame(2.0, &bad, &diagnostics),
-            Err(CheckedFrameError::Numeric(NumericFault { origin: NumericOrigin::Block { pass: observed, .. }, .. })) if observed == pass));
+            Err(CheckedFrameError::Numeric { source: NumericFault { origin: NumericOrigin::Block { pass: observed, .. }, .. } }) if observed == pass));
         assert_eq!(checked.candidate.discarded_warnings, (2, false));
         same_frame(&checked.live, &reference);
         assert_eq!(
@@ -225,7 +225,7 @@ fn repeated_warn_then_fault_reuses_the_warm_candidate_without_allocating() {
     let sink = CapturingDiagnostics::default();
     let bad = [Boolean(false), Real(1.0), Real(0.0), Real(3.0)];
     let first = checked.execute_frame(2.0, &bad, &sink);
-    assert!(matches!(first, Err(CheckedFrameError::Numeric(_))));
+    assert!(matches!(first, Err(CheckedFrameError::Numeric { .. })));
     assert_eq!(checked.candidate.discarded_warnings, (1, false));
     let storm = allocation_counter::measure(|| {
         for _ in 0..512 {
@@ -262,7 +262,7 @@ fn exhausted_warning_storage_discards_earlier_warnings_and_allows_retry() {
     bad[3] = Real(0.0);
     assert!(matches!(
         checked.execute_frame(2.0, &bad, &sink),
-        Err(CheckedFrameError::Numeric(_))
+        Err(CheckedFrameError::Numeric { .. })
     ));
     assert_eq!(checked.candidate.discarded_warnings, (1, true));
     assert_eq!(
@@ -342,7 +342,7 @@ fn a_custom_emitter_can_exhaust_records_or_text_but_a_numeric_fault_wins() {
         inputs[2] = Value::Real(0.0);
         assert!(matches!(
             checked.execute_frame(2.0, &inputs, &sink),
-            Err(CheckedFrameError::Numeric(_))
+            Err(CheckedFrameError::Numeric { .. })
         ));
         assert_eq!(
             checked.candidate.discarded_warnings,
@@ -378,15 +378,17 @@ fn unwinding_during_publication_never_replays_a_warning() {
     assert_eq!(checked.live.sequence(), 1); // committed before publication
     assert_eq!(
         checked.execute_frame(f64::NAN, &inputs, &Interrupt),
-        Err(CheckedFrameError::Admission(FrameRefusal::FrameTainted))
+        Err(CheckedFrameError::Admission {
+            source: FrameRefusal::FrameTainted
+        })
     );
     // The blob only restores words, which cannot clear taint. A fresh checked decode
     // installs a new live image and the workspace reserved for that image.
     assert_eq!(
         checked.restore_state_words(&[]),
-        Err(CheckedStateWordsError::Structural(
-            StateWordsRefusal::FrameTainted
-        ))
+        Err(CheckedStateWordsError::Structural {
+            source: StateWordsRefusal::FrameTainted
+        })
     );
     checked = CheckedExecutable::from_blob(&bytes).unwrap();
     let mut reference = Executable::from_blob(&bytes).unwrap();
@@ -418,7 +420,7 @@ fn restored_checkpoint_span_overflow_is_reported_in_the_same_emission() {
     checked.restore_state_words(&words).unwrap();
     assert!(
         matches!(checked.execute_frame(time, &inputs, &NoopDiagnostics),
-        Err(CheckedFrameError::Numeric(NumericFault { origin: NumericOrigin::Block { pass: NumericPass::Emit, site: NumericSite::Expression(site), .. }, .. })) if site == Expression::ElapsedWindows.into())
+        Err(CheckedFrameError::Numeric { source: NumericFault { origin: NumericOrigin::Block { pass: NumericPass::Emit, site: NumericSite::Expression(site), .. }, .. } }) if site == Expression::ElapsedWindows.into())
     );
     assert_eq!(checked.live.state_words(), words);
     assert_eq!(checked.live.sequence(), 1);
@@ -627,7 +629,7 @@ fn a_fault_in_any_pass_keeps_nothing_of_the_frame_and_names_the_pass() {
             log.lock().unwrap().clear();
             let inputs = faulting_inputs(5.0);
             let error = checked.execute_frame(4.0, &inputs, &sink).unwrap_err();
-            let CheckedFrameError::Numeric(fault) = error else {
+            let CheckedFrameError::Numeric { source: fault } = error else {
                 panic!("a numeric fault, got {error:?}");
             };
             assert_eq!(
@@ -689,5 +691,5 @@ fn a_skipped_advance_cannot_refuse_the_frame() {
     assert!(log.drain(..).all(|(pass, _)| pass != NumericPass::Advance));
     drop(log);
     let refused = checked.execute_frame(1.0, &inputs, &NoopDiagnostics);
-    assert!(matches!(refused, Err(CheckedFrameError::Numeric(_))));
+    assert!(matches!(refused, Err(CheckedFrameError::Numeric { .. })));
 }

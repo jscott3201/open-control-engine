@@ -12,7 +12,7 @@ fn import(document: &serde_json::Value) -> Result<ModelGraph, Vec<oce_diag::Diag
             assert!(report.is_empty(), "{report:?}");
             Ok(graph)
         }
-        Err(CxfError::Validation { 0: diagnostics, .. }) => Err(diagnostics),
+        Err(CxfError::Validation { diagnostics, .. }) => Err(diagnostics),
         Err(other) => panic!("expected validation result, got {other:?}"),
     }
 }
