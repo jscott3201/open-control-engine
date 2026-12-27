@@ -1,0 +1,175 @@
+{
+  "pages": [
+    {
+      "file": "guide/README.md",
+      "address": "/",
+      "layout": "start",
+      "description": "Run and test building control sequences from the terminal or inside a Rust host."
+    },
+    {
+      "pages": [
+        {
+          "label": "Build from source",
+          "file": "guide/install.md",
+          "address": "/start/install/",
+          "description": "Build the engine, CLI and examples from one checkout."
+        },
+        {
+          "label": "Test an economizer",
+          "file": "guide/sequence.md",
+          "address": "/start/sequence/",
+          "description": "Inspect a sequence with oce check and verify its enable signal against warm and cool outdoor air."
+        },
+        {
+          "label": "Edit and replay a sequence",
+          "file": "guide/workflow.md",
+          "address": "/start/workflow/",
+          "description": "Change an economizer threshold, validate the wiring, exchange CXF and test the switch’s memory."
+        },
+        {
+          "label": "Embed with Rust",
+          "file": "guide/rust.md",
+          "address": "/start/rust/",
+          "description": "Run the five-frame Quickstart and connect the same oce-api calls to your application."
+        }
+      ]
+    },
+    {
+      "label": "User guides",
+      "pages": [
+        {
+          "label": "Find an oce-api method",
+          "file": "guide/api.md",
+          "address": "/explore/api/",
+          "description": "Choose Rust facade calls for loading, inspecting, running, exporting and restoring a model."
+        },
+        {
+          "label": "Engine and host",
+          "file": "guide/design.md",
+          "address": "/explore/design/",
+          "description": "Trace a reading through load, scheduling, execution and host policy."
+        },
+        {
+          "label": "Library and ontology",
+          "file": "guide/library.md",
+          "address": "/explore/library/",
+          "description": "Read a fault rule, identify the right building signals and distinguish evidence from site suitability."
+        },
+        {
+          "label": "Release scope",
+          "file": "guide/scope.md",
+          "address": "/explore/scope/",
+          "description": "Identify what this release can do, its compatibility limits and the upgrade steps."
+        }
+      ]
+    },
+    {
+      "label": "Engineering and contribution",
+      "pages": [
+        {
+          "label": "Reference chapters",
+          "file": "guide/reference.md",
+          "address": "/reference/",
+          "description": "Read the contracts, execution model and verification evidence."
+        },
+        {
+          "label": "Design archive",
+          "file": "guide/archive.md",
+          "address": "/archive/",
+          "description": "Browse past engineering decisions, including the historical replay design."
+        }
+      ]
+    }
+  ],
+  "chapters": [
+    "README.md",
+    "status-and-roadmap.md",
+    "product-contract.md",
+    "complete-frame-contract.md",
+    "state-compatibility.md",
+    "compiled-schedule-blob.md",
+    "replay-record.md",
+    "authority-claims.md",
+    "facade-contracts.md",
+    "architecture.md",
+    "execution-profile.md",
+    "verification-evidence.md",
+    "strict-bit-evidence.md",
+    "cdl-coverage.md",
+    "cxf-round-trip.md",
+    "cxf-composite-subset.md",
+    "host-responsibilities.md",
+    "ci-and-the-gate.md",
+    "benchmarks.md"
+  ],
+  "archive": [
+    "design/port-names.md",
+    "design/compiled-schedule-blob.md",
+    "design/authoring-layer.md",
+    "design/check.md",
+    "design/replay.md",
+    "design/commissioning.md",
+    "design/funnel-window-time.md",
+    "design/diff.md",
+    "design/content-id.md",
+    "design/importer.md",
+    "design/conditional-instances.md",
+    "design/vocabulary.md",
+    "design/vectors.md",
+    "design/conformance-kit.md",
+    "design/vector-work-budget.md",
+    "design/vector-document-reuse.md",
+    "design/unit-spellings.md",
+    "design/reset-timing.md",
+    "design/pulse-event-inputs.md",
+    "design/same-composite-relations.md",
+    "design/sample-trigger-negative-start.md",
+    "design/stage-settled-state.md",
+    "design/restored-clock.md",
+    "design/stage-clock-policy.md",
+    "design/dwell-expiry-tolerance.md",
+    "design/periodic-sample-index.md",
+    "design/runtime-warnings.md",
+    "design/registry-index.md",
+    "design/internal-nonfinite.md"
+  ],
+  "files": [
+    "authority-claims.json",
+    "diagrams/architecture-seam.svg",
+    "diagrams/pipeline.svg",
+    "design/pulse-event-inputs/results.txt",
+    "design/pulse-event-inputs/simulate.py",
+    "design/pulse-event-inputs/om/InitPulse.mo",
+    "design/pulse-event-inputs/om/InitPulse_res.csv",
+    "design/pulse-event-inputs/om/PulseReview.mo",
+    "design/pulse-event-inputs/om/PulseReview.Pilot_res.csv",
+    "design/pulse-event-inputs/om/PulseSemantics.mo",
+    "design/pulse-event-inputs/om/PulseSemantics.Pilot_res.csv",
+    "design/pulse-event-inputs/om/SampleSemantics.mo",
+    "design/pulse-event-inputs/om/SampleSemantics.Pilot_res.csv",
+    "design/pulse-event-inputs/om/fires.py",
+    "design/pulse-event-inputs/om/results.txt",
+    "design/pulse-event-inputs/om/run.sh"
+  ],
+  "unpublished": [
+    "design/aligned-grid-steps.md",
+    "design/block-wise-hold.md",
+    "design/brick-binding.md",
+    "design/cdl-semantics-audit.md",
+    "design/connector-propagation.md",
+    "design/declared-frame-period.md",
+    "design/documentation-release.md",
+    "design/engine-state-snapshot.md",
+    "design/event-iteration.md",
+    "design/explicit-quantity-evidence.md",
+    "design/frame-cadence.md",
+    "design/io-inventory.md",
+    "design/observation.md",
+    "design/pid-anti-windup-discretisation.md",
+    "design/pid-held-input-step.md",
+    "design/semantic-records.md",
+    "design/state-verification.md",
+    "design/trend-gaps.md",
+    "design/vocabulary-curation.md"
+  ]
+}
