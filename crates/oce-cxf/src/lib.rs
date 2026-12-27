@@ -30,6 +30,8 @@ pub mod dto;
 mod dto_read;
 mod dto_read_objects;
 mod engineering;
+#[cfg(test)]
+mod error_texts_tests;
 mod excerpt;
 mod expand;
 mod export;

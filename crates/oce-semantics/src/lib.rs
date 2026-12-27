@@ -188,6 +188,16 @@ mod tests {
     const EFFECTIVE_METADATA_GOLDEN: &str =
         include_str!("tests/fixtures/golden/effective_metadata.txt");
 
+    /// Recorded before the field got its name (issue #1387).
+    #[test]
+    fn an_annotation_error_keeps_its_text_and_has_no_cause() {
+        let error = SemanticsError::Annotation {
+            0: "missing `]`".to_owned(),
+        };
+        assert_eq!(error.to_string(), "annotation parse error: missing `]`");
+        assert!(std::error::Error::source(&error).is_none());
+    }
+
     #[test]
     fn resolve_derives_effective_metadata_without_mutating_model() {
         let model = representative_model();

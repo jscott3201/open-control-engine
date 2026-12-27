@@ -173,6 +173,8 @@ use alloc::{boxed::Box, string::String, sync::Arc, vec, vec::Vec};
 
 use oce_model::{EnumClassId, Value, ValueType};
 
+#[cfg(test)]
+mod error_texts_tests;
 mod eval;
 mod eval_array;
 mod eval_array_builtins;

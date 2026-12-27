@@ -9,6 +9,7 @@ mod continuous_loop;
 mod continuous_loop_oracle;
 mod continuous_loop_work;
 mod edge_counter_feedthrough;
+mod error_texts;
 mod event_plan;
 mod feedthrough_stateful;
 mod frame_driver;

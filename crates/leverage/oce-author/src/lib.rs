@@ -35,6 +35,8 @@ mod builder;
 mod counted;
 mod emit;
 mod engineering;
+#[cfg(test)]
+mod error_texts_tests;
 mod guard;
 mod identifier;
 mod import;
