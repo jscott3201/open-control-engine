@@ -18,6 +18,7 @@ use oce_diag::{Diagnostic, has_errors};
 /// use oce_cxf::ValidationReport;
 /// fn inspect(row: ValidationReport) { let ValidationReport { .. } = row; }
 /// ```
+#[must_use = "the report can hold warnings about the document: read `diagnostics`"]
 #[non_exhaustive]
 #[derive(Clone, Debug, Default)]
 pub struct ValidationReport {

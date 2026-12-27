@@ -47,6 +47,14 @@ fn name(
 }
 
 #[test]
+fn a_layout_mismatch_names_the_side_and_its_count() {
+    assert_eq!(
+        mismatch(PortSide::Output, 3).to_string(),
+        "3 resolved output port(s) do not fit the class's declared connectors"
+    );
+}
+
+#[test]
 fn a_class_with_neither_names_nor_a_layout_is_no_layout() {
     let empty = ParamTable::default();
     assert_eq!(

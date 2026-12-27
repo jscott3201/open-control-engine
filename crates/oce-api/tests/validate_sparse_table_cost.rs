@@ -146,7 +146,10 @@ fn refused(bytes: &[u8]) -> (Vec<Diagnostic>, AllocationInfo) {
         .expect("measured")
         .expect_err("a table with absent cells is refused");
     assert!(
-        matches!(error, OcError::Validate(_) | OcError::LoadContext(_)),
+        matches!(
+            error,
+            OcError::Validate { .. } | OcError::LoadContext { .. }
+        ),
         "refused by the validator: {error:?}"
     );
     (error.all_diagnostics().cloned().collect(), info)

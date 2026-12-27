@@ -18,7 +18,7 @@ fn wide(path: &str, parameters: &[(&str, Value)]) -> Engine {
         }
     }
     let mut engine = Engine::new();
-    engine.load_cxf(&serde_json::to_vec(&doc).unwrap()).unwrap();
+    let _ = engine.load_cxf(&serde_json::to_vec(&doc).unwrap()).unwrap();
     engine
 }
 
@@ -250,7 +250,7 @@ fn sampled_counter() -> Engine {
         &[format!("{ROOT}.blk.trigger")],
     ));
     let mut engine = Engine::new();
-    engine.load_cxf(&serde_json::to_vec(&doc).unwrap()).unwrap();
+    let _ = engine.load_cxf(&serde_json::to_vec(&doc).unwrap()).unwrap();
     engine
 }
 

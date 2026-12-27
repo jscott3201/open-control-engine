@@ -101,7 +101,7 @@ fn import(doc: &Value) -> Result<(oce_model::ModelGraph, oce_cxf::ValidationRepo
 #[track_caller]
 fn assert_error_code(doc: &Value, code: DiagCode) -> Vec<Diagnostic> {
     match import(doc) {
-        Err(CxfError::Validation(diags)) => {
+        Err(CxfError::Validation { 0: diags, .. }) => {
             assert!(
                 diags.iter().any(|d| d.code == code && d.is_error()),
                 "expected an error diagnostic {code:?}, got {diags:#?}"
@@ -466,7 +466,7 @@ fn empty_graph_is_malformed_document() {
 fn invalid_json_is_a_json_error_not_a_panic() {
     let err = import_cxf(b"{ this is not json", &ResolveOptions::default()).unwrap_err();
     assert!(
-        matches!(err, CxfError::Json(_)),
+        matches!(err, CxfError::Json { .. }),
         "expected Json error, got {err:?}"
     );
 }
@@ -502,10 +502,10 @@ fn diagnostics_are_deterministically_ordered_across_imports() {
         "S231:isOfDataType": { "@id": "S231:Real" }
     }));
 
-    let CxfError::Validation(d1) = import(&doc).unwrap_err() else {
+    let CxfError::Validation { 0: d1, .. } = import(&doc).unwrap_err() else {
         panic!("expected Validation");
     };
-    let CxfError::Validation(d2) = import(&doc).unwrap_err() else {
+    let CxfError::Validation { 0: d2, .. } = import(&doc).unwrap_err() else {
         panic!("expected Validation");
     };
     assert_eq!(
@@ -592,7 +592,7 @@ fn deny_warnings_turns_the_analog_warning_into_a_failure() {
     opts.deny_warnings = true;
     let err = import_cxf(&serde_json::to_vec(&doc).unwrap(), &opts).unwrap_err();
     assert!(
-        matches!(err, CxfError::Validation(_)),
+        matches!(err, CxfError::Validation { .. }),
         "deny_warnings must fail on a warning: {err:?}"
     );
 }
@@ -652,7 +652,7 @@ fn structural_diagnostics_sort_by_ascending_connector_id() {
         }));
     }
     let doc = json!({ "@context": { "S231": "http://data.ashrae.org/S231#" }, "@graph": graph });
-    let CxfError::Validation(diags) = import(&doc).unwrap_err() else {
+    let CxfError::Validation { 0: diags, .. } = import(&doc).unwrap_err() else {
         panic!("expected Validation");
     };
     let subjects: Vec<&str> = diags
@@ -836,7 +836,8 @@ fn modelica_key_ban_matches_bare_and_iri_prefixed_forms() {
 fn unknown_vendor_keys_pass_through_without_a_non_subset_reject() {
     let mut doc = base();
     node_mut(&mut doc, ".c2")["S231:vendorAnnotation"] = json!("lossless passthrough");
-    import(&doc).expect("a vendor-extension key must not be rejected as a non-subset construct");
+    let _ = import(&doc)
+        .expect("a vendor-extension key must not be rejected as a non-subset construct");
 }
 
 /// An array-valued parameter on a composite is outside this CXF lowering subset and must be

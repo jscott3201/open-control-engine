@@ -251,10 +251,10 @@ fn write_io(
         let size = crate::json::wire_string_len(&raw);
         *written += size;
         if size > oce_api::engineering::MAX_SUBJECT || *written > oce_api::engineering::MAX_TOTAL {
-            return Err(refuse(oce_api::engineering::IoError {
-                kind: crate::IoFaultKind::Limit,
-                field: "bytes",
-            }));
+            return Err(refuse(oce_api::engineering::IoError::new(
+                crate::IoFaultKind::Limit,
+                "bytes",
+            )));
         }
         entries.push((oce_api::engineering::PROPERTY.into(), Json::Str(raw)));
     }

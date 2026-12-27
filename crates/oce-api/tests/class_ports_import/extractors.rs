@@ -48,7 +48,7 @@ fn loaded_extractors_refuse_empty_vectors_and_identify_both_clamps() {
             &[("y", kind)],
         );
         let error = engine.load_cxf(empty.as_bytes()).unwrap_err();
-        let oce_api::OcError::Validate(refusal) = error else {
+        let oce_api::OcError::Validate { 0: refusal, .. } = error else {
             panic!("{class}: expected a validation refusal, got {error:?}");
         };
         let [diagnostic] = refusal.diagnostics.as_slice() else {
@@ -77,7 +77,7 @@ fn loaded_extractors_refuse_empty_vectors_and_identify_both_clamps() {
                     _ => {}
                 }
             }
-            engine.load_cxf(&serde_json::to_vec(&doc).unwrap()).unwrap();
+            let _ = engine.load_cxf(&serde_json::to_vec(&doc).unwrap()).unwrap();
             let plan = engine.prepare_frame(0.0, &[]).unwrap();
             let frame = engine.execute_frame(plan).unwrap();
             assert!(

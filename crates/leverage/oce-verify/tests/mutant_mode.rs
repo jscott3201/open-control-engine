@@ -137,7 +137,7 @@ fn each_entry_records_the_mutants_digest_and_content_id() {
             format!("fnv1a128:{:032x}", reference_hash(bytes))
         );
         let mut engine = oce_api::Engine::new();
-        engine.load_cxf(bytes).expect("the mutant loads");
+        let _ = engine.load_cxf(bytes).expect("the mutant loads");
         assert_eq!(
             entry.content_id,
             engine.content_id().expect("an id").to_string()

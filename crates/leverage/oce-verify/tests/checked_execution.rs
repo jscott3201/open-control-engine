@@ -401,7 +401,7 @@ fn a_subject_only_checked_refuses_to_load_is_an_error_that_names_the_mode() {
     // `Pulse` seeds its output with amplitude + offset, an infinity: a Checked engine has no
     // initial state to start from, so there is no run to put in a receipt.
     let pulse = subject("pulse");
-    Engine::with_execution_mode(ExecutionMode::Reference)
+    let _ = Engine::with_execution_mode(ExecutionMode::Reference)
         .load_cxf(&pulse)
         .expect("Reference execution loads it");
     let error = refused(&set_of(&named("s", "", "")), &pulse);

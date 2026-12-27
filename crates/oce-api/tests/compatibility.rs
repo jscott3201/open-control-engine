@@ -24,7 +24,7 @@ fn canonical_public_facts_match_the_hand_assembled_golden_and_repeat() {
 fn a_refused_export_does_not_withhold_the_content_line() {
     // The id names the loaded model, so a model whose export is refused still binds a receipt.
     let mut engine = Engine::new();
-    engine.load_cxf(DEFERRED).unwrap();
+    let _ = engine.load_cxf(DEFERRED).unwrap();
     assert_eq!(
         engine.export_cxf().unwrap_err().diagnostics()[0].code,
         oce_diag::DiagCode::IoIdentityLoss
@@ -94,7 +94,7 @@ fn content_receipts_match_the_hand_assembled_golden_and_repeat() {
     let expected = include_str!("fixtures/compatibility_export.txt");
     for _ in 0..3 {
         let mut engine = Engine::new();
-        engine.load_cxf(MINIMAL).unwrap();
+        let _ = engine.load_cxf(MINIMAL).unwrap();
         let minted = engine.content_id().unwrap();
         let descriptor = CompatibilityDescriptor::current(Some(&minted));
         assert_eq!(descriptor.to_string(), expected);
@@ -130,7 +130,7 @@ fn absent_present_and_changed_content_ids_have_distinct_typed_outcomes() {
     engine
         .set_param("http://example.org#MinLoop.con.k", Value::Real(3.0))
         .unwrap();
-    engine.resume().unwrap();
+    let _ = engine.resume().unwrap();
     let after = CompatibilityDescriptor::current(Some(&engine.content_id().unwrap()));
     assert_eq!(before.check_compatible(&after), Err(ContentIdMismatch));
     assert_eq!(after.check_compatible(&before), Err(ContentIdMismatch));
@@ -142,7 +142,7 @@ fn absent_present_and_changed_content_ids_have_distinct_typed_outcomes() {
 #[test]
 fn descriptor_capture_preserves_state_and_survives_id_and_engine_lifetimes() {
     let mut engine = Engine::new();
-    engine.load_cxf(MINIMAL).unwrap();
+    let _ = engine.load_cxf(MINIMAL).unwrap();
     let snapshot = engine.state_snapshot().unwrap();
     let id = engine.content_id().unwrap();
     let captured = CompatibilityDescriptor::current(Some(&id));
@@ -164,7 +164,7 @@ fn descriptor_capture_preserves_state_and_survives_id_and_engine_lifetimes() {
         Ok(()),
         "state and sequence are excluded"
     );
-    engine.load_cxf(MINIMAL).unwrap();
+    let _ = engine.load_cxf(MINIMAL).unwrap();
     let after_reload = CompatibilityDescriptor::current(Some(&engine.content_id().unwrap()));
     assert_eq!(
         captured.check_compatible(&after_reload),
@@ -180,7 +180,7 @@ fn descriptor_capture_preserves_state_and_survives_id_and_engine_lifetimes() {
 #[test]
 fn a_stored_content_line_parses_back_to_the_same_receipt() {
     let mut engine = Engine::new();
-    engine.load_cxf(MINIMAL).unwrap();
+    let _ = engine.load_cxf(MINIMAL).unwrap();
     let reference = CompatibilityDescriptor::current(Some(&engine.content_id().unwrap()));
     let text = reference.to_string();
     let line = text.lines().last().unwrap();

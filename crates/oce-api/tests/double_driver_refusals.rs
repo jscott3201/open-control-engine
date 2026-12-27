@@ -57,7 +57,7 @@ fn bytes(document: &Json) -> Vec<u8> {
 fn refusal(bytes: &[u8]) -> Vec<(String, Option<String>, String)> {
     match Engine::new().load_cxf(bytes) {
         Ok((report, _)) => panic!("expected a refusal, loaded with {:?}", report.warnings),
-        Err(error @ OcError::Cxf(_)) => error
+        Err(error @ OcError::Cxf { .. }) => error
             .diagnostics()
             .iter()
             .map(|d| {

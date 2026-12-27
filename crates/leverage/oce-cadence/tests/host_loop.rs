@@ -32,7 +32,7 @@ impl Host {
     /// A new process: it loads the model, restores `saved` if it has one, and makes a new tracker.
     fn start(cadence: Cadence, saved: Option<&EngineCheckpoint>) -> Self {
         let mut engine = Engine::new();
-        engine.load_cxf(MODEL).unwrap();
+        let _ = engine.load_cxf(MODEL).unwrap();
         if let Some(saved) = saved {
             engine.restore_checkpoint(saved).unwrap();
         }

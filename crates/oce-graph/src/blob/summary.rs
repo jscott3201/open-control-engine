@@ -58,6 +58,7 @@ use super::{
 /// use oce_graph::blob::Summary;
 /// fn inspect(row: Summary<'_>) { let Summary { .. } = row; }
 /// ```
+#[must_use = "the summary can hold the refusal of a blob that this build does not accept: read `decode_refusal`"]
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Summary<'a> {

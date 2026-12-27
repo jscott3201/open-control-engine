@@ -56,7 +56,7 @@ pub(crate) fn try_load(bytes: &[u8]) -> Option<Engine> {
 /// Load `bytes`, which must load.
 pub(crate) fn load(bytes: &[u8]) -> Engine {
     let mut engine = Engine::new();
-    engine
+    let _ = engine
         .load_cxf(bytes)
         .unwrap_or_else(|error| panic!("document refused: {error:?}"));
     engine

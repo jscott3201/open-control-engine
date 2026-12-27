@@ -137,12 +137,15 @@ fn a_changed_class_signature_hash_is_reported_where_the_decoder_refuses_the_blob
         let mut changed = bytes.clone();
         changed[at] ^= 1;
         rechecksum(&mut changed);
-        let refusal = Some(BlobError::ClassSignatureMismatch {
-            class: 0,
-            expected: hash,
-            found: hash ^ 1,
-        });
-        assert_eq!(decode(&changed).err(), refusal, "{name}");
+        let refusal = decode(&changed).err();
+        assert!(
+            matches!(
+                refusal,
+                Some(BlobError::ClassSignatureMismatch { class: 0, expected, found, .. })
+                    if (expected, found) == (hash, hash ^ 1)
+            ),
+            "{name}: {refusal:?}"
+        );
         let summary = inspect(&changed).unwrap_or_else(|err| panic!("{name}: {err:?}"));
         assert_eq!(summary.classes[0].signature_hash, hash ^ 1, "{name}");
         // The summary carries the decoder's refusal, where the original carried none.
@@ -192,9 +195,12 @@ fn bytes_the_structural_pass_refuses_have_no_summary() {
     let mut unknown = one_class.clone();
     unknown[at] = b'~';
     rechecksum(&mut unknown);
-    let refusal = Some(BlobError::UnknownClass { class: 0 });
+    let refusal = decode(&unknown).err();
+    assert!(
+        matches!(refusal, Some(BlobError::UnknownClass { class: 0, .. })),
+        "{refusal:?}"
+    );
     assert_eq!(inspect(&unknown).err(), refusal);
-    assert_eq!(decode(&unknown).err(), refusal);
 }
 
 #[test]

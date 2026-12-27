@@ -64,8 +64,9 @@ pub(super) fn write(plan: &Plan<'_>) -> Result<Vec<u8>, CxfError> {
     debug_assert_eq!(out.capacity(), size);
     if annotated {
         // Flattening can expand parameter and reference lists, identities
-        // and expression work. Require actual reader admission before release.
-        crate::import_cxf(&out, &crate::ResolveOptions::default())?;
+        // and expression work. Require actual reader admission before release. Its warnings are
+        // about the document that the caller imported, whose import gave them.
+        let _ = crate::import_cxf(&out, &crate::ResolveOptions::default())?;
     }
     Ok(out)
 }

@@ -52,7 +52,7 @@ fn exported(engine: &Engine) -> (usize, usize, AllocationInfo) {
 /// One export of `graph` by `oce_cxf`, measured, after a warm-up export of the minimal loop.
 fn exported_graph(graph: &ModelGraph) -> (Result<usize, CxfError>, AllocationInfo) {
     let (model, _) = import_cxf(MODEL.as_bytes(), &ResolveOptions::default()).expect("reads");
-    export_with_report(&model).expect("the model exports");
+    let _ = export_with_report(&model).expect("the model exports");
     let mut report = None;
     let info = measure(|| report = Some(export_with_report(graph)));
     (
@@ -67,7 +67,7 @@ fn exported_graph(graph: &ModelGraph) -> (Result<usize, CxfError>, AllocationInf
 /// A `MatrixGain` of `rows` by `cols` under `root`, loaded through the facade.
 fn gain(root: &str, rows: usize, cols: usize) -> Engine {
     let mut engine = Engine::new();
-    engine
+    let _ = engine
         .load_cxf(&rooted_gain(root, rows, cols))
         .expect("the gain loads");
     engine
@@ -79,7 +79,7 @@ fn a_gain_exports_at_about_the_bytes_it_writes() {
     // most an eighth, and grows by about the bytes an element writes, 102.
     // [measured: 420,886 / 838,890 / 1,667,236 bytes at peaks of 449,338 / 882,190 / 1,723,336,
     // 104 bytes an element; before, peaks of 14,693,743 / 29,371,687 / 58,704,353]
-    Engine::new().load_cxf(MODEL.as_bytes()).expect("loads");
+    let _ = Engine::new().load_cxf(MODEL.as_bytes()).expect("loads");
     let mut peaks = Vec::new();
     for (rows, cols) in [(64, 64), (64, 128), (128, 128)] {
         let (bytes, capacity, info) = exported(&gain("http://example.org#M", rows, cols));
@@ -169,7 +169,7 @@ fn the_plan_holds_a_fixed_size_for_each_parameter_whatever_its_blocks_iri() {
     let mut peaks = Vec::new();
     for iri_bytes in [1_024, 4_096, 16_384] {
         let (result, info) = exported_graph(&one_block(iri_bytes, 1_024, true));
-        let Err(CxfError::Validation(diagnostics)) = result else {
+        let Err(CxfError::Validation { 0: diagnostics, .. }) = result else {
             panic!("the export is refused: {result:?}");
         };
         assert_eq!(diagnostics.len(), 1);
@@ -449,12 +449,12 @@ fn instances_sharing_short_parameter_nodes_write_their_iri_once_per_parameter_an
     // 4,202,420 / 8,403,876 / 16,806,788 (1.001); before, peaks of 12,302,932 / 24,604,424 /
     // 49,207,408 (2.93), and 1.407 with the document written one node at a time but the plan
     // holding a copy of each id]
-    Engine::new().load_cxf(MODEL.as_bytes()).expect("loads");
+    let _ = Engine::new().load_cxf(MODEL.as_bytes()).expect("loads");
     let iri = 32 * 1024;
     let mut sizes = Vec::new();
     for count in [4, 8, 16] {
         let mut engine = Engine::new();
-        engine
+        let _ = engine
             .load_cxf(&pid_instances(count, iri, true))
             .expect("the instances load");
         let (bytes, capacity, info) = exported(&engine);
@@ -473,7 +473,7 @@ fn instances_sharing_short_parameter_nodes_write_their_iri_once_per_parameter_an
     );
     // The same document with every IRI spelled out exports the same bytes.
     let mut engine = Engine::new();
-    engine
+    let _ = engine
         .load_cxf(&pid_instances(4, iri, false))
         .expect("the instances load");
     assert_eq!(exported(&engine).0, sizes[0]);

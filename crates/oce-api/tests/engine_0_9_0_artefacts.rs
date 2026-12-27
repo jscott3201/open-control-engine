@@ -8,6 +8,7 @@
 //! `bd8c52bc4561239a5a98d48d555b9f1fd18e267bed508922f3337f593ff7d7ae`.
 //! Neither fixture is re-blessed.
 
+use crate::expected_error::expected;
 use oce_api::{EngineStateError, EngineStateSnapshot, EngineVersion, OcError};
 use oce_graph::blob::{BlobError, ENGINE_VERSION, Executable, crc32c, decode};
 
@@ -27,13 +28,15 @@ fn release_blob_is_refused_by_its_engine_version() {
     let blob = include_bytes!("fixtures/blob_engine_0_9_0.oceb");
     let (body, crc) = blob.split_at(blob.len() - 4);
     assert_eq!(crc, crc32c(body).to_le_bytes());
-    let mismatch = BlobError::EngineVersionMismatch {
+    let mismatch = expected!(BlobError::EngineVersionMismatch {
         found: RELEASE,
         expected: ENGINE_VERSION,
-    };
-    assert_eq!(decode(blob).err(), Some(mismatch));
-    assert_eq!(Executable::from_blob(blob).err(), Some(mismatch));
-    assert!(matches!(oce_api::inspect_blob(blob), Err(OcError::Blob(e)) if e == mismatch));
+    });
+    assert_eq!(decode(blob).err(), mismatch);
+    assert_eq!(Executable::from_blob(blob).err(), mismatch);
+    assert!(
+        matches!(oce_api::inspect_blob(blob), Err(OcError::Blob { 0: e, .. }) if e == mismatch)
+    );
 }
 
 #[test]
@@ -42,14 +45,14 @@ fn release_snapshot_is_refused_before_restore_changes_the_target() {
     assert_eq!(trailer(&bytes), computed_trailer(&bytes));
     assert!(matches!(
         EngineStateSnapshot::from_bytes(&bytes),
-        Err(EngineStateError::EngineVersionMismatch { found, expected })
+        Err(EngineStateError::EngineVersionMismatch { found, expected, .. })
             if found == RELEASE && expected == ENGINE_VERSION
     ));
     let mut target = loaded();
     let before = target.state_snapshot().unwrap();
     assert!(matches!(
         restore_from_bytes(&mut target, &bytes),
-        Err(OcError::State(EngineStateError::EngineVersionMismatch { found, expected }))
+        Err(OcError::State { 0: EngineStateError::EngineVersionMismatch { found, expected, .. }, .. })
             if found == RELEASE && expected == ENGINE_VERSION
     ));
     assert_eq!(

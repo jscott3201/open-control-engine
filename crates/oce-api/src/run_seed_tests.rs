@@ -13,7 +13,7 @@ fn load(mode: ExecutionMode, bytes: &[u8]) -> Engine {
     let mut engine = Engine::with_execution_mode(mode);
     engine.set_cxf_byte_limit(bytes.len()).unwrap();
     engine.set_non_finite_input_policy(NonFiniteInputPolicy::Admit);
-    engine.load_cxf(bytes).unwrap();
+    let _ = engine.load_cxf(bytes).unwrap();
     engine
 }
 
@@ -79,7 +79,7 @@ fn tick(engine: &mut Engine, t: f64) -> CompletedFrame {
 #[test]
 fn unloaded_engine_can_still_load_after_refusal() {
     let mut engine = refused(Engine::new());
-    engine.load_cxf(LOOP).unwrap();
+    let _ = engine.load_cxf(LOOP).unwrap();
     seed(engine);
 }
 
@@ -94,7 +94,7 @@ fn accepted_run_keeps_its_state_and_sequence_even_across_reload() {
         before.as_bytes()
     );
     assert_eq!(tick(&mut engine, 2.0).sequence(), 2);
-    engine.load_cxf(LOOP).unwrap();
+    let _ = engine.load_cxf(LOOP).unwrap();
     assert!(engine.prev_t.is_none() && engine.durable_restore_ready);
     assert_eq!(tick(&mut refused(engine), 0.0).sequence(), 3);
 }
@@ -133,7 +133,7 @@ fn halted_engine_can_resume_cleanly_after_dropping_a_plan() {
     engine.halt().unwrap();
     let mut engine = refused(engine);
     assert_eq!(engine.mode(), RunMode::Halted);
-    engine.resume().unwrap();
+    let _ = engine.resume().unwrap();
     seed(engine);
 }
 
@@ -145,7 +145,7 @@ fn pending_edit_survives_refusal_and_dirty_resume_consumes_readiness() {
     let mut engine = refused(engine);
     assert!(engine.params_dirty);
     assert!(engine.get_param(PARAM).unwrap().bit_eq(&Value::Real(3.0)));
-    engine.resume().unwrap();
+    let _ = engine.resume().unwrap();
     assert_eq!(tick(&mut refused(engine), 0.0).sequence(), 1);
 }
 
@@ -265,7 +265,7 @@ fn dirty_resume_detaches_only_the_edited_child() {
         assert!(Arc::ptr_eq(&b.model, &seed.model));
         a.halt().unwrap();
         a.set_param(PARAM, Value::Real(3.0)).unwrap();
-        a.resume().unwrap();
+        let _ = a.resume().unwrap();
         assert!(!Arc::ptr_eq(&a.model, &seed.model));
         tick(&mut a, 10.0);
         assert_eq!(original, Arc::as_ptr(&seed.model));
@@ -315,12 +315,12 @@ fn children_share_one_program_until_an_edit_detaches_the_graph_or_a_reload_repla
         // children does not mean equal parameters: only one graph does.
         a.halt().unwrap();
         a.set_param(PARAM, Value::Real(3.0)).unwrap();
-        a.resume().unwrap();
+        let _ = a.resume().unwrap();
         let later = seed.fresh_engine().unwrap();
         assert_eq!(shared(&a, &b), (false, SHARED));
         assert_eq!(shared(&later, &b), (true, SHARED));
 
-        a.load_cxf(LOOP).unwrap();
+        let _ = a.load_cxf(LOOP).unwrap();
         assert_eq!(shared(&a, &b), (false, [false; 4]));
         assert_eq!(shared(&seed.fresh_engine().unwrap(), &b), (true, SHARED));
     }
@@ -329,7 +329,7 @@ fn children_share_one_program_until_an_edit_detaches_the_graph_or_a_reload_repla
 fn edit(engine: &mut Engine, value: f64) {
     engine.halt().unwrap();
     engine.set_param(PARAM, Value::Real(value)).unwrap();
-    engine.resume().unwrap();
+    let _ = engine.resume().unwrap();
 }
 
 #[test]
@@ -368,7 +368,7 @@ fn graph_pointers_do_not_follow_staged_edits_and_detach_without_a_new_value() {
 
         // Two graphs, one set of parameters: the resume detaches for any staged edit.
         a.set_param(PARAM, authored).unwrap();
-        a.resume().unwrap();
+        let _ = a.resume().unwrap();
         assert!(!Arc::ptr_eq(&a.model, &b.model));
         assert_eq!(a.content_id().unwrap(), b.content_id().unwrap());
     }
@@ -391,7 +391,7 @@ fn after_sibling_edit(mode: ExecutionMode) -> Engine {
     let mut first = seed.fresh_engine().unwrap();
     first.halt().unwrap();
     first.set_param(PARAM, Value::Real(3.0)).unwrap();
-    first.resume().unwrap();
+    let _ = first.resume().unwrap();
     tick(&mut first, 10.0);
     seed.fresh_engine().unwrap()
 }
@@ -531,7 +531,7 @@ fn inherited_limit_refuses_one_extra_byte_before_reload() {
         assert!(
             matches!(child.load_cxf(&padded), Err(OcError::CxfTooLarge { limit_bytes, .. }) if limit_bytes == LOOP.len())
         );
-        child.load_cxf(LOOP).unwrap();
+        let _ = child.load_cxf(LOOP).unwrap();
     }
 }
 

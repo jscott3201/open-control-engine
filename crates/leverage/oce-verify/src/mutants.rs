@@ -397,7 +397,7 @@ fn scoring_seed(bytes: &[u8], place: &str) -> Result<bind::Document, VerifyError
     let mut engine = Engine::with_execution_mode(ExecutionMode::Reference);
     #[cfg(test)]
     crate::reuse_tests::loaded(bytes);
-    engine
+    let _ = engine
         .load_cxf(bytes)
         .map_err(|error| bind::setup_failed(place, "a fresh load of the mutant", &error))?;
     bind::Document::new(

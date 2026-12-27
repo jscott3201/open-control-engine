@@ -70,7 +70,13 @@ fn out_of_range_integer_parameter_bindings_refuse_the_load() {
             ))
             .expect_err(expression);
         assert!(
-            matches!(&error, OcError::Cxf(oce_cxf::CxfError::Validation(_))),
+            matches!(
+                &error,
+                OcError::Cxf {
+                    0: oce_cxf::CxfError::Validation { .. },
+                    ..
+                }
+            ),
             "{expression}: {error:?}"
         );
         assert_eq!(
@@ -106,7 +112,7 @@ fn in_range_integer_and_finite_inf_alias_arithmetic_load_bit_exactly() {
         ("-Modelica.Constants.inf", f64::MIN),
     ] {
         let mut engine = Engine::new();
-        engine
+        let _ = engine
             .load_cxf(&with(
                 MODEL.as_bytes(),
                 GAIN_K,

@@ -14,6 +14,7 @@ use crate::blob_hostile_bytes::{WORKED_COUNTS, rich as rich_golden};
 use crate::blob_image;
 use crate::blob_refusal_precedence::{Defect, REFUSAL_ORDER, refusal, with_defects};
 use crate::blob_summary_facts;
+use crate::expected_error::expected;
 
 use blob_corpus::{FIXTURES, golden};
 use blob_image::{Image, VType, Val, rechecksum, reseal};
@@ -82,13 +83,14 @@ fn against_the_decoder(bytes: &[u8], what: &str) -> Verdict {
                 assert_eq!(refusal, Some(later), "{what}: the decoder's own refusal");
                 Verdict::SummarisedAsWritten
             }
-            Err(BlobError::UnknownClass { class }) => {
+            Err(BlobError::UnknownClass { class, .. }) => {
                 assert_further_on(Reached::Class(class), later, what);
                 Verdict::RefusedFurtherOn
             }
             Err(BlobError::InstanceMismatch {
                 block,
                 field: InstanceField::ClassIndex,
+                ..
             }) => {
                 assert_further_on(Reached::Block(block), later, what);
                 Verdict::RefusedFurtherOn
@@ -152,6 +154,7 @@ fn refused_as_malformed(bytes: &[u8], fault: MalformedFault, what: &str) -> u32 
         Err(BlobError::Malformed {
             offset,
             fault: found,
+            ..
         }) => {
             assert_eq!(found, fault, "{what}");
             offset
@@ -229,7 +232,7 @@ fn header_defects_are_the_decoders_refusals_in_the_decoders_order() {
     let mut oversized = vec![0u8; MAX_BLOB_BYTES + 1];
     assert_eq!(
         summarise(&oversized),
-        Err(BlobError::TooLarge {
+        expected!(BlobError::TooLarge {
             length: MAX_BLOB_BYTES as u64 + 1,
             limit: MAX_BLOB_BYTES as u64
         })
@@ -237,7 +240,7 @@ fn header_defects_are_the_decoders_refusals_in_the_decoders_order() {
     oversized.pop();
     assert_eq!(
         summarise(&oversized),
-        Err(BlobError::Malformed {
+        expected!(BlobError::Malformed {
             offset: 0,
             fault: MalformedFault::BadMagic
         })
@@ -262,7 +265,7 @@ fn header_defects_are_the_decoders_refusals_in_the_decoders_order() {
             }
             assert_eq!(
                 summarise(&format),
-                Err(BlobError::UnsupportedFormat {
+                expected!(BlobError::UnsupportedFormat {
                     found: version,
                     supported: 1
                 })
@@ -311,7 +314,7 @@ fn header_defects_are_the_decoders_refusals_in_the_decoders_order() {
         assert!(
             matches!(
                 summarise(&flipped),
-                Err(BlobError::IntegrityMismatch { stored, computed }) if stored != computed
+                Err(BlobError::IntegrityMismatch { stored, computed, .. }) if stored != computed
             ),
             "{what}"
         );
@@ -322,7 +325,7 @@ fn header_defects_are_the_decoders_refusals_in_the_decoders_order() {
     rechecksum(&mut profile);
     assert_eq!(
         summarise(&profile),
-        Err(BlobError::UnsupportedProfile {
+        expected!(BlobError::UnsupportedProfile {
             found: 2,
             supported: 1
         })
@@ -336,7 +339,10 @@ fn header_defects_are_the_decoders_refusals_in_the_decoders_order() {
         let mut flagged = bytes.clone();
         flagged[14..16].copy_from_slice(&flags.to_le_bytes());
         rechecksum(&mut flagged);
-        assert_eq!(summarise(&flagged), Err(BlobError::NonzeroFlags { flags }));
+        assert_eq!(
+            summarise(&flagged),
+            expected!(BlobError::NonzeroFlags { flags })
+        );
         assert_eq!(against_the_decoder(&flagged, "flags"), Verdict::SameRefusal);
     }
 }
@@ -349,11 +355,7 @@ fn of_every_two_header_defects_the_summary_reports_the_one_the_decoder_reports()
     let valid = golden(WORKED);
     for (index, &earlier) in REFUSAL_ORDER.iter().enumerate() {
         let alone = with_defects(&valid, &[earlier]);
-        assert_eq!(
-            summarise(&alone),
-            Err(refusal(earlier, &alone)),
-            "{earlier:?}"
-        );
+        assert_eq!(summarise(&alone), refusal(earlier, &alone), "{earlier:?}");
         for &later in &REFUSAL_ORDER[index + 1..] {
             if matches!(
                 (earlier, later),
@@ -363,16 +365,8 @@ fn of_every_two_header_defects_the_summary_reports_the_one_the_decoder_reports()
             }
             let bytes = with_defects(&valid, &[earlier, later]);
             let expected = refusal(earlier, &bytes);
-            assert_eq!(
-                summarise(&bytes),
-                Err(expected),
-                "{earlier:?} with {later:?}"
-            );
-            assert_eq!(
-                decode(&bytes).err(),
-                Some(expected),
-                "{earlier:?} with {later:?}"
-            );
+            assert_eq!(summarise(&bytes), expected, "{earlier:?} with {later:?}");
+            assert_eq!(decode(&bytes).err(), expected, "{earlier:?} with {later:?}");
         }
     }
 }
@@ -575,14 +569,14 @@ fn a_summary_refusal_further_on_in_the_table_is_told_from_the_decoders_earlier_o
     let bytes = image.to_bytes();
     assert_eq!(
         decode(&bytes).err(),
-        Some(BlobError::InstanceMismatch {
+        expected!(BlobError::InstanceMismatch {
             block: 0,
             field: InstanceField::Kind
         })
     );
     assert_eq!(
         summarise(&bytes),
-        Err(BlobError::InstanceMismatch {
+        expected!(BlobError::InstanceMismatch {
             block: 1,
             field: InstanceField::ClassIndex
         })
@@ -602,7 +596,10 @@ fn a_summary_refusal_further_on_in_the_table_is_told_from_the_decoders_earlier_o
         decode(&bytes),
         Err(BlobError::ClassSignatureMismatch { class: 0, .. })
     ));
-    assert_eq!(summarise(&bytes), Err(BlobError::UnknownClass { class: 1 }));
+    assert_eq!(
+        summarise(&bytes),
+        expected!(BlobError::UnknownClass { class: 1 })
+    );
     assert_eq!(
         against_the_decoder(&bytes, "hash, then unregistered class"),
         Verdict::RefusedFurtherOn
@@ -614,23 +611,29 @@ fn a_summary_refusal_further_on_in_the_table_is_told_from_the_decoders_earlier_o
 fn a_summary_refusal_where_the_decoder_had_passed_every_block_fails_the_comparison() {
     // The control for `assert_further_on`: a decoder refusal from after the instance loop leaves
     // the summary nothing to refuse, so a summary refusal beside it is a disagreement.
-    assert_further_on(
-        Reached::Block(0),
-        BlobError::UndrivenInput { connector: 1 },
-        "control",
+    let mut image = crate::blob_models::chain();
+    image.connections.clear();
+    let decoder = decode(&image.to_bytes()).err().unwrap();
+    assert_eq!(
+        decoder,
+        expected!(BlobError::UndrivenInput { connector: 1 })
     );
+    assert_further_on(Reached::Block(0), decoder, "control");
 }
 
 #[test]
 #[should_panic(expected = "equal place")]
 fn a_summary_refusal_at_the_decoders_own_place_fails_the_comparison() {
     assert!(Reached::Class(3) < Reached::Block(0));
-    assert_further_on(
-        Reached::Block(2),
-        BlobError::NonFiniteParameter {
-            block: 2,
+    let mut image = crate::blob_models::chain();
+    image.instances[0].params[0].1 = Val::real(f64::NAN);
+    let decoder = decode(&image.to_bytes()).err().unwrap();
+    assert_eq!(
+        decoder,
+        expected!(BlobError::NonFiniteParameter {
+            block: 0,
             parameter: 0,
-        },
-        "equal place",
+        })
     );
+    assert_further_on(Reached::Block(0), decoder, "equal place");
 }

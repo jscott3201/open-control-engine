@@ -269,20 +269,21 @@ fn compare_warnings(named: &[crate::AssertEvent], actual: &[crate::AssertEvent])
 fn refusal_key(refusal: &FrameRefusal) -> String {
     match refusal {
         FrameRefusal::FrameTainted => "FrameTainted".into(),
-        FrameRefusal::NonFiniteTime { now } => format!("NonFiniteTime {:x}", now.to_bits()),
+        FrameRefusal::NonFiniteTime { now, .. } => format!("NonFiniteTime {:x}", now.to_bits()),
         FrameRefusal::TimeOutOfRange { now, .. } => format!("TimeOutOfRange {:x}", now.to_bits()),
-        FrameRefusal::TimeRegression { now, prev } => {
+        FrameRefusal::TimeRegression { now, prev, .. } => {
             format!("TimeRegression {:x} {:x}", now.to_bits(), prev.to_bits())
         }
         FrameRefusal::NonFiniteTimeStep { now, .. } => format!("TimeStep {:x}", now.to_bits()),
-        FrameRefusal::ModelTimeUnrepresentable { now } => {
+        FrameRefusal::ModelTimeUnrepresentable { now, .. } => {
             format!("Unrepresentable {:x}", now.to_bits())
         }
         FrameRefusal::InputCount { .. } => "InputCount".into(),
-        FrameRefusal::InputType { slot } => format!("InputType {slot}"),
-        FrameRefusal::InputNonFinite { slot } => format!("InputNonFinite {slot}"),
-        FrameRefusal::InputDomain { slot } => format!("InputDomain {slot}"),
+        FrameRefusal::InputType { slot, .. } => format!("InputType {slot}"),
+        FrameRefusal::InputNonFinite { slot, .. } => format!("InputNonFinite {slot}"),
+        FrameRefusal::InputDomain { slot, .. } => format!("InputDomain {slot}"),
         FrameRefusal::SequenceExhausted => "SequenceExhausted".into(),
+        other => format!("core-only {other:?}"),
     }
 }
 
@@ -402,7 +403,7 @@ fn drive(
             execution_mode: crate::ExecutionMode::Reference,
             frame_period: period,
         });
-        engine.load_cxf(&cxf).unwrap();
+        let _ = engine.load_cxf(&cxf).unwrap();
         engine
     });
     let slots = slotted.frame_slots().unwrap();

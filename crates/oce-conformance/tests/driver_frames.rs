@@ -203,20 +203,20 @@ fn invalid_uniform_step_and_time_bounds_refuse_before_comparison() {
                 t_stop: 1.0,
                 step
             }),
-            Err(DriverError::Engine(OcError::Load { .. }))
+            Err(DriverError::InvalidStep(refused)) if refused.to_bits() == step.to_bits()
         ));
     }
     for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
         for (t_start, t_stop) in [(bad, 1.0), (0.0, bad)] {
             assert!(
                 matches!(drive(DriveCadence::Uniform { t_start, t_stop, step: 1.0 }),
-                Err(DriverError::Engine(OcError::NonFiniteTime { now })) if now.to_bits() == bad.to_bits())
+                Err(DriverError::NonFiniteBound(bound)) if bound.to_bits() == bad.to_bits())
             );
         }
     }
     assert!(
         matches!(drive(DriveCadence::Uniform { t_start: 1.0, t_stop: 0.0, step: 1.0 }),
-        Err(DriverError::Engine(OcError::TimeRegression { now, prev })) if now.to_bits() == 0 && prev.to_bits() == 1.0_f64.to_bits())
+        Err(DriverError::ReversedBounds { t_start, t_stop }) if t_stop.to_bits() == 0 && t_start.to_bits() == 1.0_f64.to_bits())
     );
 }
 
@@ -266,7 +266,7 @@ fn default_integer_domain_is_not_widened_by_either_driver_cadence() {
                 },
             );
             assert!(
-                matches!(result, Err(DriverError::Engine(OcError::InputDomain(ref path))) if path == &integer),
+                matches!(result, Err(DriverError::Engine(OcError::InputDomain { 0: ref path, .. })) if path == &integer),
                 "{result:?}"
             );
         }

@@ -15,7 +15,7 @@ fn reject_context(context: Value) -> Vec<Diagnostic> {
     });
     let bytes = serde_json::to_vec(&document).expect("serializable test document");
     match import_cxf(&bytes, &ResolveOptions::default()) {
-        Err(CxfError::Validation(diags)) => diags,
+        Err(CxfError::Validation { 0: diags, .. }) => diags,
         Err(other) => panic!("unexpected import failure: {other:?}"),
         Ok(_) => panic!("@import must refuse before identity expansion"),
     }

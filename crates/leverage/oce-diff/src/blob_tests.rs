@@ -4,7 +4,7 @@
 //! error the facade documents it never returns are reached here. The public entry's tests are
 //! `tests/blob_*.rs`.
 
-use oce_api::{BlobError, ContentId, FramePeriod, MalformedFault, OcError};
+use oce_api::{BlobError, ContentId, FramePeriod, OcError};
 
 use super::{
     BlobSide, ClassChange, Equality, Instance, class_changes, content_id, initial_state, refused,
@@ -183,13 +183,18 @@ fn aligned_lists_differ_by_state_length_or_crc_at_any_position() {
     );
 }
 
+/// Why the facade reads no summary from `bytes`.
+fn refusal_of(bytes: &[u8]) -> BlobError {
+    match oce_api::inspect_blob(bytes).unwrap_err() {
+        OcError::Blob { 0: refusal, .. } => refusal,
+        other => panic!("expected a blob refusal, got {other:?}"),
+    }
+}
+
 #[test]
 fn a_blob_refusal_is_unreadable_blob_and_any_other_error_is_kept_as_itself() {
-    let refusal = BlobError::Malformed {
-        offset: 0,
-        fault: MalformedFault::Truncated,
-    };
-    let error = refused(Side::Head, OcError::Blob(refusal));
+    let refusal = refusal_of(b"");
+    let error = refused(Side::Head, refusal.into());
     assert_eq!(
         error,
         crate::DiffError::UnreadableBlob {
@@ -203,12 +208,14 @@ fn a_blob_refusal_is_unreadable_blob_and_any_other_error_is_kept_as_itself() {
         "head: the blob has no summary: malformed blob at byte 0: Truncated"
     );
 
-    let error = refused(Side::Base, OcError::InputDomain("p".to_owned()));
+    let other = OcError::StalePreparedFrame;
+    let message = other.to_string();
+    let error = refused(Side::Base, other);
     assert_eq!(
         error,
         crate::DiffError::UnexpectedRefusal {
             side: Side::Base,
-            message: "input value outside declared domain for 'p'".to_owned()
+            message
         }
     );
     assert_eq!(error.code(), "unexpected-refusal");
@@ -237,7 +244,7 @@ fn a_side_is_written_as_accepted_and_its_content_id() {
     let refused = BlobSide {
         content_id: None,
         frame_period: None,
-        decode_refusal: Some(BlobError::UnusedClass { class: 3 }),
+        decode_refusal: Some(refusal_of(b"")),
     };
     assert!(!refused.accepted());
     assert_eq!(

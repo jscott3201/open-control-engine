@@ -5,6 +5,7 @@
 //! text spelling converts exactly as the loader does; and each refusal has its exact code, in the
 //! wire reader, the text parser, the builder and the validator.
 
+use crate::expected_error::expected;
 use crate::support;
 
 use oce_api::{PointDirection, Value};
@@ -464,10 +465,10 @@ fn the_builder_refuses_a_non_finite_bound() {
             .expect_err("refused");
         assert_eq!(
             error,
-            BuildError::NonFiniteBound {
+            expected!(BuildError::NonFiniteBound {
                 name: "u".to_owned(),
                 side
-            }
+            })
         );
         assert!(error.to_string().contains("non-finite-bound"), "{error}");
         assert!(SequenceBuilder::new("s").and_then(|s| s.output(b)).is_err());

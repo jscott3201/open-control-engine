@@ -77,7 +77,7 @@ fn frames() -> Vec<[f64; 5]> {
 fn engine(step: f64) -> Vec<f64> {
     let frames = frames();
     let mut engine = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
-    engine
+    let _ = engine
         .load_cxf(build_cxf(&RAMP).as_bytes())
         .expect("the block loads");
     // The model's root connectors, which the frame reports.

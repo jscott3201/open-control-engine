@@ -29,7 +29,7 @@ fn sat_reset_inputs(t: f64) -> [(&'static str, Value); 2] {
 #[test]
 fn selected_g36_outputs_match_the_independent_outputs_snapshot_path() {
     let mut engine = Engine::new();
-    engine
+    let _ = engine
         .load_cxf(AHU_SAT_RESET.as_bytes())
         .expect("G36 fixture loads");
     let internal_ids: HashSet<ConnectorId> = engine
@@ -250,10 +250,11 @@ fn internal_inspection_does_not_expand_committed_boundary_receipts() {
 #[test]
 fn identical_engines_produce_bit_identical_selected_snapshots() {
     let mut left = Engine::new();
-    left.load_cxf(AHU_SAT_RESET.as_bytes())
+    let _ = left
+        .load_cxf(AHU_SAT_RESET.as_bytes())
         .expect("left engine loads");
     let mut right = Engine::new();
-    right
+    let _ = right
         .load_cxf(AHU_SAT_RESET.as_bytes())
         .expect("right engine loads");
     let paths = crate::engine::out_connector_paths(&left.model);

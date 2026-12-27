@@ -10,7 +10,7 @@ use oce_api::{Engine, ExecutionMode};
 
 fn load(bytes: &[u8]) -> Engine {
     let mut engine = Engine::with_execution_mode(ExecutionMode::Reference);
-    engine.load_cxf(bytes).unwrap();
+    let _ = engine.load_cxf(bytes).unwrap();
     engine
 }
 

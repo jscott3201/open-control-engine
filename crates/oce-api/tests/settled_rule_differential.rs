@@ -236,7 +236,7 @@ fn model(consumer: Consumer, c: &[Vec<[bool; 4]>], frames: &[Inputs], plain: boo
 fn engine_run(g: &Graph, times: &[f64], frames: &[Inputs]) -> Vec<Vec<f64>> {
     let (text, outputs) = document(g);
     let mut engine = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
-    engine
+    let _ = engine
         .load_cxf(text.as_bytes())
         .unwrap_or_else(|e| panic!("the generated graph loads: {e:?}\n{text}"));
     let mut out = vec![Vec::new(); outputs.len()];

@@ -34,7 +34,7 @@ fn refused(target: &mut Engine, image: &SnapshotImage, sound: &SnapshotImage) ->
 
 fn loaded(mode: ExecutionMode) -> Engine {
     let mut engine = Engine::with_execution_mode(mode);
-    engine.load_cxf(MINIMAL_LOOP).unwrap();
+    let _ = engine.load_cxf(MINIMAL_LOOP).unwrap();
     engine
 }
 

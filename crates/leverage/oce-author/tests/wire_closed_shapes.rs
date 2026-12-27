@@ -11,6 +11,7 @@
 
 use std::collections::BTreeSet;
 
+use crate::expected_error::expected;
 use crate::support;
 
 use oce_author::{WIRE_SCHEMA, WireError, from_wire_str};
@@ -352,11 +353,11 @@ fn the_refusal_is_placed_at_the_value_it_names() {
     // `"originSubject": [` is column 24 of line 23.
     assert_eq!(
         error,
-        WireError::WrongType {
+        expected!(WireError::WrongType {
             detail: "invalid type: sequence, expected an OriginSubject object".to_owned(),
             path: "inputs[0].originSubject".to_owned(),
             at: oce_author::Location::new(23, 23),
-        }
+        })
     );
     assert_eq!(
         error.to_string(),

@@ -51,11 +51,11 @@ fn listed_by(leaves: usize, text: &str) -> Vec<u8> {
 
 /// One read of `bytes`, measured: its diagnostics and what it requested.
 fn refused(bytes: &[u8]) -> (Vec<Diagnostic>, AllocationInfo) {
-    import_cxf(MODEL.as_bytes(), &ResolveOptions::default()).expect("the model reads");
+    let _ = import_cxf(MODEL.as_bytes(), &ResolveOptions::default()).expect("the model reads");
     let mut result = None;
     let info = measure(|| result = Some(import_cxf(bytes, &ResolveOptions::default())));
     match result.expect("the read ran") {
-        Err(CxfError::Validation(diagnostics)) => (diagnostics, info),
+        Err(CxfError::Validation { 0: diagnostics, .. }) => (diagnostics, info),
         Err(other) => panic!("not a validation refusal: {other}"),
         Ok(_) => panic!("the document read"),
     }

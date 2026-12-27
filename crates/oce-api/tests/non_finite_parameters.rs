@@ -44,7 +44,13 @@ fn assert_refused_as_non_finite(bytes: &[u8], case: &str) {
         .expect_err(&format!("{case}: a non-finite gain must refuse the load"));
     // The resolver refuses while grounding (issue #362), before flattening or validation.
     assert!(
-        matches!(&error, OcError::Cxf(oce_cxf::CxfError::Validation(_))),
+        matches!(
+            &error,
+            OcError::Cxf {
+                0: oce_cxf::CxfError::Validation { .. },
+                ..
+            }
+        ),
         "{case}: {error:?}"
     );
     let all: Vec<_> = error.all_diagnostics().collect();
@@ -119,7 +125,13 @@ fn bare_json_overflow_literal_is_refused_before_grounding() {
     bytes = mutated.into_bytes();
     let error = Engine::new().load_cxf(&bytes).unwrap_err();
     assert!(
-        matches!(&error, OcError::Cxf(oce_cxf::CxfError::Json(_))),
+        matches!(
+            &error,
+            OcError::Cxf {
+                0: oce_cxf::CxfError::Json { .. },
+                ..
+            }
+        ),
         "{error:?}"
     );
 }
@@ -198,7 +210,7 @@ fn non_finite_load_failure_receipt_is_pinned() {
 #[test]
 fn set_param_refuses_non_finite_gain_and_leaves_the_engine_usable() {
     let mut engine = Engine::new();
-    engine.load_cxf(MODEL.as_bytes()).unwrap();
+    let _ = engine.load_cxf(MODEL.as_bytes()).unwrap();
     engine.halt().unwrap();
     for value in [f64::NAN, -f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
         let error = engine
@@ -233,7 +245,7 @@ fn set_param_refuses_non_finite_gain_and_leaves_the_engine_usable() {
         );
     }
     engine.set_param(GAIN_K_PATH, Value::Real(0.5)).unwrap();
-    engine.resume().unwrap();
+    let _ = engine.resume().unwrap();
     assert_eq!(engine.mode(), RunMode::Running);
     let plan = engine
         .prepare_frame(

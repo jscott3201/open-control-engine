@@ -36,6 +36,7 @@
 //!   of another program, which differs at the block's state length, and its first seven words,
 //!   written into this build's capture, by the state contract's equality on the condition word.
 
+use crate::expected_error::expected;
 use oce_api::{Engine, EngineStateError, EngineStateSnapshot, EngineVersion, OcError};
 use oce_graph::blob::{BlobError, ENGINE_VERSION, Executable, FORMAT_VERSION, decode};
 
@@ -150,20 +151,20 @@ fn release_0_6_0_blob_is_refused_by_its_engine_version() {
     assert_ne!(ENGINE_0_6_0, ENGINE_VERSION);
     assert_eq!(
         decode(RELEASE_0_6_0).err(),
-        Some(BlobError::EngineVersionMismatch {
+        expected!(BlobError::EngineVersionMismatch {
             found: ENGINE_0_6_0,
             expected: ENGINE_VERSION,
         })
     );
     assert!(matches!(
         Executable::from_blob(RELEASE_0_6_0),
-        Err(BlobError::EngineVersionMismatch { found, expected })
+        Err(BlobError::EngineVersionMismatch { found, expected, .. })
             if found == ENGINE_0_6_0 && expected == ENGINE_VERSION
     ));
     // The facade's summary reader refuses it the same way: it describes no other version's bytes.
     assert!(matches!(
         oce_api::inspect_blob(RELEASE_0_6_0),
-        Err(OcError::Blob(BlobError::EngineVersionMismatch { found, expected }))
+        Err(OcError::Blob { 0: BlobError::EngineVersionMismatch { found, expected, .. }, .. })
             if found == ENGINE_0_6_0 && expected == ENGINE_VERSION
     ));
 }
@@ -211,7 +212,7 @@ fn release_0_6_0_blob_damaged_after_its_version_field_is_still_refused_by_its_ve
     ] {
         assert_eq!(
             decode(&bytes).err(),
-            Some(BlobError::EngineVersionMismatch {
+            expected!(BlobError::EngineVersionMismatch {
                 found: ENGINE_0_6_0,
                 expected: ENGINE_VERSION,
             }),
@@ -247,7 +248,9 @@ fn release_0_6_0_snapshot_is_sound_in_every_respect_but_its_engine_version() {
 fn release_0_6_0_snapshot_is_refused_by_its_engine_version() {
     assert_ne!(ENGINE_0_6_0, ENGINE_VERSION);
     match EngineStateSnapshot::from_bytes(&release_0_6_0_snapshot()) {
-        Err(EngineStateError::EngineVersionMismatch { found, expected }) => {
+        Err(EngineStateError::EngineVersionMismatch {
+            found, expected, ..
+        }) => {
             assert_eq!((found, expected), (ENGINE_0_6_0, ENGINE_VERSION));
         }
         Err(other) => panic!("expected EngineVersionMismatch, got {other:?}"),
@@ -260,7 +263,13 @@ fn host_restore_path_stops_at_decode_for_the_release_0_6_0_snapshot() {
     let mut target = loaded();
     let at_load = target.state_snapshot().unwrap().into_bytes();
     match restore_from_bytes(&mut target, &release_0_6_0_snapshot()) {
-        Err(OcError::State(EngineStateError::EngineVersionMismatch { found, expected })) => {
+        Err(OcError::State {
+            0:
+                EngineStateError::EngineVersionMismatch {
+                    found, expected, ..
+                },
+            ..
+        }) => {
             assert_eq!((found, expected), (ENGINE_0_6_0, ENGINE_VERSION));
         }
         other => panic!("expected EngineVersionMismatch, got {other:?}"),
@@ -302,7 +311,9 @@ fn release_0_6_0_snapshot_with_only_its_version_bytes_edited_fails_its_trailer_t
     let mut edited = release_0_6_0_snapshot();
     edited[VERSION_FIELD].copy_from_slice(&version_field(ENGINE_VERSION));
     match EngineStateSnapshot::from_bytes(&edited) {
-        Err(EngineStateError::IntegrityMismatch { expected, found }) => assert_eq!(
+        Err(EngineStateError::IntegrityMismatch {
+            expected, found, ..
+        }) => assert_eq!(
             (expected, found),
             (computed_trailer(&edited), trailer(&edited))
         ),
@@ -335,7 +346,13 @@ fn release_0_6_0_stage_snapshot_is_sound_and_refused_by_its_engine_version() {
     let mut target = stage_settled_state::loaded();
     let at_load = target.state_snapshot().unwrap().into_bytes();
     match restore_from_bytes(&mut target, &bytes) {
-        Err(OcError::State(EngineStateError::EngineVersionMismatch { found, expected })) => {
+        Err(OcError::State {
+            0:
+                EngineStateError::EngineVersionMismatch {
+                    found, expected, ..
+                },
+            ..
+        }) => {
             assert_eq!((found, expected), (ENGINE_0_6_0, ENGINE_VERSION));
         }
         other => panic!("expected EngineVersionMismatch, got {other:?}"),
@@ -389,7 +406,10 @@ fn release_0_6_0_stage_words_under_this_version_are_refused_by_length_then_by_th
     reseal(&mut carried);
     assert_ne!(trailer(&carried), trailer(&captured));
     match restore_from_bytes(&mut target, &carried) {
-        Err(OcError::State(EngineStateError::InvalidBlockState { block, detail })) => {
+        Err(OcError::State {
+            0: EngineStateError::InvalidBlockState { block, detail, .. },
+            ..
+        }) => {
             assert!(block.ends_with("stage_settled.sta"), "{block}");
             assert!(detail.contains("when-condition word"), "{detail}");
         }

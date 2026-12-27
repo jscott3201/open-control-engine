@@ -11,7 +11,7 @@ const ENUM_DEFERRAL: &str = include_str!("../fixtures/enum_deferral_miniature.js
 fn assert_import_diagnostic(document: JsonValue, expected: Diagnostic) {
     let bytes = serde_json::to_vec(&document).expect("document serializes");
     match import_cxf(&bytes, &ResolveOptions::default()) {
-        Err(CxfError::Validation(diagnostics)) => assert_eq!(diagnostics, vec![expected]),
+        Err(CxfError::Validation { 0: diagnostics, .. }) => assert_eq!(diagnostics, vec![expected]),
         other => panic!("expected one validation diagnostic, got {other:?}"),
     }
 }
@@ -162,7 +162,7 @@ fn refused_connector_alias_parses_malformed_attrs_once() {
 
     let bytes = serde_json::to_vec(&document).expect("document serializes");
     let diagnostics = match import_cxf(&bytes, &ResolveOptions::default()) {
-        Err(CxfError::Validation(diagnostics)) => diagnostics,
+        Err(CxfError::Validation { 0: diagnostics, .. }) => diagnostics,
         other => panic!("expected validation diagnostics, got {other:?}"),
     };
     assert_eq!(
@@ -325,7 +325,7 @@ fn only_an_identity_the_export_spells_collides_with_a_boundary_input() {
             .replace(&format!("{add}."), &format!("{block}."));
         match import_cxf(text.as_bytes(), &ResolveOptions::default()) {
             Ok(_) => false,
-            Err(CxfError::Validation(diagnostics)) => {
+            Err(CxfError::Validation { 0: diagnostics, .. }) => {
                 assert_eq!(
                     diagnostics,
                     vec![
@@ -460,7 +460,7 @@ fn surviving_boundary_can_reuse_identity_minted_only_by_a_deferred_owner() {
 
 fn export_diagnostics(graph: &oce_model::ModelGraph) -> Vec<Diagnostic> {
     match export(graph) {
-        Err(CxfError::Validation(diagnostics)) => diagnostics,
+        Err(CxfError::Validation { 0: diagnostics, .. }) => diagnostics,
         other => panic!("expected export validation diagnostics, got {other:?}"),
     }
 }
@@ -679,7 +679,7 @@ fn blocks_sharing_an_instance_iri_are_each_checked_for_a_colliding_boundary_inpu
         ]);
         let bytes = serde_json::to_vec(&document).expect("document serializes");
         let diagnostics = match import_cxf(&bytes, &ResolveOptions::default()) {
-            Err(CxfError::Validation(diagnostics)) => diagnostics,
+            Err(CxfError::Validation { 0: diagnostics, .. }) => diagnostics,
             other => panic!("{alias}: {other:?}"),
         };
         assert_eq!(

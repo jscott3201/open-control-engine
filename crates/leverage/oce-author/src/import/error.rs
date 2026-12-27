@@ -36,23 +36,27 @@ impl SourceForm {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StrictJson {
     /// The bytes are not UTF-8; carries the offset of the first bad byte.
+    #[non_exhaustive]
     NotUtf8 {
         /// Byte offset.
         offset: usize,
     },
     /// An object writes one key twice (`serde_json` would keep the last value).
+    #[non_exhaustive]
     DuplicateKey {
         /// The repeated key (a bounded, escaped excerpt for CXF).
         key: String,
     },
     /// An integer token (no fraction or exponent) outside the `i64` range (`serde_json` would
     /// keep a `u64` or read a longer token as a float).
+    #[non_exhaustive]
     IntegerOutOfRange {
         /// The token as written.
         token: String,
     },
     /// Anything else `serde_json` refuses: broken syntax, a number that overflows binary64, or
     /// nesting past its recursion limit (128).
+    #[non_exhaustive]
     Syntax {
         /// What the parser found.
         detail: String,
@@ -78,16 +82,19 @@ impl fmt::Display for StrictJson {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Limit {
     /// Objects and arrays nest deeper than `limit` levels.
+    #[non_exhaustive]
     Depth {
         /// The limit.
         limit: usize,
     },
     /// A list has more than `limit` entries.
+    #[non_exhaustive]
     ListLength {
         /// The limit.
         limit: usize,
     },
     /// A string is longer than `limit` bytes (UTF-8, after unescaping).
+    #[non_exhaustive]
     StringLength {
         /// The limit.
         limit: usize,
@@ -111,6 +118,7 @@ impl fmt::Display for Limit {
 pub enum ImportErrorKind {
     /// Above [`oce_api::MAX_CXF_BYTES`] (CXF) or [`crate::MAX_WIRE_BYTES`] (v0), checked before
     /// parsing.
+    #[non_exhaustive]
     TooLarge {
         /// The document size in bytes.
         bytes: usize,
@@ -118,10 +126,13 @@ pub enum ImportErrorKind {
         limit: usize,
     },
     /// The strict reader refused the bytes.
+    #[non_exhaustive]
     NotStrictJson(StrictJson),
     /// A v0 depth, list length or string length bound.
+    #[non_exhaustive]
     LimitExceeded(Limit),
     /// A property, top-level key or `@context` term the form does not define.
+    #[non_exhaustive]
     UnknownKey {
         /// The key (a bounded, escaped excerpt for CXF).
         key: String,
@@ -129,6 +140,7 @@ pub enum ImportErrorKind {
     /// A CXF `@context` that spells the S231 vocabulary in a namespace other than the one the
     /// engine reads: `S231` bound to another IRI, or any term bound to the namespace written
     /// through release 0.4.0.
+    #[non_exhaustive]
     NamespaceMismatch {
         /// A bounded, escaped excerpt of the `@context` term.
         term: String,
@@ -138,6 +150,7 @@ pub enum ImportErrorKind {
         expected: &'static str,
     },
     /// A required key is absent (a v0 key, a value-less parameter, a node without `@id`).
+    #[non_exhaustive]
     MissingKey {
         /// The key.
         key: String,
@@ -145,6 +158,7 @@ pub enum ImportErrorKind {
     /// A value of the wrong shape or spelling, including an invisible context binding
     /// or typing token, a blank, padded or invisible-bearing term, or a `unit`, `quantity`
     /// or `displayUnit` on an Integer or Boolean parameter.
+    #[non_exhaustive]
     WrongShape {
         /// The offending key, `@context.<term>` for an invisible binding, or `document` at the root.
         key: String,
@@ -154,6 +168,7 @@ pub enum ImportErrorKind {
     /// A node `@id` is declared twice.
     DuplicateId,
     /// A reference to no node, or to a node outside the root's IRI.
+    #[non_exhaustive]
     Unresolved {
         /// A bounded, escaped excerpt of the IRI that does not resolve.
         reference: String,
@@ -180,11 +195,13 @@ pub enum ImportErrorKind {
     /// `unit`, `quantity`, `displayUnit`, `min`, `max` or `nominal` on a block port, a unit or
     /// display unit under any spelling the engine reads among them (`qudt:hasUnit`,
     /// `S231:hasUnit`, `S231:hasDisplayUnit`).
+    #[non_exhaustive]
     PortAttribute {
         /// The attribute, as written (`S231:max`, `qudt:hasUnit`).
         attribute: String,
     },
     /// `nominal` or `unbounded` on a boundary.
+    #[non_exhaustive]
     ConnectorAttribute {
         /// The attribute, as written (`S231:nominal`).
         attribute: String,
@@ -192,6 +209,7 @@ pub enum ImportErrorKind {
     /// One property written under two spellings on one node (`S231:unit` beside
     /// `qudt:hasUnit`), whether or not the two values agree: neither is chosen, as the engine
     /// chooses neither (issue #631).
+    #[non_exhaustive]
     TwoSpellings {
         /// The property, by the engine's own key (`S231:unit`, `S231:displayUnit`).
         property: &'static str,
@@ -221,10 +239,12 @@ pub enum ImportErrorKind {
     /// A v0 connection without exactly one `->`.
     MalformedConnection,
     /// A boundary record failed the shared codec.
+    #[non_exhaustive]
     Record(crate::RecordFault),
     /// The reserved property is aliased or outside a boundary declaration.
     SemanticPlacement,
     /// Engineering settings failed admission.
+    #[non_exhaustive]
     Io(crate::IoFault),
 }
 

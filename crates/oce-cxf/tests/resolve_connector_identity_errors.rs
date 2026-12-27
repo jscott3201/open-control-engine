@@ -9,7 +9,7 @@ const FIXTURE: &str = include_str!("fixtures/minimal_loop.jsonld");
 fn diagnostics(document: &Value) -> Vec<oce_diag::Diagnostic> {
     let bytes = serde_json::to_vec(document).expect("document serializes");
     match import_cxf(&bytes, &ResolveOptions::default()) {
-        Err(CxfError::Validation(diagnostics)) => diagnostics,
+        Err(CxfError::Validation { 0: diagnostics, .. }) => diagnostics,
         other => panic!("expected validation diagnostics, got {other:?}"),
     }
 }

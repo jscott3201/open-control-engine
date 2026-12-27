@@ -22,9 +22,10 @@
 //! through it, pinned here.
 
 use oce_api::{DiagCode, Engine};
-use oce_author::{ImportErrorKind, ImportOptions, import_cxf};
+use oce_author::{ImportError, ImportErrorKind, ImportOptions, import_cxf};
 use serde_json::{Value as Json, json};
 
+use crate::expected_error::{Expected, expected};
 use crate::support::fixture;
 
 const S231: &str = "http://data.ashrae.org/S231#";
@@ -98,22 +99,22 @@ fn with(mut doc: Json, id: &str, key: &str, value: Json) -> Json {
     doc
 }
 
-/// The importer's refusal of `doc`: its subject and kind.
-fn importer_refusal(doc: &Json) -> (String, ImportErrorKind) {
+/// The importer's refusal of `doc`.
+fn importer_refusal(doc: &Json) -> ImportError {
     let bytes = serde_json::to_vec(doc).expect("serialize");
     match import_cxf(&bytes, &ImportOptions::new()) {
-        Err(error) => (error.subject, error.kind),
+        Err(error) => error,
         Ok(_) => panic!("expected a refusal, but it imported"),
     }
 }
 
-fn unknown_key(subject: &str, key: &str) -> (String, ImportErrorKind) {
-    (
-        subject.to_owned(),
-        ImportErrorKind::UnknownKey {
+fn unknown_key(subject: &str, key: &str) -> Expected<ImportError> {
+    expected!(ImportError {
+        subject: subject.to_owned(),
+        kind: expected!(ImportErrorKind::UnknownKey {
             key: key.replace('\t', "\\u{0009}"),
-        },
-    )
+        }),
+    })
 }
 
 /// Every error of the engine's refusal of `doc`, as `(code, subject)`; it must refuse.
@@ -149,8 +150,8 @@ fn the_golden_loads_and_imports_under_the_contexts_the_probes_start_from() {
     // the importer admits here, so each refusal below is the key's.
     for context in [unbound_context(), context_binding(QUDT_HASH)] {
         let bytes = serde_json::to_vec(&document(context)).expect("serialize");
-        import_cxf(&bytes, &ImportOptions::new()).expect("the golden imports");
-        Engine::new().load_cxf(&bytes).expect("the golden loads");
+        let _ = import_cxf(&bytes, &ImportOptions::new()).expect("the golden imports");
+        let _ = Engine::new().load_cxf(&bytes).expect("the golden loads");
     }
 }
 
@@ -227,7 +228,7 @@ fn a_near_miss_binding_alone_loads_but_a_connector_kind_through_it_refuses() {
     // Only the authoring importer rejects the unused context term.
     let identity = |doc: &Json| {
         let mut engine = Engine::new();
-        engine
+        let _ = engine
             .load_cxf(&serde_json::to_vec(doc).expect("serialize"))
             .unwrap_or_else(|error| panic!("the engine loads it: {error}"));
         crate::support::cxf::identity(&engine)

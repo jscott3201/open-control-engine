@@ -6,8 +6,12 @@
 //! naming no port, a block whose ports cannot be named). That is the only way to the unnamed
 //! block, which the facade spells `b<id>` (issue #701, owner-accepted).
 
+#[path = "../../../../tests/expected_error.rs"]
+mod expected_error;
 mod support;
+expected_error::comparable!(oce_diff::DiffError);
 
+use expected_error::expected;
 use oce_api::{Engine, Topology};
 use oce_diff::{
     DiffError, DiffOptions, Note, Side, diff_topology, diff_topology_with_ids, render_text,
@@ -76,11 +80,13 @@ fn moved(name: &str) -> Loaded {
 fn a_block_outside_the_root_is_refused_on_the_side_it_is_on() {
     let good = load(&emitted(&plant()));
     let bad = moved("sel");
-    let outside = |side| DiffError::OutsideRoot {
-        side,
-        root: "urn:oce:author:chw_plant_reset".to_owned(),
-        path: "http://other.org#chw_plant_reset.sel".to_owned(),
-        delimiter: None,
+    let outside = |side| {
+        expected!(DiffError::OutsideRoot {
+            side,
+            root: "urn:oce:author:chw_plant_reset".to_owned(),
+            path: "http://other.org#chw_plant_reset.sel".to_owned(),
+            delimiter: None,
+        })
     };
     assert_eq!(refusal(&bad.topology, &good.topology), outside(Side::Base));
     assert_eq!(refusal(&good.topology, &bad.topology), outside(Side::Head));
@@ -278,11 +284,11 @@ fn a_block_whose_ports_cannot_be_named_is_refused() {
         for (side, base, head) in [(Side::Base, &bad, &good), (Side::Head, &good, &bad)] {
             assert_eq!(
                 refusal(base, head),
-                DiffError::UnresolvedPorts {
+                expected!(DiffError::UnresolvedPorts {
                     side,
                     block: "urn:oce:author:chw_plant_reset.sel".to_owned(),
                     class: bad.blocks[4].class_iri.to_string(),
-                },
+                }),
                 "{what}"
             );
         }
@@ -307,41 +313,6 @@ fn the_refusal_codes_are_pinned() {
             "unreadable-blob",
             "unexpected-refusal"
         ]
-    );
-    let errors = [
-        DiffError::OutsideRoot {
-            side: Side::Base,
-            root: String::new(),
-            path: String::new(),
-            delimiter: None,
-        },
-        DiffError::UnresolvedPorts {
-            side: Side::Base,
-            block: String::new(),
-            class: String::new(),
-        },
-        DiffError::UnreadableBlob {
-            side: Side::Head,
-            refusal: oce_api::BlobError::UnknownClass { class: 0 },
-        },
-        DiffError::UnexpectedRefusal {
-            side: Side::Head,
-            message: String::new(),
-        },
-    ];
-    let codes: Vec<&str> = errors.iter().map(DiffError::code).collect();
-    assert_eq!(codes, DiffError::CODES);
-    assert!(errors[0].to_string().starts_with("base: "));
-    let boxed: Box<dyn std::error::Error> = Box::new(errors[1].clone());
-    assert!(boxed.to_string().starts_with("base: the ports"));
-    assert_eq!(
-        errors[2].to_string(),
-        "head: the blob has no summary: class 0 is not registered"
-    );
-    assert!(
-        errors[3]
-            .to_string()
-            .starts_with("head: the facade refused")
     );
 }
 
@@ -504,12 +475,12 @@ fn a_delimiter_in_a_name_is_refused_where_the_id_would_name_another_element() {
     let error = refusal(&x.topology, &y.topology);
     assert_eq!(
         error,
-        DiffError::OutsideRoot {
+        expected!(DiffError::OutsideRoot {
             side: Side::Base,
             root: "urn:oce:author:s".to_owned(),
             path: "urn:oce:author:s.x/a".to_owned(),
             delimiter: Some('/'),
-        }
+        })
     );
     assert_eq!(error.code(), "outside-root");
     assert_eq!(

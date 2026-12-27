@@ -550,7 +550,7 @@ const NODE_ROUTES: &[Route] = &[Route {
 /// One load of `bytes`, which must be refused: its allocations and its diagnostics. The unedited
 /// model is loaded once first, so what a process sets up on its first load is not counted.
 fn refused(bytes: &[u8]) -> (AllocationInfo, Vec<Diagnostic>) {
-    Engine::new()
+    let _ = Engine::new()
         .load_cxf(MODEL.as_bytes())
         .expect("the model loads");
     let mut engine = Engine::new();
@@ -730,7 +730,7 @@ fn a_refusal_list_holds_its_text_and_a_fixed_amount_for_each_diagnostic() {
     for (id_bytes, items, each) in [(ID_BYTES, 400_usize, 1228), (64, 60_000, 332)] {
         let id = long_id(id_bytes);
         let document = embedded_references(&id, "r", items);
-        Engine::new()
+        let _ = Engine::new()
             .load_cxf(MODEL.as_bytes())
             .expect("the model loads");
         let mut engine = Engine::new();
@@ -820,7 +820,7 @@ fn the_attributes_of_an_output_read_once_a_pass_through_pair_are_built_only_whil
             .all(|d| d.subject.as_deref() == Some(shown.as_str()))
     );
     let well_formed = fan_in(&id, 512, false);
-    Engine::new()
+    let _ = Engine::new()
         .load_cxf(MODEL.as_bytes())
         .expect("the model loads");
     let mut engine = Engine::new();

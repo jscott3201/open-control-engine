@@ -68,6 +68,8 @@ fn record_json(record: &oce_author::RecordFault) -> Value {
         Fault::Duplicate => "duplicate",
         Fault::Projection => "projection",
         Fault::Limit => "limit",
+        // `tests/public_errors_and_reports.rs` holds that every fault is named above.
+        _ => "unknown",
     };
     json!({"kind": kind, "subject": record.subject, "ordinal": record.ordinal, "field": record.field})
 }

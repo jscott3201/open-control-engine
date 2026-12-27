@@ -103,7 +103,7 @@ fn rendered_expectations() -> String {
             .to_owned();
         let bytes = fs::read(&fixture).expect("read swept CXF fixture");
         let mut engine = Engine::new();
-        engine
+        let _ = engine
             .load_cxf(&bytes)
             .unwrap_or_else(|error| panic!("{stem} loads: {error:?}"));
         let (digest, state) = match engine.export_cxf() {
@@ -170,7 +170,7 @@ fn complete_exports_repeat_their_bytes_and_lossy_exports_repeat_the_refusal() {
             .expect("UTF-8 stem");
         let bytes = fs::read(&fixture).expect("read swept CXF fixture");
         let mut engine = Engine::new();
-        engine
+        let _ = engine
             .load_cxf(&bytes)
             .unwrap_or_else(|error| panic!("{stem} loads: {error:?}"));
         match engine.export_cxf() {

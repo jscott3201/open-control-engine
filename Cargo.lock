@@ -398,12 +398,14 @@ dependencies = [
  "oce-replay",
  "oce-verify",
  "oce-vocab",
+ "proc-macro2",
  "renamore",
  "rustix",
  "rustls",
  "serde",
  "serde_json",
  "sha2",
+ "syn 2.0.117",
  "ureq",
 ]
 

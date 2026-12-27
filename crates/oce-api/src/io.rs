@@ -52,7 +52,7 @@ mod frame_alias_tests {
         // Public ingest has no input aliases. Inject an alias at the shared identity seam to
         // ensure uniqueness is by logical input, never submitted spelling, if one is added later.
         let mut engine = Engine::new();
-        engine
+        let _ = engine
             .load_cxf(include_bytes!("../tests/fixtures/legacy_frame_add.jsonld"))
             .unwrap();
         let canonical = "urn:legacy-frame:a";

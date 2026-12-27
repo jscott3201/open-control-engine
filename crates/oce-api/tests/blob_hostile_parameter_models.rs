@@ -24,6 +24,7 @@
 use crate::blob_image;
 use crate::blob_models;
 use crate::blob_peak_allocation::{LINEAR_PEAK_RATIO, documented_peak_bound};
+use crate::expected_error::{Expected, expected};
 use crate::hostile_tables;
 
 use std::sync::Arc;
@@ -76,8 +77,8 @@ struct Planned {
 }
 
 /// The image of `plan`, every wired block's ports claimed in order and every input driven by a
-/// boundary input of its kind, and the outcome the decoder must report for it.
-fn image_of(plan: &[Planned]) -> (Image, Result<(), BlobError>) {
+/// boundary input of its kind, and the refusal the decoder must report for it, if any.
+fn image_of(plan: &[Planned]) -> (Image, Option<Expected<BlobError>>) {
     let mut paths: Vec<&str> = plan.iter().map(|block| block.class_path).collect();
     paths.sort_unstable();
     paths.dedup();
@@ -155,7 +156,10 @@ fn image_of(plan: &[Planned]) -> (Image, Result<(), BlobError>) {
             let parameter = u32::try_from(position).unwrap();
             return (
                 image,
-                Err(BlobError::ElementOutsideShape { block, parameter }),
+                Some(expected!(BlobError::ElementOutsideShape {
+                    block,
+                    parameter
+                })),
             );
         }
         total += planned.words;
@@ -163,14 +167,20 @@ fn image_of(plan: &[Planned]) -> (Image, Result<(), BlobError>) {
             let requested = total as u64;
             return (
                 image,
-                Err(BlobError::ConstructedTooLarge { block, requested }),
+                Some(expected!(BlobError::ConstructedTooLarge {
+                    block,
+                    requested
+                })),
             );
         }
         if let Some(field) = planned.unwired {
-            return (image, Err(BlobError::InstanceMismatch { block, field }));
+            return (
+                image,
+                Some(expected!(BlobError::InstanceMismatch { block, field })),
+            );
         }
     }
-    (image, Ok(()))
+    (image, None)
 }
 
 fn plan_block(class_path: &'static str, table: &ParamTable) -> Planned {
@@ -330,15 +340,18 @@ fn hostile_models_decode_or_refuse_typed_within_the_documented_peak() {
 
         let mut outcome = Ok(());
         let info = measure(|| outcome = decode(&bytes).map(|_| ()));
-        assert_eq!(outcome, expected, "case {case}: {:?}", describe());
+        match expected {
+            Some(expected) => assert_eq!(outcome, expected, "case {case}: {:?}", describe()),
+            None => assert_eq!(outcome, Ok(()), "case {case}: {:?}", describe()),
+        }
         let verdict = inspect(&bytes)
             .unwrap_or_else(|error| panic!("case {case}: no summary: {error:?}"))
             .decode_refusal;
-        assert_eq!(verdict, expected.err(), "case {case}: inspect");
+        assert_eq!(verdict, outcome.err(), "case {case}: inspect");
 
         // The blocks kept when the decoder stopped, one construction on top, and the state the
         // wired blocks own (at most `MAX_WIRED_STATE_WORDS` each, far inside the state budget).
-        let stopped_at = match expected {
+        let stopped_at = match outcome {
             Ok(()) => plan.len(),
             Err(BlobError::ConstructedTooLarge { block, .. })
             | Err(BlobError::InstanceMismatch { block, .. })
@@ -359,7 +372,7 @@ fn hostile_models_decode_or_refuse_typed_within_the_documented_peak() {
             describe()
         );
         largest = largest.max(info.bytes_max);
-        match expected {
+        match outcome {
             Ok(()) => accepted += 1,
             Err(BlobError::ConstructedTooLarge { .. }) => crossed += 1,
             Err(BlobError::ElementOutsideShape { .. }) => shaped += 1,

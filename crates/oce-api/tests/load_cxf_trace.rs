@@ -86,7 +86,7 @@ fn load_cxf_uses_top_composite_id_as_model_id() {
 fn minimal_loop_converges_to_four_bit_exact() {
     let path = add_y_path();
     let mut eng = Engine::new();
-    eng.load_cxf(MINIMAL_LOOP.as_bytes()).expect("load");
+    let _ = eng.load_cxf(MINIMAL_LOOP.as_bytes()).expect("load");
 
     // First ticks are dyadic-exact: 2, 3, 3.5, 3.75, 3.875, 3.9375, 3.96875.
     let expected_prefix = [2.0_f64, 3.0, 3.5, 3.75, 3.875, 3.9375, 3.96875];
@@ -118,7 +118,7 @@ fn load_cxf_trace_is_deterministic() {
     let path = add_y_path();
     let run = || {
         let mut eng = Engine::new();
-        eng.load_cxf(MINIMAL_LOOP.as_bytes()).expect("load");
+        let _ = eng.load_cxf(MINIMAL_LOOP.as_bytes()).expect("load");
         (0..32)
             .map(|k| {
                 advance_loop(&mut eng, k as f64);
@@ -138,7 +138,7 @@ fn load_cxf_rejects_malformed_input_without_panic() {
     // Invalid JSON.
     assert!(matches!(
         eng.load_cxf(b"{ this is not json"),
-        Err(OcError::Cxf(_))
+        Err(OcError::Cxf { .. })
     ));
 
     // A non-subset class that strips cleanly but is intentionally not registered → ClassNotFound,
@@ -149,13 +149,13 @@ fn load_cxf_rejects_malformed_input_without_panic() {
     );
     assert!(matches!(
         eng.load_cxf(unknown.as_bytes()),
-        Err(OcError::Cxf(_))
+        Err(OcError::Cxf { .. })
     ));
 
     // Empty @graph → MalformedDocument, surfaced as Cxf.
     assert!(matches!(
         eng.load_cxf(br#"{"@context":{},"@graph":[]}"#),
-        Err(OcError::Cxf(_))
+        Err(OcError::Cxf { .. })
     ));
 
     // A block whose declared interface arity disagrees with its class signature must be rejected at
@@ -172,7 +172,10 @@ fn load_cxf_rejects_malformed_input_without_panic() {
         "fixture substring must match for this test"
     );
     assert!(
-        matches!(eng.load_cxf(no_add_output.as_bytes()), Err(OcError::Cxf(_))),
+        matches!(
+            eng.load_cxf(no_add_output.as_bytes()),
+            Err(OcError::Cxf { .. })
+        ),
         "a block with mismatched output arity must be rejected at load, not panic on tick"
     );
 }

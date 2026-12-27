@@ -39,7 +39,7 @@ fn pinned() -> [(&'static str, Vec<u8>, Vec<u8>); 4] {
     let source = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../oce-cxf/tests/fixtures/g36/ahu_economizer.jsonld");
     let mut engine = Engine::new();
-    engine
+    let _ = engine
         .load_cxf(&std::fs::read(&source).expect("read the fixture"))
         .expect("the fixture loads");
     let fresh = engine.compile_blob().expect("the fixture compiles").bytes;

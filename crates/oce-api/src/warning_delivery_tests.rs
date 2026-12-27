@@ -23,7 +23,7 @@ fn assert_freezestat_warning(events: &[AssertEvent], time: f64) {
 
 fn interrupt(mode: ExecutionMode, sink: Sink, reload: bool) {
     let mut engine = Engine::with_execution_mode(mode);
-    engine.load_cxf(ASSERTION).unwrap();
+    let _ = engine.load_cxf(ASSERTION).unwrap();
     let checkpoint = engine.checkpoint().unwrap();
     let slots = engine.frame_slots().unwrap();
     if matches!(sink, Sink::Slots) {
@@ -65,7 +65,7 @@ fn interrupt(mode: ExecutionMode, sink: Sink, reload: bool) {
     assert_tainted(engine.watch(&[POINT]));
 
     if reload {
-        engine.load_cxf(ASSERTION).unwrap();
+        let _ = engine.load_cxf(ASSERTION).unwrap();
     } else {
         engine.restore_checkpoint(&checkpoint).unwrap();
     }

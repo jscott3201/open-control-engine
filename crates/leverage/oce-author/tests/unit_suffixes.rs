@@ -228,7 +228,9 @@ fn the_printer_refuses_a_scaled_suffix_that_does_not_agree_with_its_value() {
         let mut model = base.clone();
         edit(&mut model.blocks[0].assignments[0]);
         match print_text(&model) {
-            Err(PrintError::Unspellable { subject, detail }) => {
+            Err(PrintError::Unspellable {
+                subject, detail, ..
+            }) => {
                 assert_eq!(subject, "del.delayTime");
                 assert!(detail.contains(needle), "{needle}: {detail}");
             }
@@ -444,6 +446,7 @@ fn a_suffix_at_the_token_bound_prints_and_one_past_it_is_flagged() {
             Err(PrintError::Unspellable {
                 subject: refused,
                 detail: why,
+                ..
             }) => {
                 assert_eq!(refused, subject);
                 assert_eq!(why, detail);

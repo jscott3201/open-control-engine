@@ -142,7 +142,9 @@ fn release_snapshot() -> Vec<u8> {
 /// The versions of an `EngineVersionMismatch`, as `(found, expected)`; any other outcome fails.
 fn version_refusal(bytes: &[u8]) -> (EngineVersion, EngineVersion) {
     match EngineStateSnapshot::from_bytes(bytes) {
-        Err(EngineStateError::EngineVersionMismatch { found, expected }) => (found, expected),
+        Err(EngineStateError::EngineVersionMismatch {
+            found, expected, ..
+        }) => (found, expected),
         Err(other) => panic!("expected EngineVersionMismatch, got {other:?}"),
         Ok(_) => panic!("a snapshot of an earlier layout was accepted"),
     }
@@ -178,7 +180,13 @@ fn host_restore_path_stops_at_decode_for_the_unstamped_snapshot() {
     let mut target = delay_target();
     let loaded = target.state_snapshot().unwrap().into_bytes();
     match restore_from_bytes(&mut target, &unstamped_snapshot()) {
-        Err(OcError::State(EngineStateError::EngineVersionMismatch { found, expected })) => {
+        Err(OcError::State {
+            0:
+                EngineStateError::EngineVersionMismatch {
+                    found, expected, ..
+                },
+            ..
+        }) => {
             assert_eq!((found, expected), (POPULATED_READS_AS, ENGINE_VERSION));
         }
         other => panic!("expected EngineVersionMismatch, got {other:?}"),
@@ -213,7 +221,9 @@ fn unstamped_snapshot_given_a_version_field_fails_its_trailer_then_its_layout() 
         edited.len()
     );
     match EngineStateSnapshot::from_bytes(&edited) {
-        Err(EngineStateError::IntegrityMismatch { expected, found }) => assert_eq!(
+        Err(EngineStateError::IntegrityMismatch {
+            expected, found, ..
+        }) => assert_eq!(
             (expected, found),
             (computed_trailer(&edited), trailer(&edited))
         ),
@@ -294,7 +304,7 @@ fn unstamped_header_whose_length_spells_this_version_is_refused_at_the_length_fi
 fn populated_release_snapshot_is_refused_by_its_format_revision() {
     assert!(matches!(
         EngineStateSnapshot::from_bytes(&release_snapshot()),
-        Err(EngineStateError::UnsupportedFormat { revision: 2 })
+        Err(EngineStateError::UnsupportedFormat { revision: 2, .. })
     ));
 }
 

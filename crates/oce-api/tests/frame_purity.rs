@@ -92,9 +92,9 @@ fn complete_corpus_frames_are_a_function_of_the_bytes_and_the_frames_alone() {
         // A second engine, run after an unrelated third one, must produce the identical trace:
         // no hidden input, shared state or host-side store participates in a frame.
         let mut second = Engine::new();
-        second.load_cxf(&bytes).unwrap();
+        let _ = second.load_cxf(&bytes).unwrap();
         let mut unrelated = Engine::new();
-        unrelated
+        let _ = unrelated
             .load_cxf(include_bytes!("fixtures/legacy_frame_add.jsonld"))
             .unwrap();
         let unrelated_inputs = synthetic_inputs(&unrelated);
@@ -110,7 +110,7 @@ fn a_missing_determinant_refuses_and_never_reuses_a_prior_value() {
     const A: &str = "urn:legacy-frame:a";
     const B: &str = "urn:legacy-frame:b";
     let mut engine = Engine::new();
-    engine
+    let _ = engine
         .load_cxf(include_bytes!("fixtures/legacy_frame_add.jsonld"))
         .unwrap();
     // A first complete frame leaves B = 2.0 in the latest-state image.
@@ -126,7 +126,7 @@ fn a_missing_determinant_refuses_and_never_reuses_a_prior_value() {
     // Omitting B is a refusal, never a frame that silently reuses the 2.0 seen before.
     assert!(
         matches!(engine.prepare_frame(1.0, &[(A, Value::Real(5.0))]),
-        Err(OcError::FrameMissingInput(path)) if path == B)
+        Err(OcError::FrameMissingInput { 0: path, .. }) if path == B)
     );
     assert_eq!(
         before.as_bytes(),

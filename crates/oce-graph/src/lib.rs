@@ -259,6 +259,7 @@ pub enum BuildError {
         .members.len(),
         EventInputHints(.event_inputs)
     )]
+    #[non_exhaustive]
     AlgebraicLoop {
         /// The dotted connector paths participating in one concrete cycle.
         members: Vec<ConnectorPath>,
@@ -298,6 +299,7 @@ pub enum BuildError {
          that is semantically acceptable. Cycle members: {members:?}",
         .members.len()
     )]
+    #[non_exhaustive]
     BlockAlgebraicLoop {
         /// The dotted block paths participating in one concrete block-level feedthrough cycle.
         members: Vec<ConnectorPath>,
@@ -330,6 +332,7 @@ pub enum BuildError {
          sampled loop. Cycle members ({} of {cycle_len} listed): {members:?}",
         .members.len()
     )]
+    #[non_exhaustive]
     ContinuousLoop {
         /// The dotted connector paths of the cycle in cycle order, from the input `u` of the
         /// first state edge, then its output `y`: the first [`MAX_CONTINUOUS_LOOP_MEMBERS`] of
@@ -354,6 +357,7 @@ pub enum BuildError {
         "run state too large: {requested} state word(s) requested through block {block} exceed \
          the supported maximum ({limit} words) or could not be allocated"
     )]
+    #[non_exhaustive]
     StateTooLarge {
         /// Authored identity of the block at which the budget was crossed.
         block: ConnectorPath,
@@ -377,6 +381,7 @@ pub enum BuildError {
         "constructed blocks too large: {requested} word(s) held by the blocks through block \
          {block} exceed the supported maximum ({limit} words)"
     )]
+    #[non_exhaustive]
     ConstructedTooLarge {
         /// Authored identity of the block at which the budget was crossed.
         block: ConnectorPath,

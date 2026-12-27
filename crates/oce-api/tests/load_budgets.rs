@@ -93,7 +93,7 @@ fn fanned_out(name_bytes: usize, targets: usize, pad: usize) -> Vec<u8> {
 /// The canonical encoding's length of a document that loads.
 fn canonical_length(document: &[u8]) -> usize {
     let mut engine = Engine::new();
-    engine.load_cxf(document).expect("loads");
+    let _ = engine.load_cxf(document).expect("loads");
     engine.canonical_content_bytes().expect("bytes").len()
 }
 
@@ -121,7 +121,7 @@ fn a_canonical_encoding_at_the_budget_loads_and_one_byte_more_is_refused() {
     let pad = 1 + CANONICAL_BUDGET - short;
     let at_budget = fanned_out(65_536, 60, pad);
     let mut engine = Engine::new();
-    engine
+    let _ = engine
         .load_cxf(&at_budget)
         .expect("the budget's edge loads");
     assert_eq!(
@@ -261,7 +261,7 @@ fn labels_at_the_budget_load_and_one_byte_more_is_refused() {
     for literal in [0, 32] {
         for reversed in [false, true] {
             let at = labelled(65_536, 127, literal, false, reversed);
-            Engine::new()
+            let _ = Engine::new()
                 .load_cxf(&at)
                 .unwrap_or_else(|e| panic!("{literal} literal, reversed {reversed}: {e:?}"));
             let past = labelled(65_536, 127, literal, true, reversed);
@@ -361,7 +361,7 @@ fn a_validator_refusal_is_reported_before_the_label_budget() {
         "{error:?}"
     );
     assert!(
-        matches!(error_source(&error), OcError::Validate(_)),
+        matches!(error_source(&error), OcError::Validate { .. }),
         "{error:?}"
     );
 }
@@ -369,7 +369,7 @@ fn a_validator_refusal_is_reported_before_the_label_budget() {
 /// The terminal error behind any retained load context.
 fn error_source(error: &OcError) -> &OcError {
     match error {
-        OcError::LoadContext(context) => std::error::Error::source(context)
+        OcError::LoadContext { 0: context, .. } => std::error::Error::source(context)
             .and_then(|source| source.downcast_ref::<OcError>())
             .unwrap_or(error),
         other => other,

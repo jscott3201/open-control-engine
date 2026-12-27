@@ -206,7 +206,7 @@ fn identical_warnings_keep_their_own_map_across_reorder_and_reload() {
     let mut engine = oce_api::Engine::new();
     let mut retained = Vec::new();
     for reverse in [false, true] {
-        engine
+        let _ = engine
             .load_cxf(&paired_asserts("urn:east", "urn:west", reverse))
             .unwrap();
         let plan = engine
@@ -255,7 +255,7 @@ fn identical_warnings_keep_their_own_map_across_reorder_and_reload() {
             .all(|b| b.instance_iri.is_none())
     );
     // A blob digest alone cannot select even between two maps for byte-identical blobs.
-    engine
+    let _ = engine
         .load_cxf(&paired_asserts("urn:other:east", "urn:west", true))
         .unwrap();
     assert_eq!(blob.bytes, engine.compile_blob().unwrap().bytes);
@@ -272,7 +272,7 @@ fn alternating_long_authored_paths_do_not_grow_slot_warning_records() {
     let east = format!("urn:{}", "e".repeat(2048));
     let west = format!("urn:{}", "w".repeat(4096));
     let mut engine = oce_api::Engine::new();
-    engine
+    let _ = engine
         .load_cxf(&paired_asserts(&east, &west, false))
         .unwrap();
     let slots = engine.frame_slots().unwrap();

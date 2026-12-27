@@ -100,6 +100,7 @@ pub struct EffectivePoint {
 /// use oce_semantics::ResolvedSemantics;
 /// fn inspect(row: ResolvedSemantics) { let ResolvedSemantics { .. } = row; }
 /// ```
+#[must_use = "the result can hold warnings about the points: read `diagnostics`"]
 #[non_exhaustive]
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct ResolvedSemantics {
@@ -116,6 +117,7 @@ pub struct ResolvedSemantics {
 pub enum SemanticsError {
     /// A vendor annotation was malformed.
     #[error("annotation parse error: {0}")]
+    #[non_exhaustive]
     Annotation(String),
 }
 

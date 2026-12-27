@@ -7,6 +7,7 @@ use crate::engine::Engine;
 use crate::error::OcError;
 
 /// A successful CXF export and any diagnostics for content deferred from the emitted document.
+#[must_use = "the report can hold warnings about blocks that the document leaves out: read `warnings`"]
 #[derive(Debug)]
 #[non_exhaustive]
 pub struct ExportReport {

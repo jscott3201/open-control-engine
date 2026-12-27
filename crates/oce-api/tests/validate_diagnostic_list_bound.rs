@@ -87,7 +87,7 @@ fn validator_findings_within_the_budget_are_listed_whole_with_no_closing_error()
     let (id, bytes) = document(rows, SUBJECT + 1);
     let shown = format!("{}…", &id[..509]);
     let error = refusal(&bytes);
-    assert!(matches!(error, OcError::Validate(_)), "{error:.200}");
+    assert!(matches!(error, OcError::Validate { .. }), "{error:.200}");
     let diagnostics = error.diagnostics();
     assert_eq!(diagnostics.len(), rows + 1);
     assert!(
@@ -105,7 +105,7 @@ fn validator_findings_past_the_budget_close_with_a_count_last_in_the_refusal() {
     assert!(bytes.len() < oce_api::MAX_CXF_BYTES);
     let shown = format!("{}…", &id[..509]);
     let error = refusal(&bytes);
-    assert!(matches!(error, OcError::Validate(_)), "{error:.200}");
+    assert!(matches!(error, OcError::Validate { .. }), "{error:.200}");
     let (closing, listed) = error.diagnostics().split_last().expect("diagnostics");
     assert_eq!(listed.len(), rows);
     assert!(
@@ -137,7 +137,7 @@ fn listings_past_the_instance_path_budget_never_reach_the_validator() {
     // validator finding is raised.
     let (_, bytes) = document(20, 512 * 1024);
     let error = refusal(&bytes);
-    assert!(matches!(error, OcError::Cxf(_)), "{error:.200}");
+    assert!(matches!(error, OcError::Cxf { .. }), "{error:.200}");
     let refused: Vec<&str> = error
         .diagnostics()
         .iter()

@@ -224,6 +224,19 @@ pub enum DriverError {
     },
     /// A comparison needed a captured column that is missing from the trace.
     MissingCapturedColumn(String),
+    /// The reference mapping supplies no value for a boundary input of the model.
+    UnmappedInput(String),
+    /// The step of a uniform cadence is not finite or not positive.
+    InvalidStep(f64),
+    /// The start or the end of a uniform cadence is not finite.
+    NonFiniteBound(f64),
+    /// A uniform cadence ends before it starts.
+    ReversedBounds {
+        /// Start of the run in seconds.
+        t_start: f64,
+        /// End of the run in seconds.
+        t_stop: f64,
+    },
 }
 
 impl fmt::Display for DriverError {
@@ -259,6 +272,19 @@ impl fmt::Display for DriverError {
             DriverError::MissingCapturedColumn(name) => {
                 write!(f, "captured trace is missing column {name:?}")
             }
+            DriverError::UnmappedInput(path) => write!(f, "missing frame input '{path}'"),
+            DriverError::InvalidStep(step) => {
+                write!(f, "uniform step must be finite and > 0 (got {step})")
+            }
+            DriverError::NonFiniteBound(bound) => {
+                write!(f, "uniform bounds must be finite (got {bound})")
+            }
+            DriverError::ReversedBounds { t_start, t_stop } => {
+                write!(
+                    f,
+                    "uniform run ends at {t_stop}, before its start {t_start}"
+                )
+            }
         }
     }
 }
@@ -278,7 +304,11 @@ impl Error for DriverError {
             | DriverError::UnsupportedPointKind(_)
             | DriverError::InvalidBooleanCell { .. }
             | DriverError::InvalidIntegerCell { .. }
-            | DriverError::MissingCapturedColumn(_) => None,
+            | DriverError::MissingCapturedColumn(_)
+            | DriverError::UnmappedInput(_)
+            | DriverError::InvalidStep(_)
+            | DriverError::NonFiniteBound(_)
+            | DriverError::ReversedBounds { .. } => None,
         }
     }
 }
@@ -435,7 +465,7 @@ impl Plan {
         // cadence is empty. Never let a missing determinant reach a vacuous comparison.
         for required in engine.input_definitions()? {
             if !inputs.iter().any(|input| input.point == required.path) {
-                return Err(OcError::FrameMissingInput(required.path).into());
+                return Err(DriverError::UnmappedInput(required.path));
             }
         }
 
@@ -505,23 +535,14 @@ fn run_uniform(
 ) -> Result<(CapturedTrace, DriveMode), DriverError> {
     let DriverInputReplay::ReferenceTable = input_replay;
     if !step.is_finite() || step <= 0.0 {
-        return Err(OcError::Load {
-            detail: format!("uniform step must be finite and > 0 (got {step})"),
-        }
-        .into());
+        return Err(DriverError::InvalidStep(step));
     }
     if !t_start.is_finite() || !t_stop.is_finite() {
-        return Err(OcError::NonFiniteTime {
-            now: if t_start.is_finite() { t_stop } else { t_start },
-        }
-        .into());
+        let bound = if t_start.is_finite() { t_stop } else { t_start };
+        return Err(DriverError::NonFiniteBound(bound));
     }
     if t_stop < t_start {
-        return Err(OcError::TimeRegression {
-            now: t_stop,
-            prev: t_start,
-        }
-        .into());
+        return Err(DriverError::ReversedBounds { t_start, t_stop });
     }
     let n = (((t_stop - t_start) / step).floor() as i64).max(0) as u64;
     let trace = capture_instants(engine, plan, (0..=n).map(|k| t_start + (k as f64) * step))?;

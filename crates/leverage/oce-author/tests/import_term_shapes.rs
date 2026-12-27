@@ -13,6 +13,7 @@
 use oce_author::{ImportError, ImportErrorKind, ImportOptions, SourceForm, import_cxf};
 use serde_json::{Value as Json, json};
 
+use crate::expected_error::{Expected, expected};
 use crate::support::fixture;
 
 const BOUNDARY: &str = "urn:oce:author:econ_enable.TOut";
@@ -39,23 +40,23 @@ fn import(doc: &Json) -> Result<(), ImportError> {
     import_cxf(&bytes, &ImportOptions::new()).map(|_| ())
 }
 
-fn refusal(doc: &Json) -> (String, ImportErrorKind) {
+fn refusal(doc: &Json) -> ImportError {
     match import(doc) {
         Err(error) => {
             assert_eq!(error.source, SourceForm::Cxf);
-            (error.subject, error.kind)
+            error
         }
         Ok(()) => panic!("expected a refusal, but it imported"),
     }
 }
 
-fn wrong_shape(subject: &str, key: &str) -> (String, ImportErrorKind) {
-    (
-        subject.to_owned(),
-        ImportErrorKind::WrongShape {
+fn wrong_shape(subject: &str, key: &str) -> Expected<ImportError> {
+    expected!(ImportError {
+        subject: subject.to_owned(),
+        kind: expected!(ImportErrorKind::WrongShape {
             key: key.to_owned(),
-        },
-    )
+        })
+    })
 }
 
 #[test]

@@ -246,7 +246,7 @@ fn checked_frames_keep_the_warning_for_a_falling_order_and_refuse_equal_points()
     assert_line_refusal(&signed, NumericKind::NegativeInfinity, "slope");
     // A NaN support point never reaches the block: the input gate refuses it.
     let nan = run(3.0, [f64::NAN, 0.0, 6.0, 10.0, 3.0]).unwrap_err();
-    assert!(matches!(nan, OcError::InputNonFinite(_)), "{nan:?}");
+    assert!(matches!(nan, OcError::InputNonFinite { .. }), "{nan:?}");
     let after = run(3.0, [2.0, 0.0, 6.0, 10.0, 3.0]).unwrap();
     assert!(
         after.is_empty(),
@@ -340,7 +340,7 @@ fn checked_frames_refuse_infinite_support_points_at_the_boundary_before_any_line
             let error = run(t, [x1, 0.0, x2, 10.0, 3.0]).unwrap_err();
             match policy {
                 NonFiniteInputPolicy::Refuse => {
-                    assert!(matches!(error, OcError::InputNonFinite(_)), "{error:?}");
+                    assert!(matches!(error, OcError::InputNonFinite { .. }), "{error:?}");
                 }
                 _ => {
                     let OcError::Numeric { fault, .. } = &error else {
@@ -396,7 +396,7 @@ fn model_with_assert() -> Vec<u8> {
 #[test]
 fn a_line_warning_and_an_assert_warning_fill_their_shared_reservation_exactly() {
     let mut engine = Engine::with_execution_mode(ExecutionMode::Checked);
-    engine
+    let _ = engine
         .load_cxf(&model_with_assert())
         .expect("the reservation fits");
     let blob = engine.compile_blob().expect("the model compiles").bytes;
@@ -549,7 +549,7 @@ fn checked_reference_and_checked_blob_emit_the_same_warnings_in_the_same_order()
     let refused = executable
         .execute_frame(2.0, &equal, &recorded)
         .unwrap_err();
-    let CheckedFrameError::Numeric(fault) = refused else {
+    let CheckedFrameError::Numeric { 0: fault, .. } = refused else {
         panic!("{refused:?}")
     };
     assert_eq!(fault.kind, NumericKind::PositiveInfinity);

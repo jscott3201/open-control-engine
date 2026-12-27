@@ -15,7 +15,7 @@ fn enum_value(ordinal: u32) -> Value {
         "/../../oce-cxf/tests/fixtures/g36/cooling_only_controller.jsonld"
     );
     let mut engine = Engine::new();
-    engine.load_cxf(&std::fs::read(path).unwrap()).unwrap();
+    let _ = engine.load_cxf(&std::fs::read(path).unwrap()).unwrap();
     let class = engine
         .params()
         .iter()

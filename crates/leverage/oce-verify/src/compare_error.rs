@@ -78,11 +78,13 @@ impl SeriesEnd {
 pub enum CompareError {
     /// A tolerance is negative, infinite or NaN; `name` is the first such field, in the order
     /// `atolx`, `atoly`, `rtolx`, `rtoly`, `ltolx`, `ltoly`.
+    #[non_exhaustive]
     InvalidTolerance {
         /// The field of [`crate::Tolerances`].
         name: &'static str,
     },
     /// A series' `x` and `y` slices have different lengths.
+    #[non_exhaustive]
     LengthMismatch {
         /// The series.
         series: SeriesRole,
@@ -92,6 +94,7 @@ pub enum CompareError {
         y_len: usize,
     },
     /// A series has no point.
+    #[non_exhaustive]
     EmptySeries {
         /// The series.
         series: SeriesRole,
@@ -99,6 +102,7 @@ pub enum CompareError {
     /// A series has more points than the envelope's limit
     /// ([`crate::CompareLimits::max_funnel_points`] or
     /// [`crate::CompareLimits::max_aligned_grid_points`]), decided from its length.
+    #[non_exhaustive]
     TooManyPoints {
         /// The series.
         series: SeriesRole,
@@ -108,6 +112,7 @@ pub enum CompareError {
         limit: usize,
     },
     /// A sample is infinite or NaN; the first one of the series, `x` before `y` at one index.
+    #[non_exhaustive]
     NonFiniteSample {
         /// The series.
         series: SeriesRole,
@@ -118,6 +123,7 @@ pub enum CompareError {
     },
     /// A series' `x` decreases: the sample at `index` is smaller than the one before it. Equal
     /// values are accepted (they mark a step).
+    #[non_exhaustive]
     XNotNonDecreasing {
         /// The series.
         series: SeriesRole,
@@ -127,6 +133,7 @@ pub enum CompareError {
     /// The reference and the test do not start, or do not end, at the same `x` (funnel's
     /// precondition, decided by its own equality: `|a - b| <= 1e-10 * max(1, |a|, |b|)`).
     /// [`crate::funnel()`] only.
+    #[non_exhaustive]
     MismatchedEndpoints {
         /// The end that differs; the first is reported when both do.
         end: SeriesEnd,
@@ -137,6 +144,7 @@ pub enum CompareError {
     },
     /// Removing the loops of the funnel's bounds needed more than
     /// [`crate::CompareLimits::max_loop_removal_work`] units. [`crate::funnel()`] only.
+    #[non_exhaustive]
     WorkLimitExceeded {
         /// The limit applied, after [`crate::CompareLimits::effective`].
         limit: u64,

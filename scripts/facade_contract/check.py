@@ -157,6 +157,15 @@ fn options() -> Result<oce_api::EngineOptions, oce_api::FramePeriodError> {
     options.frame_period = Some(oce_api::FramePeriod::from_seconds(60.0)?);
     Ok(options)
 }
+fn byte_counts(error: &oce_api::OcError) -> Option<(usize, usize)> {
+    match error {
+        oce_api::OcError::CxfTooLarge { actual_bytes, limit_bytes, .. }
+        | oce_api::OcError::CxfByteLimitTooLarge { actual_bytes, limit_bytes, .. } => {
+            Some((*actual_bytes, *limit_bytes))
+        }
+        _ => None,
+    }
+}
 fn supported(bytes: &[u8], options: oce_api::EngineOptions) -> Result<(), oce_api::OcError> {
     send_sync::<Engine>();
     send_sync::<PreparedInputFrame>();
@@ -165,11 +174,7 @@ fn supported(bytes: &[u8], options: oce_api::EngineOptions) -> Result<(), oce_ap
     let _: Option<oce_api::FramePeriod> = engine.declared_frame_period();
     let _: usize = engine.cxf_byte_limit();
     engine.set_cxf_byte_limit(oce_api::MAX_CXF_BYTES / 2)?;
-    let bounded = oce_api::OcError::CxfTooLarge { actual_bytes: 2, limit_bytes: 1 };
-    let invalid = oce_api::OcError::CxfByteLimitTooLarge {
-        actual_bytes: usize::MAX, limit_bytes: oce_api::MAX_CXF_BYTES,
-    };
-    let _ = (bounded, invalid);
+    let _ = engine.set_cxf_byte_limit(usize::MAX).map_err(|error| byte_counts(&error));
     let (report, loaded): (oce_api::LoadReport, oce_api::LoadedModel) = engine.load_cxf(bytes)?;
     let _: &oce_api::DomainKey = &report.model_id;
     let _: &oce_api::ResolvedModel = &loaded.model;

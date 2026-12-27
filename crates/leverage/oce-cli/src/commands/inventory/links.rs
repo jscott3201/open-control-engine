@@ -80,11 +80,15 @@ impl Cache {
 fn refusal(error: ClassPortsError) -> Failure {
     use ClassPortsError::*;
     let (cause, detail) = match error {
-        ConstructedWordsExceeded { attempted, limit } => (
+        ConstructedWordsExceeded {
+            attempted, limit, ..
+        } => (
             "constructed-words-exceeded",
             format!("constructed words: attempted {attempted}, limit {limit}"),
         ),
-        ScalarPortsExceeded { attempted, limit } => (
+        ScalarPortsExceeded {
+            attempted, limit, ..
+        } => (
             "scalar-ports-exceeded",
             format!("resolved scalar ports: attempted {attempted}, limit {limit}"),
         ),
@@ -92,6 +96,7 @@ fn refusal(error: ClassPortsError) -> Failure {
         InvalidParameters { .. } => ("invalid-parameters", "invalid parameters".into()),
         NameCollision { .. } => ("name-collision", "port name collision".into()),
         Unresolvable { .. } => ("unresolvable", "unresolvable port".into()),
+        // `tests/public_errors_and_reports.rs` holds that every refusal is named above.
         _ => return Failure::Inconsistent,
     };
     Failure::Ports(

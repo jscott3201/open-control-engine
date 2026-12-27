@@ -30,11 +30,14 @@ use super::units::agreement;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PrintError {
     /// A boundary record failed the shared codec.
+    #[non_exhaustive]
     Record(crate::RecordFault),
     /// Invalid engineering settings.
+    #[non_exhaustive]
     Io(crate::IoFault),
     /// A name, class path, atom, suffix, string, value, comment or `derived_from` id that the
     /// text form's lexer could not read back as the same value.
+    #[non_exhaustive]
     Unspellable {
         /// The model path of what holds it (`sequence`, `derived_from`, `TOut`, `hys.uHigh`,
         /// `connection[2]`), as the validator names subjects.

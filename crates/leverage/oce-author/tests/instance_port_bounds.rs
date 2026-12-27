@@ -35,7 +35,7 @@ fn input_overrides_change_the_id_and_admitted_frames_only_output_overrides_leave
     assert!(input.prepare_frame(0., &[(&path, Value::Real(2.))]).is_ok());
     assert!(matches!(
         input.prepare_frame(0., &[(&path, Value::Real(3.))]),
-        Err(oce_api::OcError::InputDomain(rejected)) if rejected == path
+        Err(oce_api::OcError::InputDomain { 0: rejected, .. }) if rejected == path
     ));
     for engine in [&mut plain, &mut output] {
         let frame = engine

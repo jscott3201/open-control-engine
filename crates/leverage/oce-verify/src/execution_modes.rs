@@ -109,7 +109,7 @@ pub struct CheckedRefusal {
     pub t: f64,
     /// The refused tick, counted from zero.
     pub tick: u64,
-    /// The closed class of the refusal ([`crate::engine_refusal_class`]): `numeric` for a
+    /// The class of the refusal ([`crate::engine_refusal_class`]): `numeric` for a
     /// non-finite value, or the class of a refusal both modes make (`input-domain`).
     pub refusal: EngineRefusal,
     /// The first live non-finite value, for the class `numeric`.
@@ -117,14 +117,18 @@ pub struct CheckedRefusal {
 }
 
 impl CheckedRefusal {
-    /// The refusal in `row` of `trace`; `None` for a frame replay refused itself for a missing
-    /// input, which no vector run has.
+    /// The refusal in `row` of `trace`; `None` for a frame that the engine did not refuse.
+    ///
+    /// No scenario passes on that `None`. [`crate::run::stop_outcome`] ends the run with an error
+    /// for each cause but the engine's, one without a name here included, before a record is made;
+    /// and a refused frame fails its scenario by `frames.refused` alone.
     fn of(trace: &Trace, row: &RefusalRow) -> Option<Self> {
-        let RefusalCause::Engine {
-            refusal, numeric, ..
-        } = &row.cause
-        else {
-            return None;
+        let (refusal, numeric) = match &row.cause {
+            RefusalCause::Engine {
+                refusal, numeric, ..
+            } => (refusal, numeric),
+            RefusalCause::MissingInput { .. } => return None,
+            _ => return None,
         };
         Some(Self {
             t: *trace.times().get(usize::try_from(row.frame).ok()?)?,
@@ -198,7 +202,7 @@ impl CheckedRefusal {
     #[must_use]
     pub fn site(&self) -> Option<String> {
         Some(match self.origin()? {
-            NumericOrigin::BoundaryInput { slot } => format!("boundary input {slot}"),
+            NumericOrigin::BoundaryInput { slot, .. } => format!("boundary input {slot}"),
             NumericOrigin::Block { site, .. } => match site {
                 NumericSite::Input(port) => format!("input port {port}"),
                 NumericSite::Output(port) => format!("output port {port}"),

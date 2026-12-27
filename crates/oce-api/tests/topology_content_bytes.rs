@@ -458,7 +458,7 @@ fn a_content_id_is_rebuilt_from_the_topology_and_the_published_catalog_alone() {
     for name in ["ahu_economizer", "trim_and_respond_have_hol_false"] {
         let bytes = std::fs::read(fixtures.join(format!("{name}.jsonld"))).unwrap();
         let mut engine = Engine::new();
-        engine.load_cxf(&bytes).unwrap();
+        let _ = engine.load_cxf(&bytes).unwrap();
         let digest = Sha256::digest(rebuild(&engine.topology()));
         let hex: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
         assert_eq!(
@@ -476,7 +476,7 @@ fn a_nested_composite_fan_out_is_rebuilt_from_its_topology() {
     assert!(rebuilds("nested fan-out", &bytes), "the document loads");
 
     let mut engine = Engine::new();
-    engine.load_cxf(&bytes).unwrap();
+    let _ = engine.load_cxf(&bytes).unwrap();
     let topology = engine.topology();
     // One input, four leaf ports behind two composite boundaries, and a pass-through.
     assert_eq!(topology.boundary_inputs.len(), 1);
@@ -507,7 +507,7 @@ fn two_blocks_whose_names_collide_across_namespaces_are_rebuilt_with_their_whole
     );
     assert!(rebuilds("collision", text.as_bytes()), "the document loads");
     let mut engine = Engine::new();
-    engine.load_cxf(text.as_bytes()).unwrap();
+    let _ = engine.load_cxf(text.as_bytes()).unwrap();
     let bytes = engine.canonical_content_bytes().unwrap();
     let holds = |needle: &str| {
         bytes
@@ -526,7 +526,7 @@ fn a_rebuild_from_an_edited_topology_is_not_the_documents_bytes() {
     // snapshot changes the bytes it gives.
     let bytes = serde_json::to_vec(&nested_fan_out("http://example.org#")).unwrap();
     let mut engine = Engine::new();
-    engine.load_cxf(&bytes).unwrap();
+    let _ = engine.load_cxf(&bytes).unwrap();
     let expected = engine.canonical_content_bytes().unwrap();
     let reference = engine.topology();
     assert_eq!(rebuild(&reference), expected);

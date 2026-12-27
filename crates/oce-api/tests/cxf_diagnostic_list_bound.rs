@@ -165,7 +165,9 @@ fn escaping_controls_in_otherwise_fitting_warnings_can_close_the_list() {
     assert_eq!(format!("{namespace}u00000").len(), 512);
     let document = unused_inputs(&namespace, 14_900, 5);
     assert_eq!(document.len(), 16_907_950);
-    let Err(oce_cxf::CxfError::Validation(diags)) = oce_cxf::import_cxf(&document, &options) else {
+    let Err(oce_cxf::CxfError::Validation { 0: diags, .. }) =
+        oce_cxf::import_cxf(&document, &options)
+    else {
         panic!("escaping U+202E raises the charge from 560 to 565 bytes per warning")
     };
     let shown = format!("{prefix}\\u{{202E}}#");
@@ -196,7 +198,7 @@ fn warnings_that_fill_the_budget_load_whole_and_one_more_warning_refuses_the_loa
     // are for the document that loads, and the closing error counts the one left out.
     let error = oce_cxf::import_cxf(&unused_inputs(&namespace, fit + 1, 5), &options)
         .expect_err("a load never succeeds with a warning left out");
-    let oce_cxf::CxfError::Validation(diagnostics) = error else {
+    let oce_cxf::CxfError::Validation { 0: diagnostics, .. } = error else {
         panic!("a refusal list: {error}");
     };
     assert_eq!(diagnostics.len(), fit + 1);

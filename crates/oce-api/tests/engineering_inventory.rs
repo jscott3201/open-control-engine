@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 
 fn load(raw: &[u8]) -> Engine {
     let mut e = Engine::new();
-    e.load_cxf(raw).unwrap();
+    let _ = e.load_cxf(raw).unwrap();
     e
 }
 

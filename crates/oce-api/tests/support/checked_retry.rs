@@ -21,7 +21,7 @@ pub(crate) fn divide_at_the_stage_deadline_is_retryable_and_both_capture_paths_k
                 kind: NumericKind::PositiveInfinity, origin: NumericOrigin::Block {
                     class: "CDL.Reals.Divide", pass: NumericPass::Emit, site: NumericSite::Output(0), ..
                 }, ..
-            }}) if &*subject == "urn:seq#divide"));
+            }, ..}) if &*subject == "urn:seq#divide"));
         assert_eq!(super::observations::state(&checked), words);
         assert_eq!(
             checked.state_snapshot().unwrap().as_bytes(),

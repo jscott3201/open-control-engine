@@ -8,7 +8,7 @@ const MODEL: &[u8] = include_bytes!("fixtures/legacy_frame_add.jsonld");
 #[test]
 fn portable_policy_is_public_owned_inspection_not_restore_authority() {
     let mut engine = Engine::new();
-    engine.load_cxf(MODEL).unwrap();
+    let _ = engine.load_cxf(MODEL).unwrap();
     let snapshot = engine.state_snapshot().unwrap();
     let policy = snapshot.portability().clone();
     assert_eq!(policy, StatePortability::Portable);
@@ -20,7 +20,10 @@ fn portable_policy_is_public_owned_inspection_not_restore_authority() {
     let mut unloaded = Engine::new();
     assert!(matches!(
         unloaded.restore_state(&parsed),
-        Err(OcError::State(EngineStateError::NoLoadedModel))
+        Err(OcError::State {
+            0: EngineStateError::NoLoadedModel,
+            ..
+        })
     ));
 }
 
@@ -48,16 +51,19 @@ fn first_difference(source: &Engine, target: &Engine) -> String {
 #[test]
 fn changed_input_acceptance_domain_refuses_before_mutation() {
     let mut source = Engine::new();
-    source.load_cxf(MODEL).unwrap();
+    let _ = source.load_cxf(MODEL).unwrap();
     let snapshot = source.state_snapshot().unwrap();
     for field in ["S231:min", "S231:max"] {
         let document = changed_node("urn:legacy-frame:a", field, 1.into());
         let mut target = Engine::new();
-        target.load_cxf(&document).unwrap();
+        let _ = target.load_cxf(&document).unwrap();
         let before = target.state_snapshot().unwrap();
         assert!(matches!(
             target.restore_state(&snapshot),
-            Err(OcError::State(EngineStateError::ProgramMismatch { .. }))
+            Err(OcError::State {
+                0: EngineStateError::ProgramMismatch { .. },
+                ..
+            })
         ));
         assert_eq!(
             first_difference(&source, &target),
@@ -74,7 +80,7 @@ fn changed_input_acceptance_domain_refuses_before_mutation() {
 #[test]
 fn changed_computation_units_and_quantities_refuse_before_mutation() {
     let mut source = Engine::new();
-    source.load_cxf(MODEL).unwrap();
+    let _ = source.load_cxf(MODEL).unwrap();
     let snapshot = source.state_snapshot().unwrap();
     for (field, value) in [
         ("S231:unit", "K"),
@@ -82,11 +88,14 @@ fn changed_computation_units_and_quantities_refuse_before_mutation() {
     ] {
         let document = changed_node("urn:legacy-frame:y", field, value.into());
         let mut target = Engine::new();
-        target.load_cxf(&document).unwrap();
+        let _ = target.load_cxf(&document).unwrap();
         let before = target.state_snapshot().unwrap();
         assert!(matches!(
             target.restore_state(&snapshot),
-            Err(OcError::State(EngineStateError::ProgramMismatch { .. }))
+            Err(OcError::State {
+                0: EngineStateError::ProgramMismatch { .. },
+                ..
+            })
         ));
         assert!(first_difference(&source, &target).starts_with("connector "));
         assert_eq!(
@@ -100,7 +109,7 @@ fn changed_computation_units_and_quantities_refuse_before_mutation() {
 #[test]
 fn parsed_snapshot_continuation_preserves_signed_zero_and_retained_results() {
     let mut source = Engine::new();
-    source
+    let _ = source
         .load_cxf(include_bytes!("fixtures/frame_pre.jsonld"))
         .unwrap();
     assert!(source.input_definitions().unwrap().is_empty());
@@ -109,7 +118,7 @@ fn parsed_snapshot_continuation_preserves_signed_zero_and_retained_results() {
     let snapshot = source.state_snapshot().unwrap();
     let parsed = EngineStateSnapshot::from_bytes(snapshot.as_bytes()).unwrap();
     let mut target = Engine::new();
-    target
+    let _ = target
         .load_cxf(include_bytes!("fixtures/frame_pre.jsonld"))
         .unwrap();
     target.restore_state(&parsed).unwrap();

@@ -216,7 +216,7 @@ fn peer_bound_budget_failure_is_reported_once() {
         let result =
             oce_expr::with_eval_budget(fuel, || crate::import_cxf(&bytes, &Default::default()));
         if fuel == 12 {
-            result.expect("comparison and ordinary connector read both fit");
+            let _ = result.expect("comparison and ordinary connector read both fit");
             continue;
         }
         let Err(crate::CxfError::Validation(errors)) = result else {

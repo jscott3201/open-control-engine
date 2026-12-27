@@ -17,7 +17,7 @@ holds, [inspect it](#inspecting-a-blob) and never parse it. The reasoning behind
 ```rust,ignore
 // Host (std): load CXF, then encode the executable.
 let mut engine = oce_api::Engine::new();
-engine.load_cxf(&cxf_bytes)?;
+let (report, _) = engine.load_cxf(&cxf_bytes)?; // read `report.warnings`
 let blob = engine.compile_blob()?;          // CompiledBlob { bytes, content_id }
 
 // Target (no_std + alloc, same engine version): decode into a runnable executable.
@@ -204,7 +204,7 @@ for instance in &summary.instances {
 | --- | --- |
 | `Ok(summary)`, `summary.decode_refusal == None` | **This build accepts the blob**: `oce_graph::blob::decode` returns `Ok` for these bytes, so `Executable::from_blob` of the same build constructs them |
 | `Ok(summary)`, `summary.decode_refusal == Some(error)` | **This build refuses the blob**, and `error` is exactly what `decode` returns for it. The other fields describe the refused blob as written |
-| `Err(OcError::Blob(error))` | The bytes have no summary, and this build refuses them too |
+| `Err(OcError::Blob { .. })` | The bytes have no summary, and this build refuses them too |
 
 So `inspect_blob(bytes).is_ok()` is not an acceptance check. A host that admits a blob writes:
 

@@ -58,6 +58,7 @@ fn bits(outcome: &Result<FunnelResult, CompareError>) -> String {
             end,
             reference,
             test,
+            ..
         }) => format!(
             "[refused]\ncode mismatched-endpoints\nend {}\nreference {:016x}\ntest {:016x}\n",
             end.as_str(),

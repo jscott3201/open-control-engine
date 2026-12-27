@@ -1,0 +1,159 @@
+# type	verdict	note
+oce-api::blob_summary::BlobSummary	report
+oce-api::class_ports::ClassPortsError	error
+oce-api::compatibility::CompatibilityMismatch	error
+oce-api::content_id::ContentIdError	error
+oce-api::content_id::hash::ContentIdParseError	error
+oce-api::diagnostics::DiagnosticReceipt	report
+oce-api::diagnostics::DiagnosticStage	neither	a value that an error shows: the stage of the call
+oce-api::diagnostics::ExportReceipt	report
+oce-api::diagnostics::LoadReceipt	report
+oce-api::diagnostics::OperationFailure	error
+oce-api::engine::Engine	neither	the engine itself
+oce-api::error::LoadErrorContext	error
+oce-api::error::OcError	error
+oce-api::export::ExportIncomplete	error
+oce-api::export::ExportReport	report
+oce-api::frame::CompletedFrame	neither	the result of a frame and not a report beside one; the guide says that its warnings are in it alone
+oce-api::frame_slots::SlotFrame	neither	the outcome of a frame, as `CompletedFrame`
+oce-api::loading::LoadReport	report
+oce-api::loading::LoadedModel	neither	a value that later calls need
+oce-api::observations::AssertEvent	neither	one event, an item of the frame that shows it
+oce-api::params::change_list::SetParamsReport	report
+oce-api::params::class_rules::ResumeReport	report
+oce-api::params::refused::ParamRefusal	error
+oce-api::params::refused::ParamRefusalCause	error
+oce-api::params::refused::RefusedParams	error
+oce-api::program_identity::NamedProgram	neither	a value that an error shows: the identity of a program
+oce-api::replay::ReplayError	error
+oce-api::replay::ReplayRecord	neither	a recorded sequence of frames, an input of `replay`
+oce-api::state::EngineStateError	error
+oce-api::state_verification::Refusals	neither	a counter in one receipt of a state check; the receipt is evidence that a host asks for, and holds no warning
+oce-author::builder::BuildError	error
+oce-author::emit::EmitError	error
+oce-author::engineering::IoFault	error
+oce-author::identifier::IdentifierError	error
+oce-author::identifier::ProvenanceIdError	error
+oce-author::import::error::ImportError	error
+oce-author::import::error::ImportErrorKind	error
+oce-author::import::error::Limit	error
+oce-author::import::error::SourceForm	neither	a value that an error shows: the form of the document
+oce-author::import::error::StrictJson	error
+oce-author::import::report::ImportReport	report
+oce-author::import::report::Imported	report
+oce-author::location::Location	neither	a value that an error shows: a line and a column
+oce-author::provenance::EvidenceError	error
+oce-author::provenance::RecordFault	error
+oce-author::text::ParseError	error
+oce-author::text::spell::PrintError	error
+oce-author::validate::Finding	neither	one finding, an item of the errors and reports that show it
+oce-author::validate::Validated	report
+oce-author::wire::WireError	error
+oce-bind::Error	error
+oce-bind::Report	report
+oce-blocks::EventInputRole	neither	a value that an error shows: what an event input does
+oce-blocks::frame_period::FramePeriod	neither	a value that an error shows: a period in seconds
+oce-blocks::frame_period::FramePeriodError	error
+oce-blocks::numeric::Fault	error
+oce-blocks::numeric::NonFinite	neither	a value that an error shows: the kind of a value that is not finite
+oce-blocks::numeric::Site	neither	a value that an error shows: the place in a block
+oce-blocks::param_kinds::ParameterKindFault	error
+oce-blocks::resolved_ports::PortSide	neither	a value that an error shows: input or output
+oce-blocks::resolved_ports::ResolvedPortsError	error
+oce-cadence::cadence::CadenceError	error
+oce-cadence::continuity::ContinuityError	error
+oce-cxf::CxfError	error
+oce-cxf::ExportReport	report
+oce-cxf::resolve::report::ValidationReport	report
+oce-diag::Diagnostic	neither	one finding, an item of the errors and reports that show it
+oce-diff::blob::BlobComparison	report
+oce-diff::blob::BlobSide	report
+oce-diff::data::Side	neither	a value that an error shows: base or head
+oce-diff::error::DiffError	error
+oce-expr::BinOp	neither	a value that an error shows: an operator
+oce-expr::ExprError	error
+oce-graph::BuildError	error
+oce-graph::ConnectorPath	neither	a value that an error shows: the path of a connector
+oce-graph::blob::EngineVersion	neither	a value that an error shows: a version of the engine
+oce-graph::blob::error::BlobError	error
+oce-graph::blob::error::ConnectionFault	error
+oce-graph::blob::error::ConnectorFault	error
+oce-graph::blob::error::EncodeFault	error
+oce-graph::blob::error::InputFault	error
+oce-graph::blob::error::InstanceField	neither	a value that an error shows: the name of a field
+oce-graph::blob::error::MalformedFault	error
+oce-graph::blob::error::OutputFault	error
+oce-graph::blob::error::ScheduleFault	error
+oce-graph::blob::executable::StateWordsRefusal	error
+oce-graph::blob::executable::checked::CheckedBlobError	error
+oce-graph::blob::executable::checked::CheckedStateWordsError	error
+oce-graph::blob::summary::Summary	report
+oce-graph::frame::FrameRefusal	error
+oce-graph::frame::numeric::CheckedFrameError	error
+oce-graph::frame::numeric::CheckedLoadError	error
+oce-graph::frame::numeric::NumericFault	error
+oce-graph::frame::numeric::NumericKind	neither	a value that an error shows: the kind of a value that is not finite
+oce-graph::frame::numeric::NumericOrigin	error
+oce-graph::frame::numeric::NumericPass	neither	a value that an error shows: the pass of an evaluation
+oce-graph::frame::numeric::NumericSite	neither	a value that an error shows: the place in a block
+oce-graph::tick::EvalContext	neither	the working memory of an evaluation
+oce-model::AttrTypeMismatch	error
+oce-model::EnumClassId	neither	a value that an error shows: the id of an enumeration
+oce-model::TypeError	error
+oce-model::ValueType	neither	a value that an error shows: the type of a value
+oce-model::resolved_model::DomainKey	neither	a value that an error shows: the key of a model or a point
+oce-registry::Refusal	error
+oce-registry::verify::VerificationError	error
+oce-replay::error::MapError	error
+oce-replay::error::ReplayError	error
+oce-replay::error::SourceError	implementer-error
+oce-replay::limits::LimitError	error
+oce-replay::policy::OnRefusal	neither	an option of a replay
+oce-replay::trace::DiagnosticRow	neither	one row of a trace
+oce-replay::trace::EngineRefusal	error
+oce-replay::trace::NumericRefusal	error
+oce-replay::trace::RefusalCause	error
+oce-replay::trace::RefusalRow	neither	one row of a trace: the frame, and its error as `cause`, which is marked
+oce-replay::trace::Trace	neither	the recording that a replay is run for
+oce-semantics::ResolvedSemantics	report
+oce-semantics::SemanticsError	error
+oce-semantics::engineering::Fault	error
+oce-semantics::engineering::IoError	error
+oce-semantics::records::Fault	error
+oce-semantics::records::RecordError	error
+oce-store::StoreError	implementer-error
+oce-validate::RefusedParameters	error
+oce-validate::ValidationError	error
+oce-verify::commissioning::error::SpecError	error
+oce-verify::commissioning::error::SpecErrorKind	error
+oce-verify::commissioning::report::CommissioningBody	neither	a part of `Receipt`, which is marked
+oce-verify::commissioning::report::OutputReport	neither	a part of `Receipt`, which is marked
+oce-verify::commissioning::run_options::CommissionRun	report
+oce-verify::commissioning::source_error::SourceError	error
+oce-verify::commissioning::source_error::SourceErrorKind	error
+oce-verify::commissioning::spec::CommissioningSpec	neither	an input of a commissioning run
+oce-verify::commissioning::units::UnitError	error
+oce-verify::commissioning::units::UnitSide	neither	a value that an error shows: which of two units
+oce-verify::compare_error::Axis	neither	a value that an error shows: x or y
+oce-verify::compare_error::CompareError	error
+oce-verify::compare_error::SeriesEnd	neither	a value that an error shows: the first or the last point
+oce-verify::compare_error::SeriesRole	neither	a value that an error shows: which of two series
+oce-verify::error::Location	neither	a value that an error shows: a line and a column
+oce-verify::error::VectorError	error
+oce-verify::error::VectorErrorKind	error
+oce-verify::execution_modes::CheckedRefusal	error
+oce-verify::execution_modes::CheckedRun	neither	a part of `Receipt`, which is marked
+oce-verify::model::DiagnosticInstant	neither	a value of a vector set
+oce-verify::receipt::Failure	neither	a record of a receipt: a failed scenario is a result and no error, and `oce-registry` rebuilds one from a stored receipt
+oce-verify::receipt::Receipt	report
+oce-verify::receipt::ReceiptBody	neither	a part of `Receipt`, which is marked
+oce-verify::receipt::ReceiptHeader	neither	a part of `Receipt`, which is marked
+oce-verify::receipt::ReceiptKind	neither	a part of `Receipt`, which is marked
+oce-verify::receipt::ReceiptValue	neither	a part of `Receipt`, which is marked
+oce-verify::receipt::ScenarioReceipt	neither	a part of `Receipt`, which is marked
+oce-verify::receipt::Totals	neither	a part of `Receipt`, which is marked
+oce-verify::receipt::UnmatchedWarning	neither	a part of `Receipt`, which is marked
+oce-verify::run::VectorRun	report
+oce-verify::verify_error::VerifyError	error
+oce-verify::verify_error::VerifyErrorKind	error
+oce-vocab::error::VocabError	error

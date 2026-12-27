@@ -60,7 +60,7 @@ pub(super) fn check_parameter_kinds(
             {
                 continue;
             }
-            ParameterKindFault::WrongKind { declared } => (
+            ParameterKindFault::WrongKind { declared, .. } => (
                 DiagCode::ParameterKindMismatch,
                 format!(
                     "parameter `{name}` on block `{class}` must have kind {declared:?}; got {}",
@@ -80,6 +80,15 @@ pub(super) fn check_parameter_kinds(
             // Only an enumeration value of the parameter's own class names no member, and the
             // enumeration-ordinal check beside this rule reports it.
             ParameterKindFault::UnknownMember { .. } => continue,
+            // `oce-cli`'s `public_errors_and_reports` test holds that every fault is named above.
+            // One that is not is refused in general terms, never passed over.
+            _ => (
+                DiagCode::ParameterKindMismatch,
+                format!(
+                    "parameter `{name}` on block `{class}` has a value that its type does not admit",
+                    name = quoted_identifier(name.as_ref())
+                ),
+            ),
         };
         let error = Diagnostic::error(code, message).with_subject(block_subject_of(blk));
         diags.push_about([name.clone()], error);

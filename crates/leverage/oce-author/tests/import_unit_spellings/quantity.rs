@@ -40,6 +40,6 @@ fn a_units_quantity_stays_a_string_on_a_boundary_and_any_term_on_a_parameter() {
         );
     }
     for parameter in PARAMETERS {
-        imported(&with(upstream(), parameter, "S231:quantity", node.clone()));
+        let _ = imported(&with(upstream(), parameter, "S231:quantity", node.clone()));
     }
 }

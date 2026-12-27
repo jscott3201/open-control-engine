@@ -225,6 +225,7 @@ impl DiagnosticRecord {
 /// Its [`DiagnosticSubject::Absent`] sorts before present subjects at that stage. Instantiation,
 /// schedule and semantic records charge exact subjects; only the closing error quotes a bounded,
 /// escaped excerpt of the first omitted subject.
+#[must_use = "the receipt can hold warnings: read `records()`"]
 #[derive(Clone, Debug)]
 pub struct DiagnosticReceipt {
     records: Vec<DiagnosticRecord>,
@@ -239,6 +240,7 @@ impl DiagnosticReceipt {
 }
 
 /// Successful load result with independently captured immutable producer evidence.
+#[must_use = "the receipt can hold warnings about the loaded model: read `diagnostics()`"]
 #[derive(Clone, Debug)]
 pub struct LoadReceipt {
     report: LoadReport,
@@ -247,17 +249,14 @@ pub struct LoadReceipt {
 
 impl LoadReceipt {
     /// Borrow the legacy result without granting mutable access to receipt evidence.
-    #[must_use]
     pub fn report(&self) -> &LoadReport {
         &self.report
     }
     /// Borrow the captured machine-ordered diagnostic stream.
-    #[must_use]
     pub fn diagnostics(&self) -> &DiagnosticReceipt {
         &self.diagnostics
     }
     /// Separate the legacy result and evidence; later report mutation cannot affect the receipt.
-    #[must_use]
     pub fn into_parts(self) -> (LoadReport, DiagnosticReceipt) {
         (self.report, self.diagnostics)
     }
@@ -270,6 +269,7 @@ impl LoadReceipt {
 }
 
 /// Successful export result with independently captured immutable producer evidence.
+#[must_use = "the receipt can hold warnings about blocks that the document leaves out: read `diagnostics()`"]
 #[derive(Debug)]
 pub struct ExportReceipt {
     report: ExportReport,
@@ -278,17 +278,14 @@ pub struct ExportReceipt {
 
 impl ExportReceipt {
     /// Borrow the legacy emitted bytes and warnings.
-    #[must_use]
     pub fn report(&self) -> &ExportReport {
         &self.report
     }
     /// Borrow machine-ordered evidence, including any partial-export warnings.
-    #[must_use]
     pub fn diagnostics(&self) -> &DiagnosticReceipt {
         &self.diagnostics
     }
     /// Separate mutable legacy data from the immutable evidence snapshot.
-    #[must_use]
     pub fn into_parts(self) -> (ExportReport, DiagnosticReceipt) {
         (self.report, self.diagnostics)
     }
@@ -340,7 +337,6 @@ impl OperationFailure {
         self.stage
     }
     /// Prior-stage and terminal diagnostics, each captured once at its producer boundary.
-    #[must_use]
     pub fn diagnostics(&self) -> &DiagnosticReceipt {
         &self.diagnostics
     }
@@ -463,12 +459,13 @@ impl DiagnosticCapture {
                 oce_graph::BuildError::AlgebraicLoop {
                     members,
                     event_inputs,
+                    ..
                 } => Some((
                     oce_diag::DiagCode::AlgebraicLoop,
                     members,
                     event_inputs.as_slice(),
                 )),
-                oce_graph::BuildError::BlockAlgebraicLoop { members } => {
+                oce_graph::BuildError::BlockAlgebraicLoop { members, .. } => {
                     Some((oce_diag::DiagCode::BlockAlgebraicLoop, members, &[][..]))
                 }
                 oce_graph::BuildError::ContinuousLoop {
@@ -489,6 +486,7 @@ impl DiagnosticCapture {
                     block,
                     requested,
                     limit,
+                    ..
                 } => {
                     let message = format!(
                         "run state too large: {requested} state word(s) requested through \
@@ -505,6 +503,7 @@ impl DiagnosticCapture {
                     block,
                     requested,
                     limit,
+                    ..
                 } => {
                     let message = format!(
                         "constructed blocks too large: {requested} word(s) held by the \

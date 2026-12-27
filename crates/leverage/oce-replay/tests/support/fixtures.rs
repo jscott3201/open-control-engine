@@ -29,7 +29,7 @@ pub fn g36_bytes(name: &str) -> Vec<u8> {
 /// A fresh engine with `bytes` loaded.
 pub fn load_bytes(bytes: &[u8]) -> Engine {
     let mut engine = Engine::new();
-    engine
+    let _ = engine
         .load_cxf(bytes)
         .unwrap_or_else(|err| panic!("load: {err}"));
     engine
@@ -43,7 +43,7 @@ pub fn load(name: &str) -> Engine {
 /// A reference-equation control for comparison with ordinary replay.
 pub fn load_reference(name: &str) -> Engine {
     let mut engine = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
-    engine.load_cxf(&g36_bytes(name)).unwrap();
+    let _ = engine.load_cxf(&g36_bytes(name)).unwrap();
     engine
 }
 

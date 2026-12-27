@@ -98,6 +98,7 @@ impl Default for ReplayLimits {
 #[non_exhaustive]
 pub enum LimitError {
     /// A cap was raised above its documented maximum.
+    #[non_exhaustive]
     AboveMaximum {
         /// The field name, such as `max_rows`.
         limit: &'static str,

@@ -288,7 +288,7 @@ fn annotated_fanout_refuses_at_the_declaration_before_general_endpoint_loss() {
     // guard names con.u_s, which would not prove the fan-out declaration path.
     let check = |bytes: &[u8], subject: &str| {
         let mut engine = Engine::new();
-        engine.load_cxf(bytes).unwrap();
+        let _ = engine.load_cxf(bytes).unwrap();
         let error = engine.export_cxf().unwrap_err();
         let diagnostics = error.diagnostics();
         assert_eq!(diagnostics.len(), 1);
@@ -312,7 +312,7 @@ fn annotated_fanout_refuses_at_the_declaration_before_general_endpoint_loss() {
 fn refusal_never_releases_a_survivor_document() {
     refuses(LOSS, Failure::EndpointLoss);
     let mut engine = Engine::new();
-    engine.load_cxf(MINIMAL).unwrap();
+    let _ = engine.load_cxf(MINIMAL).unwrap();
     let mut report = engine.export_cxf().unwrap();
     report
         .warnings

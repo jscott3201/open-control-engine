@@ -32,13 +32,13 @@ fn independent_fnv1a128(bytes: &[u8]) -> u128 {
 /// content id survives the round trip. Returns the id.
 fn assert_fixpoint(source: &[u8]) -> ContentId {
     let mut first = Engine::new();
-    first.load_cxf(source).expect("fixture loads");
+    let _ = first.load_cxf(source).expect("fixture loads");
     let first_export = first.export_cxf().expect("first export succeeds");
     first_export
         .complete()
         .expect("fixpoint export is complete");
     let mut second = Engine::new();
-    second
+    let _ = second
         .load_cxf(&first_export.bytes)
         .expect("export reloads");
     let second_export = second.export_cxf().expect("second export succeeds");
@@ -78,7 +78,7 @@ fn a_private_token_map_in_an_annotation_preserves_model_identity_across_export()
 fn export_bytes_are_unchanged_by_the_canonical_id() {
     // The export tag is gone; the emitted bytes it used to hash are pinned unchanged.
     let mut engine = Engine::new();
-    engine.load_cxf(MINIMAL.as_bytes()).expect("fixture loads");
+    let _ = engine.load_cxf(MINIMAL.as_bytes()).expect("fixture loads");
     let exported = engine.export_cxf().expect("fixture exports");
     let historical = String::from_utf8(exported.bytes)
         .unwrap()
@@ -96,7 +96,7 @@ fn export_bytes_are_unchanged_by_the_canonical_id() {
 #[test]
 fn completeness_boundary_distinguishes_zero_from_one_warning() {
     let mut complete_engine = Engine::new();
-    complete_engine
+    let _ = complete_engine
         .load_cxf(MINIMAL.as_bytes())
         .expect("complete fixture loads");
     let complete = complete_engine
@@ -106,7 +106,7 @@ fn completeness_boundary_distinguishes_zero_from_one_warning() {
     assert_eq!(complete.complete(), Ok(()));
 
     let mut partial_engine = Engine::new();
-    partial_engine
+    let _ = partial_engine
         .load_cxf(DEFERRED.as_bytes())
         .expect("deferred fixture loads");
     let refusal = partial_engine.export_cxf().unwrap_err();
@@ -154,13 +154,16 @@ fn content_id_tracks_applied_parameter_edits_while_model_id_stays_authored() {
     // An id always names what would execute, so pending edits refuse, as compile_blob does.
     assert!(matches!(
         engine.content_id(),
-        Err(OcError::State(EngineStateError::PendingParameterEdits))
+        Err(OcError::State {
+            0: EngineStateError::PendingParameterEdits,
+            ..
+        })
     ));
     assert!(
         engine.export_cxf().is_ok(),
         "export_cxf is unchanged by pending edits"
     );
-    engine.resume().expect("edited engine resumes");
+    let _ = engine.resume().expect("edited engine resumes");
     let after = engine.content_id().expect("resumed model has an id");
     assert_ne!(before, after);
     assert_eq!(loaded.model_id.as_str(), "http://example.org#MinLoop");
@@ -170,14 +173,14 @@ fn content_id_tracks_applied_parameter_edits_while_model_id_stays_authored() {
     engine
         .set_param("http://example.org#MinLoop.con.k", original)
         .unwrap();
-    engine.resume().unwrap();
+    let _ = engine.resume().unwrap();
     assert_eq!(engine.content_id().unwrap(), before);
 }
 
 #[test]
 fn identity_loss_refuses_export_while_the_content_id_stays_defined() {
     let mut engine = Engine::new();
-    engine.load_cxf(DEFERRED.as_bytes()).expect("fixture loads");
+    let _ = engine.load_cxf(DEFERRED.as_bytes()).expect("fixture loads");
     let refusal = engine.export_cxf().unwrap_err();
     assert_eq!(refusal.diagnostics()[0].code, DiagCode::IoIdentityLoss);
     let id = engine
@@ -278,6 +281,9 @@ fn unloaded_engine_returns_an_error_without_panicking() {
     assert!(Engine::new().export_cxf().is_err());
     assert!(matches!(
         Engine::new().content_id(),
-        Err(OcError::State(EngineStateError::NoLoadedModel))
+        Err(OcError::State {
+            0: EngineStateError::NoLoadedModel,
+            ..
+        })
     ));
 }

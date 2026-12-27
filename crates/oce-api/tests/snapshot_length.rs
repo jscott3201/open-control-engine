@@ -60,7 +60,7 @@ fn the_length_is_one_number_for_a_loaded_program() {
         let snapshot = engine.state_snapshot().unwrap();
         engine.halt().unwrap();
         assert_eq!(engine.state_snapshot_len().unwrap(), loaded, "{name}");
-        engine.resume().unwrap();
+        let _ = engine.resume().unwrap();
         let mut target = load(&fixture_bytes(&name));
         target.restore_state(&snapshot).unwrap();
         assert_eq!(length(&target, &name), loaded, "{name}: restored");
@@ -86,20 +86,21 @@ fn a_parameter_that_sizes_a_block_moves_the_length_at_the_resume() {
     assert!(
         matches!(
             engine.state_snapshot_len(),
-            Err(oce_api::OcError::State(
-                EngineStateError::PendingParameterEdits
-            ))
+            Err(oce_api::OcError::State {
+                0: EngineStateError::PendingParameterEdits,
+                ..
+            })
         ),
         "the staged edit is of a program that is not there yet"
     );
-    engine.resume().unwrap();
+    let _ = engine.resume().unwrap();
     // The window's ring takes four words for each second, and never less than 4,096.
     assert_eq!(length(&engine, "900 s"), hour - (4 * 3_600 - 4_096) * 8);
     frame(&mut engine, 0.0);
     let short = length(&engine, "900 s, one frame");
     engine.halt().unwrap();
     engine.set_param(DELTA, Value::Real(899.0)).unwrap();
-    engine.resume().unwrap();
+    let _ = engine.resume().unwrap();
     assert_eq!(length(&engine, "899 s"), short, "the ring stays");
 }
 
@@ -107,7 +108,10 @@ fn a_parameter_that_sizes_a_block_moves_the_length_at_the_resume() {
 fn a_length_needs_a_loaded_program() {
     assert!(matches!(
         Engine::new().state_snapshot_len(),
-        Err(oce_api::OcError::State(EngineStateError::NoLoadedModel))
+        Err(oce_api::OcError::State {
+            0: EngineStateError::NoLoadedModel,
+            ..
+        })
     ));
 }
 
@@ -118,6 +122,7 @@ fn write(checkpoint: &EngineCheckpoint, buffer: &mut [u8], given: usize) -> Opti
         Err(EngineStateError::BufferTooSmall {
             needed,
             given: found,
+            ..
         }) => {
             assert_eq!((needed, found), (checkpoint.snapshot_len(), given));
             None

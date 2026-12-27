@@ -487,7 +487,7 @@ fn repeated_refusals_produce_identical_records() {
 
         // Refusing a reload over a loaded model records the same evidence as a fresh engine.
         let mut engine = Engine::new();
-        engine
+        let _ = engine
             .load_cxf(DELAY_BROKEN_LOOP)
             .expect("baseline model must load");
         let reload = engine
@@ -675,7 +675,7 @@ fn refused_loop_reload_keeps_the_previous_model_serving() {
         // The previous model keeps advancing exactly like one that never saw the refusal.
         advance(&mut engine, 1.0, 3.0);
         let mut twin = Engine::new();
-        twin.load_cxf(DELAY_BROKEN_LOOP).unwrap();
+        let _ = twin.load_cxf(DELAY_BROKEN_LOOP).unwrap();
         advance(&mut twin, 0.0, 1.0);
         advance(&mut twin, 1.0, 3.0);
         assert!(

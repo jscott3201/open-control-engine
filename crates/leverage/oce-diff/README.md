@@ -38,10 +38,11 @@ print!("{}", changes.to_json());          // the data: sorted keys, two-space in
 use oce_api::Engine;
 use oce_diff::{DiffOptions, diff_topology};
 
-// The caller loads each document into a throwaway engine; the crate loads nothing.
+// The caller loads each document into a throwaway engine; the crate loads nothing. A diff has no
+// use for the warnings of a load, so `let _ =` drops the reports.
 let (mut base, mut head) = (Engine::new(), Engine::new());
-base.load_cxf(&std::fs::read("reset.v1.jsonld")?)?;
-head.load_cxf(&std::fs::read("reset.v2.jsonld")?)?;
+let _ = base.load_cxf(&std::fs::read("reset.v1.jsonld")?)?;
+let _ = head.load_cxf(&std::fs::read("reset.v2.jsonld")?)?;
 let changes = diff_topology(&base.topology(), &head.topology(), &DiffOptions::default())?;
 assert_eq!(changes.summary.parameters_equal, None); // a retune is on the leaves it reaches
 ```

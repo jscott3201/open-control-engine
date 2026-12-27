@@ -51,7 +51,7 @@ fn edits(value: &Value) -> Vec<Value> {
 fn try_set(engine: &mut Engine, path: &str, value: Value) -> bool {
     engine.halt().unwrap();
     let accepted = engine.set_param(path, value).is_ok();
-    engine.resume().unwrap();
+    let _ = engine.resume().unwrap();
     accepted
 }
 

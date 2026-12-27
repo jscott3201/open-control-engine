@@ -105,7 +105,7 @@ impl Engine {
     ///   ]
     /// }"##;
     /// let mut engine = Engine::new();
-    /// engine.load_cxf(cxf)?;
+    /// let _ = engine.load_cxf(cxf)?;
     /// // The multiply's output has an upstream input, so its slot is 0.0 until a tick runs —
     /// // reading it before and after pins that watch returns exactly tick t's values.
     /// let before = engine.watch(&["http://example.org#Example.gain.y"])?;

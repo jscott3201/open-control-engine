@@ -118,6 +118,7 @@ impl Default for VerifyOptions {
 }
 
 /// What a run produced: the receipt and, when asked for, each scenario's trace.
+#[must_use = "the receipt can hold failed scenarios and warnings: read `receipt`"]
 #[non_exhaustive]
 #[derive(Debug)]
 pub struct VectorRun {
@@ -403,7 +404,7 @@ fn replay_of(
         .collect();
     let clock = set.clock();
     let source = StepSource::with_instants(&map, steps, vec![clock.horizon_s()], limits)
-        .map_err(|error| replay_failed(subject, &ReplayError::Source(error)))?;
+        .map_err(|error| replay_failed(subject, &ReplayError::from(error)))?;
     let mut options = ReplayOptions::new(TimeBase::Grid {
         t0: 0.0,
         step: clock.step_s(),
@@ -471,7 +472,20 @@ pub(crate) fn stop_outcome(
         )
         .with_path(path.clone())
         .with_cause("source")),
+        other => Err(cause_without_a_name(subject, frame, other)),
     }
+}
+
+/// The error for a cause that a later `oce-replay` adds, which is never a verdict and never a gap
+/// in the input. `oce-cli`'s `public_errors_and_reports` test holds that every cause of today is
+/// named in each `match` that ends here.
+pub(crate) fn cause_without_a_name(subject: &str, frame: u64, cause: &RefusalCause) -> VerifyError {
+    VerifyError::new(
+        VerifyErrorKind::ReplayFailed,
+        subject,
+        format!("the replay refused frame {frame} for a cause without a name here: {cause:?}"),
+    )
+    .with_cause("source")
 }
 
 /// Post-run step 3: every window holds an executed tick.
@@ -502,7 +516,7 @@ pub(crate) fn coverage_error(
     error: &ReplayError,
 ) -> VerifyError {
     match error {
-        ReplayError::Uncovered { index } => {
+        ReplayError::Uncovered { index, .. } => {
             let position = positions.get(*index).copied().unwrap_or(*index);
             VerifyError::new(
                 VerifyErrorKind::WindowUncovered,

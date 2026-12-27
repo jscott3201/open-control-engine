@@ -16,11 +16,15 @@
 //!   `unknown`.
 //! - **Content ids.** A blob that records none is `unknown` on that axis and on no other.
 
+#[path = "../../../../tests/expected_error.rs"]
+mod expected_error;
 mod support;
+expected_error::comparable!(oce_api::BlobError);
 
 use oce_api::{BlobError, Engine};
 use oce_diff::{BlobComparison, ClassChange, Equality};
 
+use expected_error::expected;
 use support::blobs::{
     compare, compiled, facade_fixture, golden_blob, golden_summary, summary,
     with_content_id_cleared, with_initial_state_crc_flipped, with_signature_flipped,
@@ -69,7 +73,7 @@ fn a_fresh_compile_of_a_fixture_is_the_same_blob_as_its_golden() {
     let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join(format!("../../oce-cxf/tests/fixtures/g36/{RICH}.jsonld"));
     let mut engine = Engine::new();
-    engine
+    let _ = engine
         .load_cxf(&std::fs::read(&path).expect("read the fixture"))
         .expect("the fixture loads");
     let fresh = engine.compile_blob().expect("the fixture compiles").bytes;
@@ -247,7 +251,7 @@ fn a_flipped_signature_hash_is_exactly_that_class_signature_changed() {
             assert!(comparison.base.accepted(), "{what}");
             assert_eq!(
                 comparison.head.decode_refusal,
-                Some(BlobError::ClassSignatureMismatch {
+                expected!(BlobError::ClassSignatureMismatch {
                     class: u32::try_from(class).expect("an index"),
                     expected: entry.signature_hash,
                     found: flipped,
@@ -421,7 +425,7 @@ fn an_aligned_pair_whose_class_tables_differ_compares_each_block_by_its_class_pa
     assert_eq!(head_summary.classes.len(), classes + 1);
     assert_eq!(
         head_summary.decode_refusal,
-        Some(BlobError::UnusedClass {
+        expected!(BlobError::UnusedClass {
             class: u32::try_from(classes).expect("a class index")
         })
     );

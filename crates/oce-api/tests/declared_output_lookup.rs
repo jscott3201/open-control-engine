@@ -56,7 +56,7 @@ fn load_fixture(path: &PathBuf) -> (String, Vec<u8>, Engine) {
         .to_owned();
     let bytes = fs::read(path).expect("read G36 fixture");
     let mut engine = Engine::new();
-    engine
+    let _ = engine
         .load_cxf(&bytes)
         .unwrap_or_else(|error| panic!("{fixture_name} loads: {error:?}"));
     (fixture_name, bytes, engine)
@@ -180,11 +180,11 @@ fn declared_output_lookup_outcome_is_uniform_across_the_three_surfaces() {
                 // The refusal is the typed UnknownPoint naming the queried key, never a panic
                 // and never a different error class.
                 assert!(
-                    matches!(engine.get_output(iri), Err(OcError::UnknownPoint(ref p)) if p == iri),
+                    matches!(engine.get_output(iri), Err(OcError::UnknownPoint { 0: ref p, .. }) if p == iri),
                     "{fixture_name}: {iri} must refuse as UnknownPoint naming the key"
                 );
                 assert!(
-                    matches!(engine.watch(&[iri]), Err(OcError::UnknownPoint(ref p)) if p == iri),
+                    matches!(engine.watch(&[iri]), Err(OcError::UnknownPoint { 0: ref p, .. }) if p == iri),
                     "{fixture_name}: watch({iri}) must refuse as UnknownPoint naming the key"
                 );
             }
@@ -217,7 +217,7 @@ fn boundary_output_names_are_never_input_determinants() {
             assert!(
                 matches!(
                     engine.prepare_frame(0.0, &[(iri, Value::Real(1.0))]),
-                    Err(OcError::FrameNotInput { prefix, bytes }) if iri.starts_with(&prefix) && bytes == iri.len()
+                    Err(OcError::FrameNotInput { prefix, bytes, .. }) if iri.starts_with(&prefix) && bytes == iri.len()
                 ),
                 "{fixture_name}: preparation must refuse output {iri} before completeness/type checks"
             );

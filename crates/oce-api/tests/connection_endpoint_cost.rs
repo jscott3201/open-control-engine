@@ -241,7 +241,7 @@ fn costs(shape: Shape, l: usize, n: usize) -> Costs {
     let document = document(shape, l, n);
     // Warm up: a first load fills the registry's and the catalog's lazily built tables.
     let mut warm = Engine::new();
-    warm.load_cxf(&document).expect("the shape loads");
+    let _ = warm.load_cxf(&document).expect("the shape loads");
     warm.content_id().expect("id");
     drop(warm.state_snapshot().expect("snapshot"));
     let mut graph = None;

@@ -91,16 +91,16 @@ fn a_grid_run_with_holds_is_byte_identical_for_every_chunk_size() {
 fn a_stopped_run_is_byte_identical_for_every_chunk_size() {
     let make = || scenarios::every_status(|o| o.on_refusal = OnRefusal::Stop);
     let last = assert_independent(make, 24);
+    let Progress::Stopped {
+        frame: 6,
+        cause: RefusalCause::MissingInput { slot: 2, path, .. },
+    } = last
+    else {
+        panic!("{last:?}");
+    };
     assert_eq!(
-        last,
-        Progress::Stopped {
-            frame: 6,
-            cause: RefusalCause::MissingInput {
-                slot: 2,
-                path: "http://example.org#g36.source.multizone_vav_economizer_modulations_reliefs.uRetDam_max"
-                    .to_owned(),
-            },
-        }
+        path,
+        "http://example.org#g36.source.multizone_vav_economizer_modulations_reliefs.uRetDam_max"
     );
     let (_, trace) = make().run().unwrap();
     assert_eq!(trace.rows(), 7, "the stopping row is recorded");

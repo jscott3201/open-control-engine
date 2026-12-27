@@ -45,7 +45,7 @@ fn document(keys: usize, ending: &str) -> Vec<u8> {
 /// The allocations of one load of `bytes`, which must load without a warning. The unedited model
 /// is loaded once first, so what a process sets up on its first load is not counted.
 fn load(bytes: &[u8]) -> AllocationInfo {
-    Engine::new()
+    let _ = Engine::new()
         .load_cxf(MODEL.as_bytes())
         .expect("the model loads");
     let mut engine = Engine::new();

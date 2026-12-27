@@ -9,6 +9,7 @@
 // Shared helper, declared once for this binary in its root `facade_allocation_census.rs`.
 use crate::blob_image;
 use crate::blob_models;
+use crate::expected_error::expected;
 
 use std::sync::Arc;
 
@@ -75,7 +76,7 @@ fn a_hostile_port_list_is_refused_within_eight_times_the_blob_length() {
     let (ratio, outcome) = peak(&bytes);
     assert_eq!(
         outcome,
-        Err(BlobError::InstanceMismatch {
+        expected!(BlobError::InstanceMismatch {
             block: 0,
             field: InstanceField::InputArity
         })
@@ -312,15 +313,15 @@ fn a_wide_block_beside_an_integrator_stays_within_the_linear_term() {
 fn the_shapes_that_allocated_by_parameter_name_are_bounded_or_refused() {
     let table = "table_524288_2";
     assert_eq!(time_table_words(524_288), 1_048_578);
-    let lone_corner = BlobError::ElementOutsideShape {
+    let lone_corner = expected!(BlobError::ElementOutsideShape {
         block: 0,
         parameter: 0,
-    };
+    });
     for (count, length) in [(1usize, 223usize), (16, 1_123), (64, 4_003)] {
         let bytes = time_tables(&vec![table; count]).to_bytes();
         assert_eq!(bytes.len(), length);
         let (peak, outcome) = peak_bytes(&bytes);
-        assert_eq!(outcome, Err(lone_corner), "{count} blocks");
+        assert_eq!(outcome, lone_corner, "{count} blocks");
         assert!(
             peak <= LINEAR_PEAK_RATIO * length as u64,
             "{count} blocks peak {peak}: nothing past the blob's own cost"
@@ -330,7 +331,7 @@ fn the_shapes_that_allocated_by_parameter_name_are_bounded_or_refused() {
     // The dense 1024 x 1024 gain: its lone corner is refused the same way, holding no gain.
     let gain = lone_gain_corner(1024, 1024).to_bytes();
     let (peak, outcome) = peak_bytes(&gain);
-    assert_eq!(outcome, Err(lone_corner));
+    assert_eq!(outcome, lone_corner);
     assert!(
         peak <= LINEAR_PEAK_RATIO * gain.len() as u64,
         "peak {peak} for {} bytes",
@@ -364,7 +365,7 @@ fn blocks_holding_exactly_the_constructed_budget_decode_and_one_more_block_is_re
     let (peak, outcome) = peak_bytes(&bytes);
     assert_eq!(
         outcome,
-        Err(BlobError::ConstructedTooLarge {
+        expected!(BlobError::ConstructedTooLarge {
             block: 4,
             requested: (1 << 22) + 4
         })
@@ -390,7 +391,7 @@ fn blocks_holding_exactly_the_constructed_budget_decode_and_one_more_block_is_re
     .to_bytes();
     assert_eq!(
         peak_bytes(&bytes).1,
-        Err(BlobError::ConstructedTooLarge {
+        expected!(BlobError::ConstructedTooLarge {
             block: 4,
             requested: (1 << 22) + multi_sum_words(1)
         })

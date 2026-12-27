@@ -125,7 +125,7 @@ fn raising_any_limit_above_its_maximum_is_refused_everywhere() {
         let mut options = ReplayOptions::new(TimeBase::Recorded);
         options.limits = limits;
         assert!(
-            matches!(Replay::new(engine, map, source, options), Err(ReplayError::Limit(ref e)) if expected(e)),
+            matches!(Replay::new(engine, map, source, options), Err(ReplayError::Limit { 0: ref e, .. }) if expected(e)),
             "{name}"
         );
     }
@@ -155,7 +155,7 @@ fn csv(text: &str, limits: ReplayLimits) -> Result<Vec<f64>, SourceError> {
         match replay.advance(1_000) {
             Ok(Progress::More { .. }) => {}
             Ok(_) => return Ok(replay.trace().times().to_vec()),
-            Err(ReplayError::Source(e)) => return Err(e),
+            Err(ReplayError::Source { 0: e, .. }) => return Err(e),
             Err(other) => panic!("{other}"),
         }
     }
@@ -398,7 +398,7 @@ fn frames_are_accepted_at_the_cap_and_refused_one_past_on_either_time_base() {
     );
     assert!(matches!(
         run_frames(8, limits, TimeBase::Recorded),
-        Err(ReplayError::TooManyFrames { limit: 7 })
+        Err(ReplayError::TooManyFrames { limit: 7, .. })
     ));
     // A grid at 1 s over samples at 0..=6 has 7 ticks; at 0.5 s it has 13.
     let grid = TimeBase::Grid { t0: 0.0, step: 1.0 };
@@ -409,7 +409,7 @@ fn frames_are_accepted_at_the_cap_and_refused_one_past_on_either_time_base() {
     let grid = TimeBase::Grid { t0: 0.0, step: 0.5 };
     assert!(matches!(
         run_frames(7, limits, grid),
-        Err(ReplayError::TooManyFrames { limit: 7 })
+        Err(ReplayError::TooManyFrames { limit: 7, .. })
     ));
 }
 
@@ -430,7 +430,7 @@ fn trace_bytes_are_accepted_at_the_cap_and_refused_one_past() {
     };
     assert!(matches!(
         run_frames(10, below, TimeBase::Recorded),
-        Err(ReplayError::TraceTooLarge { limit: 99 })
+        Err(ReplayError::TraceTooLarge { limit: 99, .. })
     ));
 }
 
@@ -469,7 +469,7 @@ fn the_complete_authored_warning_path_counts_on_its_frame() {
         .replace("urn:assert#check", &path);
     let run = |cap| {
         let mut engine = oce_api::Engine::new();
-        engine.load_cxf(doc.as_bytes()).unwrap();
+        let _ = engine.load_cxf(doc.as_bytes()).unwrap();
         let map = path_map(&engine, &MissingPolicy::Refuse);
         let frames = vec![(0.0, vec![Value::Boolean(false)])];
         let source = columnar(&map, &frames);
@@ -491,6 +491,6 @@ fn the_complete_authored_warning_path_counts_on_its_frame() {
     assert_eq!(w.block_index, 0);
     assert_eq!(w.instance_path.as_deref(), Some(path.as_str()));
     assert!(
-        matches!(run(total - 1), Err(ReplayError::TraceTooLarge { limit }) if limit == total - 1)
+        matches!(run(total - 1), Err(ReplayError::TraceTooLarge { limit, .. }) if limit == total - 1)
     );
 }

@@ -333,6 +333,7 @@ pub fn validate(sequence: &Sequence) -> Vec<Finding> {
 }
 
 /// What [`emit_validated`] wrote, and what both stages found in exactly those bytes.
+#[must_use = "the result can hold warnings, and errors that forbid the use of `bytes`: read `findings`"]
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Validated {

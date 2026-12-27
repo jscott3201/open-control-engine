@@ -19,7 +19,7 @@ const B: &str = "urn:legacy-frame:b";
 
 fn loaded(bytes: &[u8]) -> Engine {
     let mut engine = Engine::new();
-    engine.load_cxf(bytes).unwrap();
+    let _ = engine.load_cxf(bytes).unwrap();
     engine
 }
 
@@ -111,7 +111,7 @@ fn reload_and_cross_engine_identity_refuse_even_identical_model_bytes() {
     assert!(matches!(engine.load_cxf(b"{"), Err(OcError::Cxf(_))));
     engine.check_prepared_frame(&plan).unwrap();
     for bytes in [ADD, DELAY] {
-        engine.load_cxf(bytes).unwrap();
+        let _ = engine.load_cxf(bytes).unwrap();
         let before = engine.state_snapshot().unwrap();
         assert!(matches!(
             engine.check_prepared_frame(&plan),
@@ -135,7 +135,7 @@ fn dirty_resume_invalidates_but_clean_resume_and_compatible_restore_retain_conte
     let snapshot = engine.state_snapshot().unwrap();
     engine.restore_state(&snapshot).unwrap();
     engine.halt().unwrap();
-    engine.resume().unwrap();
+    let _ = engine.resume().unwrap();
     engine.check_prepared_frame(&plan).unwrap();
     let checkpoint = engine.checkpoint().unwrap();
     let advance = engine.prepare_frame(5.0, &values).unwrap();
@@ -160,7 +160,7 @@ fn dirty_resume_invalidates_but_clean_resume_and_compatible_restore_retain_conte
         Err(OcError::State(EngineStateError::PendingParameterEdits))
     ));
     // Even a same-value successful edit triggers the dirty rebuild and a new incarnation.
-    engine.resume().unwrap();
+    let _ = engine.resume().unwrap();
     let before = engine.state_snapshot().unwrap();
     assert!(matches!(
         engine.check_prepared_frame(&plan),

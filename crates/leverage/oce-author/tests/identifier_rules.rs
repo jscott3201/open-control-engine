@@ -1,6 +1,7 @@
 //! Identifier and provenance-id rules: syntax, the 128-byte limit at its boundary, reserved words
 //! and text-form keywords, uniqueness across declaration kinds, and the decision-5 grammar.
 
+use crate::expected_error::expected;
 use crate::support;
 
 use oce_author::{
@@ -24,20 +25,20 @@ fn identifier_syntax() {
     assert_eq!(check_identifier_syntax("9"), Err(IdentifierError::BadStart));
     assert_eq!(
         check_identifier_syntax("a.b"),
-        Err(IdentifierError::BadCharacter(1))
+        expected!(IdentifierError::BadCharacter { 0: 1 })
     );
     assert_eq!(
         check_identifier_syntax("a-b"),
-        Err(IdentifierError::BadCharacter(1))
+        expected!(IdentifierError::BadCharacter { 0: 1 })
     );
     assert_eq!(
         check_identifier_syntax("ab c"),
-        Err(IdentifierError::BadCharacter(2))
+        expected!(IdentifierError::BadCharacter { 0: 2 })
     );
     assert_eq!(check_identifier_syntax("é"), Err(IdentifierError::BadStart));
     assert_eq!(
         check_identifier_syntax("aé"),
-        Err(IdentifierError::BadCharacter(1))
+        expected!(IdentifierError::BadCharacter { 0: 1 })
     );
 }
 
@@ -49,7 +50,7 @@ fn identifiers_accept_the_limit_and_report_both_lengths_one_byte_past_it() {
     let past = format!("{at_limit}b");
     assert_eq!(
         check_declared_name(&past),
-        Err(IdentifierError::TooLong(129))
+        expected!(IdentifierError::TooLong { 0: 129 })
     );
     let mut s = econ_enable();
     s.blocks[0].name = Identifier::unchecked(past.as_str());
@@ -191,25 +192,31 @@ fn provenance_id_grammar() {
         );
     }
     let cases = [
-        ("", ProvenanceIdError::Empty),
-        ("abc", ProvenanceIdError::BadPrefix),
-        (":abc", ProvenanceIdError::BadPrefix),
-        ("CXF:abc", ProvenanceIdError::BadPrefix),
-        ("1cxf:abc", ProvenanceIdError::BadPrefix),
-        ("c-x:abc", ProvenanceIdError::BadPrefix),
-        ("cxf:", ProvenanceIdError::EmptyBody),
-        ("cxf:a b", ProvenanceIdError::BadCharacter(5)),
-        ("cxf:a\tb", ProvenanceIdError::BadCharacter(5)),
-        ("cxf:é", ProvenanceIdError::BadCharacter(4)),
+        ("", expected!(ProvenanceIdError::Empty)),
+        ("abc", expected!(ProvenanceIdError::BadPrefix)),
+        (":abc", expected!(ProvenanceIdError::BadPrefix)),
+        ("CXF:abc", expected!(ProvenanceIdError::BadPrefix)),
+        ("1cxf:abc", expected!(ProvenanceIdError::BadPrefix)),
+        ("c-x:abc", expected!(ProvenanceIdError::BadPrefix)),
+        ("cxf:", expected!(ProvenanceIdError::EmptyBody)),
+        (
+            "cxf:a b",
+            expected!(ProvenanceIdError::BadCharacter { 0: 5 }),
+        ),
+        (
+            "cxf:a\tb",
+            expected!(ProvenanceIdError::BadCharacter { 0: 5 }),
+        ),
+        ("cxf:é", expected!(ProvenanceIdError::BadCharacter { 0: 4 })),
     ];
     for (id, expected) in cases {
-        assert_eq!(ProvenanceId::new(id), Err(expected), "{id:?}");
+        assert_eq!(ProvenanceId::new(id), expected, "{id:?}");
     }
     let at_limit = format!("cxf:{}", "a".repeat(MAX_PROVENANCE_ID_BYTES - 4));
     assert!(ProvenanceId::new(&at_limit).is_ok());
     let past = format!("{at_limit}a");
     assert_eq!(
         ProvenanceId::new(&past),
-        Err(ProvenanceIdError::TooLong(257))
+        expected!(ProvenanceIdError::TooLong { 0: 257 })
     );
 }

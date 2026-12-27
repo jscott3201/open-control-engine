@@ -17,6 +17,9 @@ mod blob_image;
 mod blob_models;
 #[path = "support/dual_entry.rs"]
 mod dual_entry;
+#[path = "../../../tests/expected_error.rs"]
+mod expected_error;
+expected_error::comparable!(oce_api::BlobError, oce_api::ReplayError);
 #[path = "../../oce-graph/tests/support/frame_schedule.rs"]
 mod frame_schedule;
 // The parameter fuzz's hostile tables, shared with `oce-blocks` and `oce-validate`.

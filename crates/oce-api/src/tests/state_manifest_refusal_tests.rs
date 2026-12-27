@@ -277,7 +277,7 @@ struct Untouched {
 impl Untouched {
     fn new() -> Self {
         let mut engine = Engine::new();
-        engine.load_cxf(MODEL).unwrap();
+        let _ = engine.load_cxf(MODEL).unwrap();
         engine.halt().unwrap();
         Self {
             snapshot: engine.state_snapshot().unwrap().into_bytes(),
@@ -366,7 +366,7 @@ fn every_manifest_field_refuses_deterministically_without_mutating_the_engine() 
 #[test]
 fn every_manifest_field_is_named_by_the_export_or_refused_by_its_decoder() {
     let mut engine = Engine::new();
-    engine.load_cxf(MODEL).unwrap();
+    let _ = engine.load_cxf(MODEL).unwrap();
     let live = engine.program_manifest().unwrap();
     for (name, mutate, expected) in mutations() {
         let mut manifest = live.content().clone();
@@ -414,7 +414,7 @@ fn every_manifest_field_is_named_by_the_export_or_refused_by_its_decoder() {
 #[test]
 fn capture_cannot_return_a_snapshot_rejected_by_the_canonical_decoder() {
     let mut engine = Engine::new();
-    engine.load_cxf(MODEL).unwrap();
+    let _ = engine.load_cxf(MODEL).unwrap();
     // Inject a future producer defect: the existing encoder permits duplicate edges, but the
     // canonical decoder does not. Public ingest need not be able to manufacture this defect.
     let model = Arc::make_mut(&mut engine.model);

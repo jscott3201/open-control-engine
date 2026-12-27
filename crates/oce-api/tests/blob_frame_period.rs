@@ -12,6 +12,7 @@ use crate::blob_declared;
 use crate::blob_image;
 use crate::blob_models;
 use crate::blob_summary_facts;
+use crate::expected_error::{Expected, expected};
 
 use blob_corpus::{FIXTURES, golden};
 use blob_declared::{WINDOW, WINDOWED, blocks_for, compiled_for, period};
@@ -81,7 +82,7 @@ fn declared_refusal(bytes: &[u8], requested: Option<FramePeriod>) -> Option<Blob
             assert_eq!(checked.declared_frame_period(), requested);
             None
         }
-        (Err(live), Err(CheckedBlobError::Decode(checked))) => {
+        (Err(live), Err(CheckedBlobError::Decode { 0: checked, .. })) => {
             assert_eq!(live, checked);
             Some(live)
         }
@@ -89,8 +90,8 @@ fn declared_refusal(bytes: &[u8], requested: Option<FramePeriod>) -> Option<Blob
     }
 }
 
-fn malformed(at: u32, fault: MalformedFault) -> BlobError {
-    BlobError::Malformed { offset: at, fault }
+fn malformed(at: u32, fault: MalformedFault) -> Expected<BlobError> {
+    expected!(BlobError::Malformed { offset: at, fault })
 }
 
 #[test]
@@ -387,11 +388,16 @@ fn a_blob_runs_only_for_the_period_it_records() {
             let plain = CheckedExecutable::from_blob(&bytes).unwrap();
             assert_eq!(plain.declared_frame_period(), recorded, "{name}");
             for requested in periods {
-                let expected = (recorded != requested).then_some(BlobError::FramePeriodMismatch {
-                    recorded,
-                    requested,
-                });
-                assert_eq!(declared_refusal(&bytes, requested), expected, "{name}");
+                let refused = declared_refusal(&bytes, requested);
+                if recorded == requested {
+                    assert_eq!(refused, None, "{name}");
+                } else {
+                    let mismatch = expected!(BlobError::FramePeriodMismatch {
+                        recorded,
+                        requested,
+                    });
+                    assert_eq!(refused, mismatch, "{name}");
+                }
             }
         }
     }
@@ -400,7 +406,7 @@ fn a_blob_runs_only_for_the_period_it_records() {
     let requested = Some(period(10.0f64.next_up()));
     assert_eq!(
         declared_refusal(&bytes, requested),
-        Some(BlobError::FramePeriodMismatch {
+        expected!(BlobError::FramePeriodMismatch {
             recorded: Some(period(10.0)),
             requested,
         })
@@ -411,10 +417,10 @@ fn a_blob_runs_only_for_the_period_it_records() {
 fn a_mismatch_is_reported_after_every_malformed_fault_and_before_any_block_is_built() {
     let declared = Some(10.0f64.to_bits());
     let requested = Some(period(60.0));
-    let mismatch = BlobError::FramePeriodMismatch {
+    let mismatch = expected!(BlobError::FramePeriodMismatch {
         recorded: Some(period(10.0)),
         requested,
-    };
+    });
 
     // The last thing the structural pass reads: a stray byte in the I/O section.
     let mut image = chain();
@@ -448,11 +454,7 @@ fn a_mismatch_is_reported_after_every_malformed_fault_and_before_any_block_is_bu
             !matches!(own, BlobError::Malformed { .. }),
             "{late}: {own:?}"
         );
-        assert_eq!(
-            declared_refusal(&bytes, requested),
-            Some(mismatch),
-            "{late}"
-        );
+        assert_eq!(declared_refusal(&bytes, requested), mismatch, "{late}");
         // Asked for the recorded period, the blob is refused for its own fault.
         assert_eq!(
             declared_refusal(&bytes, Some(period(10.0))),
@@ -473,10 +475,10 @@ fn a_blob_whose_windows_are_not_the_recorded_period_s_is_refused() {
         .iter()
         .position(|block| &*block.class_iri == WINDOW)
         .unwrap();
-    let wrong_window = BlobError::InstanceMismatch {
+    let wrong_window = expected!(BlobError::InstanceMismatch {
         block: u32::try_from(window).unwrap(),
         field: InstanceField::StateLen,
-    };
+    });
 
     // The period rewritten to another one, the trailer made to match.
     let mut other = ten.clone();
@@ -511,18 +513,22 @@ fn the_encoder_refuses_a_block_whose_state_length_is_not_the_recorded_period_s()
             ..decoded.source()
         })
     };
+    let wrong_length = || {
+        expected!(BlobError::Unencodable {
+            fault: EncodeFault::StateLengthMismatch,
+            index: u32::try_from(window).unwrap(),
+        })
+    };
     let periods = [None, Some(period(10.0)), Some(period(60.0))];
     for built in periods {
         for recorded in periods {
             let refused = encoded(built, recorded).err();
-            let expected = (built != recorded).then_some(BlobError::Unencodable {
-                fault: EncodeFault::StateLengthMismatch,
-                index: u32::try_from(window).unwrap(),
-            });
-            assert_eq!(
-                refused, expected,
-                "built for {built:?}, {recorded:?} recorded"
-            );
+            let when = format!("built for {built:?}, {recorded:?} recorded");
+            if built == recorded {
+                assert_eq!(refused, None, "{when}");
+            } else {
+                assert_eq!(refused, wrong_length(), "{when}");
+            }
         }
     }
 
@@ -547,13 +553,7 @@ fn the_encoder_refuses_a_block_whose_state_length_is_not_the_recorded_period_s()
             ..decoded.source()
         })
     };
-    assert_eq!(
-        with_window_of(5_000.0, None).err(),
-        Some(BlobError::Unencodable {
-            fault: EncodeFault::StateLengthMismatch,
-            index: u32::try_from(window).unwrap(),
-        })
-    );
+    assert_eq!(with_window_of(5_000.0, None).err(), wrong_length());
     // The length is all it compares. A window of 299 s at 10 s also has 61 slots, so that block
     // passes for the model's 300 s, and the blob has the model's parameters.
     let ten = Some(period(10.0));
@@ -584,11 +584,8 @@ fn a_cache_keyed_by_content_id_and_period_keeps_the_blobs_of_one_program_apart()
 #[test]
 fn a_refusal_names_both_periods_in_seconds() {
     let text = |recorded, requested| {
-        BlobError::FramePeriodMismatch {
-            recorded,
-            requested,
-        }
-        .to_string()
+        let bytes = compiled_for(&golden(WINDOWLESS), recorded);
+        declared_refusal(&bytes, requested).unwrap().to_string()
     };
     assert_eq!(
         text(Some(period(60.0)), None),

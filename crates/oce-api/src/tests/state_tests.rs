@@ -168,7 +168,7 @@ fn anonymous_hand_built_model_is_refused_at_load() {
 #[test]
 fn an_unnamed_block_or_connector_has_no_program_record() {
     let mut engine = Engine::new();
-    engine.load_cxf(MINIMAL_LOOP).unwrap();
+    let _ = engine.load_cxf(MINIMAL_LOOP).unwrap();
     // Bypass admission one identity at a time, so neither refusal masks the other.
     let model = Arc::make_mut(&mut engine.model);
     let connector = model.blocks[0].outputs[0];
@@ -189,11 +189,11 @@ fn an_unnamed_block_or_connector_has_no_program_record() {
 #[test]
 fn durable_restore_refuses_an_advanced_target() {
     let mut source = Engine::new();
-    source.load_cxf(MINIMAL_LOOP).unwrap();
+    let _ = source.load_cxf(MINIMAL_LOOP).unwrap();
     let snapshot = source.state_snapshot().unwrap();
 
     let mut target = Engine::new();
-    target.load_cxf(MINIMAL_LOOP).unwrap();
+    let _ = target.load_cxf(MINIMAL_LOOP).unwrap();
     advance(&mut target, 0.0, &LOOP_INPUTS).unwrap();
     assert!(matches!(
         target.restore_state(&snapshot),
@@ -204,7 +204,7 @@ fn durable_restore_refuses_an_advanced_target() {
 #[test]
 fn checksum_corruption_is_typed() {
     let mut engine = Engine::new();
-    engine.load_cxf(MINIMAL_LOOP).unwrap();
+    let _ = engine.load_cxf(MINIMAL_LOOP).unwrap();
     let mut bytes = engine.state_snapshot().unwrap().into_bytes();
     let middle = bytes.len() / 2;
     bytes[middle] ^= 0x80;
@@ -234,7 +234,7 @@ fn every_g36_fixture_captures_before_and_after_its_first_tick() {
     for fixture in fixtures {
         let bytes = std::fs::read(&fixture).unwrap();
         let mut engine = Engine::new();
-        engine
+        let _ = engine
             .load_cxf(&bytes)
             .unwrap_or_else(|error| panic!("{}: {error}", fixture.display()));
         let initial = engine
@@ -342,7 +342,7 @@ fn unrepresentable_preparation_time_preserves_the_prior_run() {
 
 fn minimal_loop_snapshot() -> EngineStateSnapshot {
     let mut source = Engine::new();
-    source.load_cxf(MINIMAL_LOOP).unwrap();
+    let _ = source.load_cxf(MINIMAL_LOOP).unwrap();
     advance(&mut source, 0.0, &LOOP_INPUTS).unwrap();
     source.state_snapshot().unwrap()
 }
@@ -359,11 +359,11 @@ fn authored_empty_snapshot() -> EngineStateSnapshot {
 fn read_only_lifecycle_calls_keep_the_durable_restore_window_open() {
     let snapshot = minimal_loop_snapshot();
     let mut target = Engine::new();
-    target.load_cxf(MINIMAL_LOOP).unwrap();
+    let _ = target.load_cxf(MINIMAL_LOOP).unwrap();
     target.state_snapshot().unwrap();
     target.checkpoint().unwrap();
     target.halt().unwrap();
-    target.resume().unwrap();
+    let _ = target.resume().unwrap();
     target.halt().unwrap();
     target.restore_state(&snapshot).unwrap();
     assert_eq!(target.mode(), RunMode::Halted);
@@ -373,7 +373,7 @@ fn read_only_lifecycle_calls_keep_the_durable_restore_window_open() {
 fn refused_inputs_and_time_keep_the_durable_restore_window_open() {
     let snapshot = minimal_loop_snapshot();
     let mut target = Engine::new();
-    target.load_cxf(MINIMAL_LOOP).unwrap();
+    let _ = target.load_cxf(MINIMAL_LOOP).unwrap();
     assert!(matches!(
         target.prepare_frame(0.0, &[("missing", Value::Real(1.0))]),
         Err(OcError::FrameUnknownInput { .. })
@@ -397,7 +397,7 @@ fn mutation_boundaries_close_the_durable_restore_window() {
     let snapshot = minimal_loop_snapshot();
 
     let mut input_target = Engine::new();
-    input_target.load_cxf(MINIMAL_LOOP).unwrap();
+    let _ = input_target.load_cxf(MINIMAL_LOOP).unwrap();
     let prepared = input_target.prepare_frame(0.0, &LOOP_INPUTS).unwrap();
     assert!(
         input_target.durable_restore_ready,
@@ -410,19 +410,19 @@ fn mutation_boundaries_close_the_durable_restore_window() {
     ));
 
     let mut resume_target = Engine::new();
-    resume_target.load_cxf(MINIMAL_LOOP).unwrap();
+    let _ = resume_target.load_cxf(MINIMAL_LOOP).unwrap();
     resume_target.halt().unwrap();
     resume_target
         .set_param("http://example.org#MinLoop.con.k", Value::Real(3.0))
         .unwrap();
-    resume_target.resume().unwrap();
+    let _ = resume_target.resume().unwrap();
     assert!(matches!(
         resume_target.restore_state(&snapshot),
         Err(OcError::State(EngineStateError::DurableTargetAdvanced))
     ));
 
     let mut checkpoint_target = Engine::new();
-    checkpoint_target.load_cxf(MINIMAL_LOOP).unwrap();
+    let _ = checkpoint_target.load_cxf(MINIMAL_LOOP).unwrap();
     let checkpoint = checkpoint_target.checkpoint().unwrap();
     checkpoint_target.restore_checkpoint(&checkpoint).unwrap();
     assert!(matches!(
@@ -435,7 +435,7 @@ fn mutation_boundaries_close_the_durable_restore_window() {
 fn pending_parameter_edits_take_precedence_over_restore_readiness() {
     let snapshot = minimal_loop_snapshot();
     let mut target = Engine::new();
-    target.load_cxf(MINIMAL_LOOP).unwrap();
+    let _ = target.load_cxf(MINIMAL_LOOP).unwrap();
     target.halt().unwrap();
     target
         .set_param("http://example.org#MinLoop.con.k", Value::Real(3.0))
@@ -454,7 +454,7 @@ fn pending_parameter_edits_take_precedence_over_restore_readiness() {
 fn failed_reload_preserves_the_prior_durable_restore_window() {
     let snapshot = minimal_loop_snapshot();
     let mut target = Engine::new();
-    target.load_cxf(MINIMAL_LOOP).unwrap();
+    let _ = target.load_cxf(MINIMAL_LOOP).unwrap();
     assert!(target.load_cxf(b"not json").is_err());
     target.restore_state(&snapshot).unwrap();
 }
@@ -532,7 +532,7 @@ fn connection_vector_permutation_does_not_change_execution_identity() {
 fn diagnostic_model_identity_is_not_an_execution_compatibility_key() {
     let snapshot = minimal_loop_snapshot();
     let mut target = Engine::new();
-    target.load_cxf(MINIMAL_LOOP).unwrap();
+    let _ = target.load_cxf(MINIMAL_LOOP).unwrap();
     let checkpoint = target.checkpoint().unwrap();
     target.model_id = DomainKey::new("urn:test:different-diagnostic-model-id");
     record_edited_model(&mut target).unwrap();

@@ -69,7 +69,7 @@ fn canonical_aggregate_budget_is_checked_again_on_emission() {
         export_with_report(&model).unwrap_err(),
     ] {
         assert!(
-            matches!(err,CxfError::Validation(ref d) if d[0].code==DiagCode::IoLimit),
+            matches!(err,CxfError::Validation { 0: ref d, .. } if d[0].code==DiagCode::IoLimit),
             "{err:?}"
         );
     }
@@ -100,7 +100,7 @@ fn only_direct_decoded_node_keys_are_engineering_duplicates() {
             parse_document(raw.as_bytes()).unwrap_err(),
             import_cxf(raw.as_bytes(), &ResolveOptions::default()).unwrap_err(),
         ] {
-            let CxfError::Validation(d) = err else {
+            let CxfError::Validation { 0: d, .. } = err else {
                 panic!("{err:?}")
             };
             assert_eq!(d[0].code, code, "{raw}: {d:?}");
@@ -157,7 +157,7 @@ fn exact_engineering_limits_survive_import_and_each_writer() {
         export(&model).unwrap_err(),
         export_with_report(&model).unwrap_err(),
     ] {
-        assert!(matches!(err,CxfError::Validation(d) if d[0].code==DiagCode::IoLimit));
+        assert!(matches!(err,CxfError::Validation { 0: d, .. } if d[0].code==DiagCode::IoLimit));
     }
 }
 
@@ -185,7 +185,7 @@ fn engineering_counts_original_outer_escapes_and_aggregate_before_decoding() {
     let too_large = String::from_utf8(bytes)
         .unwrap()
         .replace(&" ".repeat(n), &format!("{}\\u0020", " ".repeat(n - 1)));
-    let check = |bytes: &[u8]| matches!(parse_document(bytes),Err(CxfError::Validation(d)) if d[0].code==DiagCode::IoLimit);
+    let check = |bytes: &[u8]| matches!(parse_document(bytes),Err(CxfError::Validation { 0: d, .. }) if d[0].code==DiagCode::IoLimit);
     assert!(check(too_large.as_bytes()));
     doc["@graph"][5]["urn:oce:io"] = json!(format!("{base}{}", " ".repeat(n + 1)));
     refusal(&doc, DiagCode::IoLimit);

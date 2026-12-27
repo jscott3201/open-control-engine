@@ -1,5 +1,6 @@
 //! Independent wire corpus and deterministic allocation-free rejection of hostile records.
 
+use crate::expected_error::expected;
 use crate::replay_oracle; // Shared helper, declared once in the binary root.
 
 use allocation_counter::measure;
@@ -9,7 +10,10 @@ use oce_api::{
 };
 use replay_oracle::{DESCRIPTOR, assemble, body_start, hex, offset, seal};
 
-fn refuses(bytes: &[u8], expected: ReplayError) {
+fn refuses<E: std::fmt::Debug>(bytes: &[u8], expected: E)
+where
+    ReplayError: PartialEq<E>,
+{
     for _ in 0..3 {
         let census = measure(|| {
             assert_eq!(ReplayRecord::from_bytes(bytes).unwrap_err(), expected);
@@ -68,9 +72,9 @@ fn header_version_lengths_integrity_and_every_truncation_refuse_repeatedly() {
         refuses(
             &bytes[..len],
             if len < 20 {
-                ReplayError::Header
+                expected!(ReplayError::Header)
             } else {
-                ReplayError::Length { offset: 12 }
+                expected!(ReplayError::Length { offset: 12 })
             },
         );
     }
@@ -79,10 +83,13 @@ fn header_version_lengths_integrity_and_every_truncation_refuse_repeatedly() {
     refuses(&changed, ReplayError::Header);
     changed = bytes.clone();
     changed[8..12].copy_from_slice(&2_u32.to_le_bytes());
-    refuses(&changed, ReplayError::UnsupportedFormat { revision: 2 });
+    refuses(
+        &changed,
+        expected!(ReplayError::UnsupportedFormat { revision: 2 }),
+    );
     changed = bytes.clone();
     changed[12..20].fill(255);
-    refuses(&changed, ReplayError::Length { offset: 12 });
+    refuses(&changed, expected!(ReplayError::Length { offset: 12 }));
     for i in 20..bytes.len() {
         changed.clone_from(&bytes);
         changed[i] ^= 1;
@@ -106,48 +113,56 @@ fn rechecksummed_tags_boolean_enum_utf8_time_counts_and_suffix_are_not_canonical
     let bytes = replay_oracle::values();
     let value = |key: u8| offset(&bytes, &[1, 0, 0, 0, key]) + 5;
     let mut cases = vec![
-        (20, 1, ReplayError::UnsupportedExactness { tag: 1 }),
-        (21, 2, ReplayError::UnknownPlacement { tag: 2 }),
-        (value(b'a'), 9, ReplayError::UnknownValue { tag: 9 }),
+        (
+            20,
+            1,
+            expected!(ReplayError::UnsupportedExactness { tag: 1 }),
+        ),
+        (21, 2, expected!(ReplayError::UnknownPlacement { tag: 2 })),
+        (
+            value(b'a'),
+            9,
+            expected!(ReplayError::UnknownValue { tag: 9 }),
+        ),
         (
             value(b'e') + 1,
             2,
-            ReplayError::Noncanonical {
+            expected!(ReplayError::Noncanonical {
                 offset: value(b'e') + 1,
-            },
+            }),
         ),
         (
             value(b'f') + 5,
             255,
-            ReplayError::Utf8 {
+            expected!(ReplayError::Utf8 {
                 offset: value(b'f') + 5,
-            },
+            }),
         ),
         (
             value(b'g') + 5,
             b'X',
-            ReplayError::EnumDomain {
+            expected!(ReplayError::EnumDomain {
                 offset: value(b'g') + 1,
-            },
+            }),
         ),
         (
             value(b'g') + 5 + 26,
             0,
-            ReplayError::EnumDomain {
+            expected!(ReplayError::EnumDomain {
                 offset: value(b'g') + 1,
-            },
+            }),
         ),
         (
             value(b'g') + 5 + 26,
             5,
-            ReplayError::EnumDomain {
+            expected!(ReplayError::EnumDomain {
                 offset: value(b'g') + 1,
-            },
+            }),
         ),
         (
             offset(&bytes, b"log-domain") - 5,
             1,
-            ReplayError::UnknownSeverity { tag: 1 },
+            expected!(ReplayError::UnknownSeverity { tag: 1 }),
         ),
     ];
     let code = offset(&bytes, b"extractor-empty");
@@ -156,20 +171,28 @@ fn rechecksummed_tags_boolean_enum_utf8_time_counts_and_suffix_are_not_canonical
         changed[at] ^= 1;
         refuses(&changed, ReplayError::Integrity);
     }
-    cases.push((code, 255, ReplayError::Utf8 { offset: code }));
+    cases.push((code, 255, expected!(ReplayError::Utf8 { offset: code })));
     cases.push((
         code - 4,
         0,
-        ReplayError::UnknownWarningCode { offset: code - 4 },
+        expected!(ReplayError::UnknownWarningCode { offset: code - 4 }),
     ));
-    cases.push((code - 1, 255, ReplayError::Length { offset: code }));
+    cases.push((
+        code - 1,
+        255,
+        expected!(ReplayError::Length { offset: code }),
+    ));
     cases.push((
         code,
         b'X',
-        ReplayError::UnknownWarningCode { offset: code - 4 },
+        expected!(ReplayError::UnknownWarningCode { offset: code - 4 }),
     ));
     for tag in 5..=255 {
-        cases.push((value(b'a'), tag, ReplayError::UnknownValue { tag }));
+        cases.push((
+            value(b'a'),
+            tag,
+            expected!(ReplayError::UnknownValue { tag }),
+        ));
     }
     for (at, byte, expected) in cases {
         let mut changed = bytes.clone();
@@ -194,9 +217,9 @@ fn rechecksummed_tags_boolean_enum_utf8_time_counts_and_suffix_are_not_canonical
         // Strings report the start of missing bytes; count reports the count prefix.
         refuses(
             &changed,
-            ReplayError::Length {
+            expected!(ReplayError::Length {
                 offset: if at == body_start() + 8 { at } else { at + 4 },
-            },
+            }),
         );
     }
     let mut changed = bytes.clone();
@@ -204,7 +227,10 @@ fn rechecksummed_tags_boolean_enum_utf8_time_counts_and_suffix_are_not_canonical
     changed.insert(end, 0);
     changed[12..20].copy_from_slice(&((end + 1 - 20) as u64).to_le_bytes());
     seal(&mut changed);
-    refuses(&changed, ReplayError::Noncanonical { offset: end });
+    refuses(
+        &changed,
+        expected!(ReplayError::Noncanonical { offset: end }),
+    );
 }
 
 #[test]
@@ -228,9 +254,9 @@ fn duplicate_and_unordered_keys_refuse_for_both_input_and_output_sections() {
             let bytes = assemble(DESCRIPTOR, None, &payload);
             refuses(
                 &bytes,
-                ReplayError::Noncanonical {
+                expected!(ReplayError::Noncanonical {
                     offset: at + if keys[0].is_empty() { 0 } else { 7 },
-                },
+                }),
             );
         }
     }
@@ -381,13 +407,13 @@ fn every_public_fact_has_an_ordered_typed_eligibility_refusal() {
             let record = ReplayRecord::from_bytes(&bytes).unwrap();
             assert_eq!(
                 record.check_compatible(&expected),
-                Err(ReplayError::DescriptorMismatch(cause))
+                expected!(ReplayError::DescriptorMismatch { 0: cause })
             );
         }
     }
     // A present expected content id is compared exactly, never treated as a wildcard.
     let mut engine = oce_api::Engine::new();
-    engine
+    let _ = engine
         .load_cxf(include_bytes!("fixtures/legacy_frame_add.jsonld"))
         .unwrap();
     let descriptor = CompatibilityDescriptor::current(Some(&engine.content_id().unwrap()));
@@ -403,9 +429,9 @@ fn every_public_fact_has_an_ordered_typed_eligibility_refusal() {
     .unwrap();
     assert_eq!(
         record.check_compatible(&descriptor),
-        Err(ReplayError::DescriptorMismatch(
-            CompatibilityMismatch::ContentIdMismatch
-        ))
+        expected!(ReplayError::DescriptorMismatch {
+            0: CompatibilityMismatch::ContentIdMismatch
+        })
     );
 }
 
@@ -430,9 +456,9 @@ fn a_record_carrying_a_release_0_12_0_descriptor_has_the_same_profile_and_anothe
         let record = ReplayRecord::from_bytes(&bytes).unwrap();
         assert_eq!(
             record.check_compatible(&expected),
-            Err(ReplayError::DescriptorMismatch(
-                CompatibilityMismatch::Build
-            ))
+            expected!(ReplayError::DescriptorMismatch {
+                0: CompatibilityMismatch::Build
+            })
         );
     }
 }
@@ -467,9 +493,9 @@ fn a_well_formed_profile_label_decodes_and_compares_exactly_never_as_compatible(
             let record = ReplayRecord::from_bytes(&bytes).unwrap();
             assert_eq!(
                 record.check_compatible(&expected),
-                Err(ReplayError::DescriptorMismatch(
-                    CompatibilityMismatch::ExecutionProfile
-                )),
+                expected!(ReplayError::DescriptorMismatch {
+                    0: CompatibilityMismatch::ExecutionProfile
+                }),
                 "{label}"
             );
         }
@@ -514,7 +540,7 @@ fn target_labels_are_canonical_and_foreign_components_refuse_independently() {
     for label in ["", "a-b", "MACOS", "☃"] {
         refuses(
             &assemble(DESCRIPTOR, Some((label, "linux")), &payload),
-            ReplayError::Noncanonical { offset: 22 },
+            expected!(ReplayError::Noncanonical { offset: 22 }),
         );
     }
 }
@@ -544,10 +570,10 @@ fn inclusive_record_cap_accepts_a_full_string_and_one_past_allocates_nothing() {
     bytes.push(0);
     refuses(
         &bytes,
-        ReplayError::TooLarge {
+        expected!(ReplayError::TooLarge {
             actual_bytes: MAX_REPLAY_BYTES + 1,
             limit_bytes: MAX_REPLAY_BYTES,
-        },
+        }),
     );
 }
 

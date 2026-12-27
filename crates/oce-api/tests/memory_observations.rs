@@ -54,7 +54,7 @@ fn retained<T>(make: impl FnOnce() -> T) -> (T, AllocationInfo) {
 
 fn load(bytes: &[u8], options: &EngineOptions) -> Engine {
     let mut engine = Engine::with_options(options.clone());
-    engine.load_cxf(bytes).unwrap();
+    let _ = engine.load_cxf(bytes).unwrap();
     engine
 }
 
@@ -163,7 +163,7 @@ fn observe_tuning(
     let tune = |engine: &mut Engine| {
         engine.halt().unwrap();
         engine.set_param(&path, value.clone()).unwrap();
-        engine.resume().unwrap();
+        let _ = engine.resume().unwrap();
     };
 
     let mut tuned = seed.fresh_engine().unwrap();
@@ -200,7 +200,7 @@ fn observe(name: &str, bytes: &[u8], options: &EngineOptions) -> Figures {
 
     let (mut engine, empty) = retained(|| Engine::with_options(options.clone()));
     let delta = measure(|| {
-        engine.load_cxf(bytes).unwrap();
+        let _ = engine.load_cxf(bytes).unwrap();
     });
     drop(engine);
     let (engine, loaded) = retained(|| load(bytes, options));

@@ -248,7 +248,7 @@ fn a_seeds_children_and_a_resume_with_another_window_keep_the_period() {
     let tuned = |engine: &mut Engine, delta: f64| {
         engine.halt().unwrap();
         engine.set_param(DELTA_PATH, Value::Real(delta)).unwrap();
-        engine.resume().unwrap();
+        let _ = engine.resume().unwrap();
     };
     for mode in MODES {
         for declared in [None, period(60.0)] {

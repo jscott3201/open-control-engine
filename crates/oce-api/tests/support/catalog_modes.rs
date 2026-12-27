@@ -13,7 +13,7 @@ fn loaded(bytes: &[u8], mode: ExecutionMode) -> Engine {
         Engine::with_execution_mode(mode)
     };
     assert_eq!(engine.execution_mode(), mode);
-    engine.load_cxf(bytes).unwrap();
+    let _ = engine.load_cxf(bytes).unwrap();
     engine
 }
 

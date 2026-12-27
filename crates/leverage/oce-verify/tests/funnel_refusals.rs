@@ -2,13 +2,17 @@
 //! code, each non-finite sample, the two ends, each cap accepted at its limit and refused one
 //! past it, and the work bound on loop removal.
 
+#[path = "../../../../tests/expected_error.rs"]
+mod expected_error;
 mod support;
+expected_error::comparable!(oce_verify::CompareError);
 
 use oce_verify::{
     Axis, COMPARE_ERROR_CODES, CompareError, CompareLimits, Envelope, FunnelResult, Series,
     SeriesEnd, SeriesRole, Tolerances, funnel,
 };
 
+use expected_error::{Expected, expected};
 use support::funnel_cases::case;
 
 /// The funnel of `test` against `reference` under the default limits.
@@ -66,7 +70,8 @@ fn every_refusal_is_reachable_with_its_variant_and_its_code() {
     };
     let default = CompareLimits::default();
     let mut codes = Vec::new();
-    let mut refused = |outcome: Result<FunnelResult, CompareError>, expected: CompareError| {
+    let mut refused = |outcome: Result<FunnelResult, CompareError>,
+                       expected: Expected<CompareError>| {
         let error = outcome.expect_err("a refusal");
         assert_eq!(error, expected);
         codes.push(error.code());
@@ -81,7 +86,7 @@ fn every_refusal_is_reachable_with_its_variant_and_its_code() {
                 ..tight
             },
         ),
-        CompareError::InvalidTolerance { name: "rtoly" },
+        expected!(CompareError::InvalidTolerance { name: "rtoly" }),
     );
     refused(
         funnel(
@@ -90,17 +95,17 @@ fn every_refusal_is_reachable_with_its_variant_and_its_code() {
             &tight,
             &default,
         ),
-        CompareError::LengthMismatch {
+        expected!(CompareError::LengthMismatch {
             series: SeriesRole::Reference,
             x_len: 2,
             y_len: 1,
-        },
+        }),
     );
     refused(
         compare(&line, &[], tight),
-        CompareError::EmptySeries {
+        expected!(CompareError::EmptySeries {
             series: SeriesRole::Test,
-        },
+        }),
     );
     refused(
         compare_under(
@@ -112,34 +117,34 @@ fn every_refusal_is_reachable_with_its_variant_and_its_code() {
                 ..default
             },
         ),
-        CompareError::TooManyPoints {
+        expected!(CompareError::TooManyPoints {
             series: SeriesRole::Reference,
             points: 2,
             limit: 1,
-        },
+        }),
     );
     refused(
         compare(&line, &[(0.0, 0.0), (1.0, f64::NAN)], tight),
-        CompareError::NonFiniteSample {
+        expected!(CompareError::NonFiniteSample {
             series: SeriesRole::Test,
             axis: Axis::Y,
             index: 1,
-        },
+        }),
     );
     refused(
         compare(&[(0.0, 0.0), (1.0, 1.0), (0.5, 2.0)], &line, tight),
-        CompareError::XNotNonDecreasing {
+        expected!(CompareError::XNotNonDecreasing {
             series: SeriesRole::Reference,
             index: 2,
-        },
+        }),
     );
     refused(
         compare(&line, &[(0.0, 0.0), (1.5, 1.0)], tight),
-        CompareError::MismatchedEndpoints {
+        expected!(CompareError::MismatchedEndpoints {
             end: SeriesEnd::Last,
             reference: 1.0,
             test: 1.5,
-        },
+        }),
     );
     // A rising sawtooth under rectangles wider than a tooth, with no budget for its loops.
     let sawtooth: Vec<(f64, f64)> = (0..16_u8)
@@ -158,7 +163,7 @@ fn every_refusal_is_reachable_with_its_variant_and_its_code() {
                 ..default
             },
         ),
-        CompareError::WorkLimitExceeded { limit: 3 },
+        expected!(CompareError::WorkLimitExceeded { limit: 3 }),
     );
     // A local x tolerance above one puts a left corner left of the first: the backward search
     // of the loop removal leaves the corner list, where funnel's C reads outside its arrays.
@@ -171,7 +176,7 @@ fn every_refusal_is_reachable_with_its_variant_and_its_code() {
                 ..Tolerances::ZERO
             },
         ),
-        CompareError::LoopRemovalUndefined,
+        expected!(CompareError::LoopRemovalUndefined),
     );
     // The range of y overflows, so the range-relative half-height is infinite.
     refused(
@@ -183,7 +188,7 @@ fn every_refusal_is_reachable_with_its_variant_and_its_code() {
                 ..tight
             },
         ),
-        CompareError::NonFiniteEnvelope,
+        expected!(CompareError::NonFiniteEnvelope),
     );
 
     assert_eq!(codes, COMPARE_ERROR_CODES);
@@ -209,7 +214,7 @@ fn a_non_finite_sample_anywhere_is_refused_and_never_compared() {
                 ] {
                     assert_eq!(
                         outcome,
-                        Err(CompareError::NonFiniteSample {
+                        expected!(CompareError::NonFiniteSample {
                             series,
                             axis,
                             index
@@ -281,7 +286,7 @@ fn the_ends_must_agree_by_funnels_equality_and_the_first_is_reported() {
     assert!(ends(-1e-10, 999_999.999_95).is_ok());
     assert_eq!(
         ends(2e-10, 1_000_000.0),
-        Err(CompareError::MismatchedEndpoints {
+        expected!(CompareError::MismatchedEndpoints {
             end: SeriesEnd::First,
             reference: 0.0,
             test: 2e-10
@@ -289,7 +294,7 @@ fn the_ends_must_agree_by_funnels_equality_and_the_first_is_reported() {
     );
     assert_eq!(
         ends(0.0, 1_000_000.000_2),
-        Err(CompareError::MismatchedEndpoints {
+        expected!(CompareError::MismatchedEndpoints {
             end: SeriesEnd::Last,
             reference: 1_000_000.0,
             test: 1_000_000.000_2
@@ -328,7 +333,7 @@ fn the_point_cap_accepts_its_limit_and_refuses_one_more_for_each_series() {
     assert!(compare_under(&ramp, &ramp, Tolerances::ZERO, &limits(9)).is_ok());
     assert_eq!(
         compare_under(&ramp, &ends, Tolerances::ZERO, &limits(8)),
-        Err(CompareError::TooManyPoints {
+        expected!(CompareError::TooManyPoints {
             series: SeriesRole::Reference,
             points: 9,
             limit: 8
@@ -336,7 +341,7 @@ fn the_point_cap_accepts_its_limit_and_refuses_one_more_for_each_series() {
     );
     assert_eq!(
         compare_under(&ends, &ramp, Tolerances::ZERO, &limits(8)),
-        Err(CompareError::TooManyPoints {
+        expected!(CompareError::TooManyPoints {
             series: SeriesRole::Test,
             points: 9,
             limit: 8
@@ -389,7 +394,7 @@ fn the_documented_maximum_of_1_048_576_points_is_accepted_and_one_more_refused()
                 &tolerances,
                 &limits
             ),
-            Err(CompareError::TooManyPoints {
+            expected!(CompareError::TooManyPoints {
                 series: SeriesRole::Reference,
                 points: count + 1,
                 limit: count
@@ -419,9 +424,12 @@ fn the_work_bound_accepts_its_limit_and_refuses_one_unit_less() {
     assert_eq!(Ok(exact), under(u64::MAX));
     assert_eq!(
         under(needed - 1),
-        Err(CompareError::WorkLimitExceeded { limit: needed - 1 })
+        expected!(CompareError::WorkLimitExceeded { limit: needed - 1 })
     );
-    assert_eq!(under(0), Err(CompareError::WorkLimitExceeded { limit: 0 }));
+    assert_eq!(
+        under(0),
+        expected!(CompareError::WorkLimitExceeded { limit: 0 })
+    );
 }
 
 #[test]
@@ -469,12 +477,12 @@ fn a_reference_whose_loop_removal_is_quadratic_is_refused_not_ground_through() {
     assert!(under(1_000, 721_052).is_ok());
     assert_eq!(
         under(1_000, 721_051),
-        Err(CompareError::WorkLimitExceeded { limit: 721_051 })
+        expected!(CompareError::WorkLimitExceeded { limit: 721_051 })
     );
     assert!(under(2_000, 2_863_187).is_ok());
     assert_eq!(
         under(2_000, 2_863_186),
-        Err(CompareError::WorkLimitExceeded { limit: 2_863_186 })
+        expected!(CompareError::WorkLimitExceeded { limit: 2_863_186 })
     );
     // 8,000 points would need about 46 million units. Under a bound of four million the
     // comparison stops there: a count, not a clock, decides. (At the default bound, 2^28, the
@@ -482,6 +490,6 @@ fn a_reference_whose_loop_removal_is_quadratic_is_refused_not_ground_through() {
     // because spending 2^28 units takes a debug build several seconds.)
     assert_eq!(
         under(8_000, 4_000_000),
-        Err(CompareError::WorkLimitExceeded { limit: 4_000_000 })
+        expected!(CompareError::WorkLimitExceeded { limit: 4_000_000 })
     );
 }

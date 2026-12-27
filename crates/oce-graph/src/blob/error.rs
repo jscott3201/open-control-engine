@@ -29,6 +29,7 @@ use super::EngineVersion;
 #[non_exhaustive]
 pub enum BlobError {
     /// The input is larger than [`MAX_BLOB_BYTES`](super::MAX_BLOB_BYTES).
+    #[non_exhaustive]
     TooLarge {
         /// The input length in bytes.
         length: u64,
@@ -36,6 +37,7 @@ pub enum BlobError {
         limit: u64,
     },
     /// The bytes do not have the blob's structure (see [`MalformedFault`]).
+    #[non_exhaustive]
     Malformed {
         /// Byte offset of the field at which the structure failed.
         offset: u32,
@@ -43,6 +45,7 @@ pub enum BlobError {
         fault: MalformedFault,
     },
     /// The format version is not the one this build supports (older or newer alike).
+    #[non_exhaustive]
     UnsupportedFormat {
         /// The version in the blob.
         found: u16,
@@ -52,6 +55,7 @@ pub enum BlobError {
     /// The encoder's engine version differs from this build's. Checked straight after the format,
     /// so a blob another engine version wrote reports this whatever its length, trailer or body
     /// hold; a corrupted version field reports the version it now spells.
+    #[non_exhaustive]
     EngineVersionMismatch {
         /// The version in the blob.
         found: EngineVersion,
@@ -60,6 +64,7 @@ pub enum BlobError {
     },
     /// The CRC-32C trailer does not match the bytes before it: corruption in flash, transfer or
     /// storage. Not tamper evidence; anyone can recompute it.
+    #[non_exhaustive]
     IntegrityMismatch {
         /// The trailer value in the blob.
         stored: u32,
@@ -67,6 +72,7 @@ pub enum BlobError {
         computed: u32,
     },
     /// The execution profile is not the one this build runs.
+    #[non_exhaustive]
     UnsupportedProfile {
         /// The profile in the blob.
         found: u16,
@@ -74,6 +80,7 @@ pub enum BlobError {
         supported: u16,
     },
     /// The reserved header flags are not zero.
+    #[non_exhaustive]
     NonzeroFlags {
         /// The flags in the blob.
         flags: u16,
@@ -85,6 +92,7 @@ pub enum BlobError {
     ///
     /// [`Executable::from_blob_declared`]: super::Executable::from_blob_declared
     /// [`CheckedExecutable::from_blob_declared`]: super::CheckedExecutable::from_blob_declared
+    #[non_exhaustive]
     FramePeriodMismatch {
         /// The period in the blob.
         recorded: Option<FramePeriod>,
@@ -92,11 +100,13 @@ pub enum BlobError {
         requested: Option<FramePeriod>,
     },
     /// A class path is not registered in this build.
+    #[non_exhaustive]
     UnknownClass {
         /// Index into the blob's class list.
         class: u32,
     },
     /// A class's signature hash differs from this build's for the same class path.
+    #[non_exhaustive]
     ClassSignatureMismatch {
         /// Index into the blob's class list.
         class: u32,
@@ -106,11 +116,13 @@ pub enum BlobError {
         found: u64,
     },
     /// A class in the class list is used by no instance.
+    #[non_exhaustive]
     UnusedClass {
         /// Index into the blob's class list.
         class: u32,
     },
     /// An instance carries two parameters with the same name.
+    #[non_exhaustive]
     DuplicateParameter {
         /// The block id.
         block: u32,
@@ -121,6 +133,7 @@ pub enum BlobError {
     /// the class nor an element of one of its arrays in the canonical spelling (issue #748). No
     /// block reads such a name, so the value would be dropped and the block built on its default.
     /// Load refuses those; a blob never carries one.
+    #[non_exhaustive]
     UndeclaredParameter {
         /// The block id.
         block: u32,
@@ -128,6 +141,7 @@ pub enum BlobError {
         parameter: u32,
     },
     /// A Real parameter is NaN or infinite (load refuses those; a blob never carries one).
+    #[non_exhaustive]
     NonFiniteParameter {
         /// The block id.
         block: u32,
@@ -137,6 +151,7 @@ pub enum BlobError {
     /// A parameter holds a value its class's catalog type does not admit: a Real on an Integer
     /// parameter, an Integer past 2^53 on a Real one, an enumeration value of another class, an
     /// ordinal naming no member (issue #734). Load refuses those; a blob never carries one.
+    #[non_exhaustive]
     ParameterKindMismatch {
         /// The block id.
         block: u32,
@@ -150,6 +165,7 @@ pub enum BlobError {
     /// The load gate refuses such an element by its extent rules; a blob never carries one.
     /// `parameter` is the first such element, judged once every parameter of the block is read
     /// and before the block is built from them.
+    #[non_exhaustive]
     ElementOutsideShape {
         /// The block id.
         block: u32,
@@ -157,11 +173,13 @@ pub enum BlobError {
         parameter: u32,
     },
     /// An Enum value names a class path this build does not know.
+    #[non_exhaustive]
     UnknownEnumClass {
         /// Byte offset of the value.
         offset: u32,
     },
     /// An Enum value's ordinal is outside `1..=members` of its class.
+    #[non_exhaustive]
     EnumOrdinalOutOfRange {
         /// Byte offset of the value.
         offset: u32,
@@ -169,6 +187,7 @@ pub enum BlobError {
         ordinal: u32,
     },
     /// A constructed instance disagrees with what the blob carries for it.
+    #[non_exhaustive]
     InstanceMismatch {
         /// The block id.
         block: u32,
@@ -176,6 +195,7 @@ pub enum BlobError {
         field: InstanceField,
     },
     /// A connector id in an instance's port lists is not one of `0..C` exactly once.
+    #[non_exhaustive]
     InvalidConnector {
         /// The connector id.
         connector: u32,
@@ -183,6 +203,7 @@ pub enum BlobError {
         fault: ConnectorFault,
     },
     /// A boundary input record is inconsistent with the model.
+    #[non_exhaustive]
     InvalidInput {
         /// Index in the input list.
         input: u32,
@@ -190,6 +211,7 @@ pub enum BlobError {
         fault: InputFault,
     },
     /// A connection is not a well-typed output-to-input edge between two blocks.
+    #[non_exhaustive]
     InvalidConnection {
         /// Index in the connection list.
         connection: u32,
@@ -197,11 +219,13 @@ pub enum BlobError {
         fault: ConnectionFault,
     },
     /// An input connector has neither a connection driver nor a boundary input.
+    #[non_exhaustive]
     UndrivenInput {
         /// The connector id.
         connector: u32,
     },
     /// A boundary output record is inconsistent with the model.
+    #[non_exhaustive]
     InvalidOutput {
         /// Index in the output list.
         output: u32,
@@ -210,6 +234,7 @@ pub enum BlobError {
     },
     /// The block order is not a permutation of the blocks, or it violates emit-before under this
     /// build's own `feeds_through`.
+    #[non_exhaustive]
     InvalidSchedule {
         /// Position in the schedule list.
         position: u32,
@@ -224,6 +249,7 @@ pub enum BlobError {
     /// [`Block::feedthrough_inputs`](oce_blocks::Block::feedthrough_inputs) description rather
     /// than every input-output pair, so for the registry's classes, the only ones a blob can
     /// name, it costs time linear in the connectors and blocks, however wide a block is.
+    #[non_exhaustive]
     ContinuousLoop {
         /// The lowest block id among the state-edge blocks that lie on a continuous loop, when
         /// the model has several loops or one loop through several such blocks (a decoded
@@ -233,6 +259,7 @@ pub enum BlobError {
     },
     /// The model's state regions exceed [`MAX_STATE_WORDS`](crate::MAX_STATE_WORDS) words, or the
     /// allocator refused the in-budget buffer.
+    #[non_exhaustive]
     StateTooLarge {
         /// The first block (id order) at which the budget is crossed.
         block: u32,
@@ -245,6 +272,7 @@ pub enum BlobError {
     /// blob's parameters). Raised in step 7, the moment the block that crosses the budget is
     /// constructed and before any of its fields is compared, so it wins over that block's kind,
     /// state length, arity and connector faults and over every later block and step.
+    #[non_exhaustive]
     ConstructedTooLarge {
         /// The first block (id order) at which the budget is crossed.
         block: u32,
@@ -252,6 +280,7 @@ pub enum BlobError {
         requested: u64,
     },
     /// A stateful block's freshly initialized state words differ from the CRC the encoder carried.
+    #[non_exhaustive]
     InitialStateMismatch {
         /// The block id.
         block: u32,
@@ -261,6 +290,7 @@ pub enum BlobError {
         found: u32,
     },
     /// The encoder cannot represent its source (encoder only).
+    #[non_exhaustive]
     Unencodable {
         /// The block, connector, input or output index the fault names (0 when none applies).
         index: u32,

@@ -132,14 +132,20 @@ fn equal_times_are_refused_by_default_and_kept_as_separate_frames_under_allow() 
     let (progress, seen) = recorded(&[0.0, 1.0, 1.0, 2.0], DuplicateTime::Refuse);
     assert!(matches!(
         progress,
-        Err(ReplayError::Source(SourceError::DuplicateTime { row: 3 }))
+        Err(ReplayError::Source {
+            0: SourceError::DuplicateTime { row: 3 },
+            ..
+        })
     ));
     assert_eq!(seen, [0.0, 1.0], "refused before the engine saw the row");
     // -0.0 equals 0.0.
     let (progress, _) = recorded(&[0.0, -0.0], DuplicateTime::Refuse);
     assert!(matches!(
         progress,
-        Err(ReplayError::Source(SourceError::DuplicateTime { row: 2 }))
+        Err(ReplayError::Source {
+            0: SourceError::DuplicateTime { row: 2 },
+            ..
+        })
     ));
 
     let engine = load(FIXTURE);
@@ -170,7 +176,10 @@ fn a_time_regression_is_refused_before_the_engine() {
     let (progress, seen) = recorded(&[0.0, 2.0, 1.0], DuplicateTime::Allow);
     assert!(matches!(
         progress,
-        Err(ReplayError::Source(SourceError::TimeRegression { row: 3 }))
+        Err(ReplayError::Source {
+            0: SourceError::TimeRegression { row: 3 },
+            ..
+        })
     ));
     assert_eq!(seen, [0.0, 2.0]);
 }
@@ -180,13 +189,19 @@ fn a_missing_or_infinite_time_is_refused_before_the_engine() {
     let (progress, seen) = recorded(&[0.0, f64::NAN], DuplicateTime::Refuse);
     assert!(matches!(
         progress,
-        Err(ReplayError::Source(SourceError::MissingTime { row: 2 }))
+        Err(ReplayError::Source {
+            0: SourceError::MissingTime { row: 2 },
+            ..
+        })
     ));
     assert_eq!(seen, [0.0]);
     let (progress, _) = recorded(&[f64::INFINITY], DuplicateTime::Refuse);
     assert!(matches!(
         progress,
-        Err(ReplayError::Source(SourceError::NonFiniteTime { row: 1 }))
+        Err(ReplayError::Source {
+            0: SourceError::NonFiniteTime { row: 1 },
+            ..
+        })
     ));
 
     // NaT in an epoch-nanosecond column.
@@ -204,7 +219,10 @@ fn a_missing_or_infinite_time_is_refused_before_the_engine() {
         Replay::new(engine, map, source, ReplayOptions::new(TimeBase::Recorded)).unwrap();
     assert!(matches!(
         replay.advance(10),
-        Err(ReplayError::Source(SourceError::MissingTime { row: 2 }))
+        Err(ReplayError::Source {
+            0: SourceError::MissingTime { row: 2 },
+            ..
+        })
     ));
     assert!(matches!(replay.advance(10), Err(ReplayError::Failed)));
 
@@ -226,7 +244,10 @@ fn a_missing_or_infinite_time_is_refused_before_the_engine() {
         assert!(
             matches!(
                 replay.advance(10),
-                Err(ReplayError::Source(SourceError::MissingTime { row: 2 }))
+                Err(ReplayError::Source {
+                    0: SourceError::MissingTime { row: 2 },
+                    ..
+                })
             ),
             "{cell:?}"
         );
@@ -346,7 +367,10 @@ fn rfc_3339_instants_parse_with_explicit_offsets_negative_ones_included() {
         Replay::new(engine, map, source, ReplayOptions::new(TimeBase::Recorded)).unwrap();
     assert!(matches!(
         replay.advance(10),
-        Err(ReplayError::Source(SourceError::BadInstant { row: 2 }))
+        Err(ReplayError::Source {
+            0: SourceError::BadInstant { row: 2 },
+            ..
+        })
     ));
 }
 
@@ -549,14 +573,14 @@ fn a_grid_whose_ticks_stop_advancing_is_a_typed_error() {
     // t0 = 2^53, step 1: tick 0 runs (2^53 - 1 is below it), tick 1 = 2^53 + 1 rounds back to 2^53.
     let (result, rows) = run(9_007_199_254_740_992.0);
     assert!(
-        matches!(result, Err(ReplayError::GridNotIncreasing { tick: 1 })),
+        matches!(result, Err(ReplayError::GridNotIncreasing { tick: 1, .. })),
         "{result:?}"
     );
     assert_eq!(rows, 1, "tick 0 ran");
     // At t0 = 1e17 one ulp is 16 s: even the interval before tick 0 is empty.
     let (result, rows) = run(1e17);
     assert!(
-        matches!(result, Err(ReplayError::GridNotIncreasing { tick: 0 })),
+        matches!(result, Err(ReplayError::GridNotIncreasing { tick: 0, .. })),
         "{result:?}"
     );
     assert_eq!(rows, 0);

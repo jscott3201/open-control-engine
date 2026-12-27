@@ -12,7 +12,7 @@ fn import(doc: &Json) -> Result<ModelGraph, Vec<oce_diag::Diagnostic>> {
             assert!(report.is_empty(), "expected no warnings: {report:?}");
             Ok(graph)
         }
-        Err(CxfError::Validation(diags)) => Err(diags),
+        Err(CxfError::Validation { 0: diags, .. }) => Err(diags),
         Err(other) => panic!("unexpected import failure: {other:?}"),
     }
 }

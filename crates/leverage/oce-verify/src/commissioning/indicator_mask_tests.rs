@@ -109,7 +109,7 @@ fn empty_trace() -> Trace {
        "S231:isOfDataType": {"@id": "S231:Boolean"}}
     ]}"#;
     let mut engine = oce_api::Engine::new();
-    engine.load_cxf(document).expect("loads");
+    let _ = engine.load_cxf(document).expect("loads");
     let definitions = engine.input_definitions().expect("inputs");
     let columns = [ColumnSpec::new("u", ColumnKind::Boolean)];
     let map = InputMap::resolve(

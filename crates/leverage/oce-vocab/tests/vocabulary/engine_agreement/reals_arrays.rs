@@ -23,10 +23,10 @@ fn empty_vectors_distinguish_zero_from_nonfinite_identities() {
         let empty = [("nin", int(0))];
         assert!(
             matches!(Engine::new().load_cxf(&one_block(path,&empty,None)),
-            Err(OcError::CheckedLoad { reason: CheckedLoadError::EmptyExtremum {class,index:0}, .. }) if class==path)
+            Err(OcError::CheckedLoad { reason: CheckedLoadError::EmptyExtremum {class,index:0, ..}, .. }) if class==path)
         );
         let mut reference = Engine::with_execution_mode(ExecutionMode::Reference);
-        reference.load_cxf(&one_block(path, &empty, None)).unwrap();
+        let _ = reference.load_cxf(&one_block(path, &empty, None)).unwrap();
         assert_real(&frame(&mut reference, 0., &[], "y"), identity);
     }
 }

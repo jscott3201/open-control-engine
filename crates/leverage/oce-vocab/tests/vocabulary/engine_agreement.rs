@@ -154,7 +154,7 @@ pub fn one_block(
 
 fn loaded(class_path: &str, parameters: &[(&str, Value)]) -> Engine {
     let mut engine = Engine::new();
-    engine
+    let _ = engine
         .load_cxf(&one_block(class_path, parameters, None))
         .unwrap_or_else(|error| panic!("{class_path}: {error}"));
     engine

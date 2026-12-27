@@ -46,10 +46,44 @@ pub(crate) fn debug(error: &OcError) -> String {
     format!("{error:?}")
 }
 
+// The `Debug` text of each error a frame is refused with, spelled out because only the facade
+// builds one. The text also holds one NaN equal to another and tells -0.0 from 0.0, which `==` does not.
+fn missing_input(path: &str) -> String {
+    format!("FrameMissingInput({path:?})")
+}
+
+fn input_type(path: &str) -> String {
+    format!("InputType({path:?})")
+}
+
+fn input_non_finite(path: &str) -> String {
+    format!("InputNonFinite({path:?})")
+}
+
+fn input_domain(path: &str) -> String {
+    format!("InputDomain({path:?})")
+}
+
+fn extra_inputs(expected: usize, found: usize) -> String {
+    format!("FrameExtraInputs {{ expected: {expected}, found: {found} }}")
+}
+
+fn non_finite_time(now: f64) -> String {
+    format!("NonFiniteTime {{ now: {now:?} }}")
+}
+
+fn time_out_of_range(now: f64) -> String {
+    format!("TimeOutOfRange {{ now: {now:?}, limit: {MAX_FRAME_TIME_MAGNITUDE:?} }}")
+}
+
+fn time_regression(now: f64, prev: f64) -> String {
+    format!("TimeRegression {{ now: {now:?}, prev: {prev:?} }}")
+}
+
 /// Submit a frame both entries must refuse with `expected`.
-fn refuse(dual: &mut DualEntry, when: &str, time: f64, values: &[Value], expected: &OcError) {
+fn refuse(dual: &mut DualEntry, when: &str, time: f64, values: &[Value], expected: &str) {
     match dual.step(time, values) {
-        Ok(Outcome::Refused(error)) => assert_eq!(error, debug(expected), "{when}"),
+        Ok(Outcome::Refused(error)) => assert_eq!(error, expected, "{when}"),
         Ok(Outcome::Accepted { .. }) => panic!("{when}: accepted"),
         Err(error) => panic!("{when}: {error}"),
     }
@@ -116,7 +150,7 @@ fn refusal_matrix(name: &str) -> usize {
     // Arity: every shorter vector is missing its first absent slot, on both entries.
     let before = snapshot(&dual);
     for len in 0..good.len() {
-        let expected = OcError::FrameMissingInput(definitions[len].path.clone());
+        let expected = missing_input(&definitions[len].path);
         refuse(
             &mut dual,
             &format!("{name}: {len} values"),
@@ -133,7 +167,7 @@ fn refusal_matrix(name: &str) -> usize {
         for wrong in wrong_types(definition.value_type) {
             let mut values = good.clone();
             values[slot] = wrong;
-            let expected = OcError::InputType(definition.path.clone());
+            let expected = input_type(&definition.path);
             refuse(
                 &mut dual,
                 &format!("{name}: type of slot {slot}"),
@@ -155,7 +189,7 @@ fn refusal_matrix(name: &str) -> usize {
         for x in [f64::NAN, -f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
             let mut values = good.clone();
             values[slot] = Value::Real(x);
-            let expected = OcError::InputNonFinite(definition.path.clone());
+            let expected = input_non_finite(&definition.path);
             refuse(
                 &mut dual,
                 &format!("{name}: {x} in slot {slot}"),
@@ -171,42 +205,13 @@ fn refusal_matrix(name: &str) -> usize {
     // Time: non-finite, out of range, and before the previous accepted frame.
     let previous = time_at(WARM_FRAMES - 1);
     let times = [
-        (f64::NAN, OcError::NonFiniteTime { now: f64::NAN }),
-        (f64::INFINITY, OcError::NonFiniteTime { now: f64::INFINITY }),
-        (
-            f64::NEG_INFINITY,
-            OcError::NonFiniteTime {
-                now: f64::NEG_INFINITY,
-            },
-        ),
-        (
-            f64::MAX,
-            OcError::TimeOutOfRange {
-                now: f64::MAX,
-                limit: MAX_FRAME_TIME_MAGNITUDE,
-            },
-        ),
-        (
-            -f64::MAX,
-            OcError::TimeOutOfRange {
-                now: -f64::MAX,
-                limit: MAX_FRAME_TIME_MAGNITUDE,
-            },
-        ),
-        (
-            previous - 1.0,
-            OcError::TimeRegression {
-                now: previous - 1.0,
-                prev: previous,
-            },
-        ),
-        (
-            -0.0,
-            OcError::TimeRegression {
-                now: -0.0,
-                prev: previous,
-            },
-        ),
+        (f64::NAN, non_finite_time(f64::NAN)),
+        (f64::INFINITY, non_finite_time(f64::INFINITY)),
+        (f64::NEG_INFINITY, non_finite_time(f64::NEG_INFINITY)),
+        (f64::MAX, time_out_of_range(f64::MAX)),
+        (-f64::MAX, time_out_of_range(-f64::MAX)),
+        (previous - 1.0, time_regression(previous - 1.0, previous)),
+        (-0.0, time_regression(-0.0, previous)),
     ];
     for (bad, expected) in times {
         refuse(
@@ -233,7 +238,7 @@ fn refusal_matrix(name: &str) -> usize {
             let when = format!("{name}: {x} in slot {slot} under Admit");
             if domain_refuses(definition, x) {
                 let before = snapshot(&dual);
-                let expected = OcError::InputDomain(definition.path.clone());
+                let expected = input_domain(&definition.path);
                 refuse(&mut dual, &when, time, &values, &expected);
                 unchanged(&dual, &before, &when);
                 refused += 1;
@@ -279,38 +284,27 @@ pub(crate) fn refusal_precedence_is_the_named_path_order_on_both_entries() {
         .unwrap();
     let before = snapshot(&dual);
     // Time before arity, arity before type, the lower slot first, type before domain.
-    let cases: [(f64, Vec<Value>, OcError); 5] = [
+    let cases: [(f64, Vec<Value>, String); 5] = [
         (
             f64::NAN,
             vec![Value::Boolean(true)],
-            OcError::NonFiniteTime { now: f64::NAN },
+            non_finite_time(f64::NAN),
         ),
-        (
-            0.5,
-            Vec::new(),
-            OcError::TimeRegression {
-                now: 0.5,
-                prev: 1.0,
-            },
-        ),
-        (
-            2.0,
-            vec![Value::Boolean(true)],
-            OcError::FrameMissingInput(b.clone()),
-        ),
+        (0.5, Vec::new(), time_regression(0.5, 1.0)),
+        (2.0, vec![Value::Boolean(true)], missing_input(&b)),
         (
             2.0,
             vec![Value::Real(5.0), Value::Boolean(true)],
-            OcError::InputDomain(a.clone()),
+            input_domain(&a),
         ),
         (
             2.0,
             vec![Value::Integer(5), Value::Real(f64::NAN)],
-            OcError::InputType(a.clone()),
+            input_type(&a),
         ),
     ];
     for (time, values, expected) in &cases {
-        refuse(&mut dual, &format!("{expected:?}"), *time, values, expected);
+        refuse(&mut dual, expected, *time, values, expected);
     }
     // Under Refuse, the non-finite check on `b` follows `a`'s domain check, and precedes `b`'s.
     dual.set_policy(NonFiniteInputPolicy::Refuse);
@@ -319,14 +313,14 @@ pub(crate) fn refusal_precedence_is_the_named_path_order_on_both_entries() {
         "domain before a later slot's non-finite value",
         2.0,
         &[Value::Real(5.0), Value::Real(f64::NAN)],
-        &OcError::InputDomain(a.clone()),
+        &input_domain(&a),
     );
     refuse(
         &mut dual,
         "non-finite under Refuse",
         2.0,
         &[Value::Real(0.0), Value::Real(f64::INFINITY)],
-        &OcError::InputNonFinite(b),
+        &input_non_finite(&b),
     );
     unchanged(&dual, &before, "precedence");
 }
@@ -347,13 +341,7 @@ pub(crate) fn an_oversized_slot_vector_is_refused_before_any_value_is_read() {
         );
     });
     let error = result.unwrap().unwrap_err();
-    assert_eq!(
-        debug(&error),
-        debug(&OcError::FrameExtraInputs {
-            expected: 2,
-            found: 1 << 18
-        })
-    );
+    assert_eq!(debug(&error), extra_inputs(2, 1 << 18));
     assert_eq!(
         census.count_total, 0,
         "the refusal allocates nothing: {census:?}"
@@ -367,13 +355,7 @@ pub(crate) fn an_oversized_slot_vector_is_refused_before_any_value_is_read() {
             &[Value::Real(0.5), Value::Real(2.0), Value::Real(0.0)],
         )
         .unwrap_err();
-    assert_eq!(
-        debug(&error),
-        debug(&OcError::FrameExtraInputs {
-            expected: 2,
-            found: 3
-        })
-    );
+    assert_eq!(debug(&error), extra_inputs(2, 3));
     // A bad time still wins over the count, as it wins over every input check.
     let error = dual
         .slotted
@@ -383,7 +365,7 @@ pub(crate) fn an_oversized_slot_vector_is_refused_before_any_value_is_read() {
     unchanged(&dual, &before, "oversized");
     // An executable with no inputs refuses even one cell.
     let mut engine = oce_api::Engine::new();
-    engine
+    let _ = engine
         .load_cxf(include_bytes!("../fixtures/frame_pre.jsonld"))
         .unwrap();
     let slots = engine.frame_slots().unwrap();
@@ -391,13 +373,7 @@ pub(crate) fn an_oversized_slot_vector_is_refused_before_any_value_is_read() {
     let error = engine
         .execute_slots(&slots, 0.0, &[Value::Real(0.0)])
         .unwrap_err();
-    assert_eq!(
-        debug(&error),
-        debug(&OcError::FrameExtraInputs {
-            expected: 0,
-            found: 1
-        })
-    );
+    assert_eq!(debug(&error), extra_inputs(0, 1));
 }
 
 pub(crate) fn a_first_frame_at_negative_zero_keeps_its_sign_bit_through_both_entries() {
@@ -408,7 +384,7 @@ pub(crate) fn a_first_frame_at_negative_zero_keeps_its_sign_bit_through_both_ent
         other => panic!("{other:?}"),
     }
     let mut fresh = oce_api::Engine::new();
-    fresh.load_cxf(DELAY).unwrap();
+    let _ = fresh.load_cxf(DELAY).unwrap();
     let slots = fresh.frame_slots().unwrap();
     let frame = fresh.execute_slots(&slots, -0.0, &values).unwrap();
     assert_eq!(frame.time().to_bits(), (-0.0_f64).to_bits());

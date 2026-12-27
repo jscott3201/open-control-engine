@@ -74,8 +74,10 @@ impl EmitOptions {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EmitError {
     /// Stage 1 or the target writer refused the model. Carries the original author findings.
+    #[non_exhaustive]
     Invalid(Vec<Finding>),
     /// The namespace in [`EmitOptions`] is malformed.
+    #[non_exhaustive]
     InvalidNamespace {
         /// The namespace as given.
         namespace: String,
@@ -83,6 +85,7 @@ pub enum EmitError {
         problem: &'static str,
     },
     /// The document is larger than [`oce_api::MAX_CXF_BYTES`], which every engine refuses.
+    #[non_exhaustive]
     TooLarge {
         /// The document size in bytes.
         bytes: usize,

@@ -171,7 +171,7 @@ fn assert_param_matches(actual: &Value, expected: &GoldenValue) {
 fn topology_matches_checked_in_resolver_golden() {
     let golden = parse_golden();
     let mut engine = Engine::new();
-    engine
+    let _ = engine
         .load_cxf(RETURN_FAN.as_bytes())
         .expect("fixture loads");
     let topology = engine.topology();
@@ -262,11 +262,11 @@ fn topology_matches_checked_in_resolver_golden() {
 #[test]
 fn independent_loads_produce_equal_reconstructable_topologies() {
     let mut first = Engine::new();
-    first
+    let _ = first
         .load_cxf(RETURN_FAN.as_bytes())
         .expect("fixture loads");
     let mut second = Engine::new();
-    second
+    let _ = second
         .load_cxf(RETURN_FAN.as_bytes())
         .expect("fixture loads independently");
     let left = first.topology();

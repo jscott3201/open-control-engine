@@ -115,7 +115,7 @@ fn import_ok(doc: &str) -> ModelGraph {
 
 fn refusal(doc: &str) -> Vec<Diagnostic> {
     match import_cxf(doc.as_bytes(), &ResolveOptions::default()) {
-        Err(CxfError::Validation(diags)) => diags,
+        Err(CxfError::Validation { 0: diags, .. }) => diags,
         other => panic!("expected a resolver refusal, got {other:?}\n{doc}"),
     }
 }

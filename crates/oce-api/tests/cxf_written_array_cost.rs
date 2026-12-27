@@ -112,7 +112,7 @@ fn a_trailing_scalar_does_not_double_a_full_table_or_change_the_later_refusal() 
         outcome.expect("the reader admits the trailing scalar");
         let doc = with_tail(n, true, true);
         let (reader, result) = read(&doc);
-        let Err(CxfError::Validation(diagnostics)) = result else {
+        let Err(CxfError::Validation { 0: diagnostics, .. }) = result else {
             panic!("the second listing must cross the minted budget");
         };
         assert_eq!(diagnostics.len(), 1);
@@ -149,7 +149,7 @@ fn a_second_owner_does_not_overlap_positional_caches_with_a_contiguous_copy() {
     let nodes: Vec<_> = ids.iter().map(|id| array(id, &[n], &values)).collect();
     let doc = named_leaves(2, |i| format!("urn:c{i}"), |_| ids.clone(), &nodes);
     let (reader, result) = read(&doc);
-    let Err(CxfError::Validation(diags)) = result else {
+    let Err(CxfError::Validation { 0: diags, .. }) = result else {
         panic!("document element budget")
     };
     assert_eq!(diags.len(), 14);
@@ -210,7 +210,7 @@ fn the_reader_materializes_the_full_array_budget_and_refuses_one_more() {
             }
             assert_eq!(counts, (65_536, 983_040));
         } else {
-            let Err(CxfError::Validation(diags)) = result else {
+            let Err(CxfError::Validation { 0: diags, .. }) = result else {
                 panic!("array budget")
             };
             assert_eq!(diags.len(), 1);
@@ -239,7 +239,7 @@ fn repeated_small_arrays_keep_positional_results_instead_of_per_element_trees() 
             &nodes,
         );
         let (reader, result) = read(&doc);
-        let Err(CxfError::Validation(diags)) = result else {
+        let Err(CxfError::Validation { 0: diags, .. }) = result else {
             panic!("minted budget")
         };
         assert_eq!(diags.len(), 5 - 65_536 / n);

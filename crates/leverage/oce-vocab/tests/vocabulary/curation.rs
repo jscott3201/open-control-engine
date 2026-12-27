@@ -1,6 +1,7 @@
 //! The rules between the two files: curation is additive, names only what exists, and leaves
 //! nothing undescribed. Each refusal is a typed [`VocabError`]; the seed itself is pinned.
 
+use crate::expected_error::expected;
 use std::collections::{BTreeMap, BTreeSet};
 
 use oce_vocab::{
@@ -78,7 +79,7 @@ fn a_curated_description_never_replaces_a_generated_one() {
         let (class, subject) = about(class_path, subject);
         assert_eq!(
             error,
-            VocabError::CuratedReplacesGenerated { class, subject }
+            expected!(VocabError::CuratedReplacesGenerated { class, subject })
         );
     }
 }
@@ -94,9 +95,9 @@ fn a_curated_entry_names_only_an_existing_class_and_subject() {
     });
     assert_eq!(
         error,
-        VocabError::UnknownClass {
+        expected!(VocabError::UnknownClass {
             class: "CDL.Reals.Subtracts".to_owned()
-        }
+        })
     );
     // A reserved lowering identity is not a vocabulary class.
     let error = refused(|curated| {
@@ -113,10 +114,10 @@ fn a_curated_entry_names_only_an_existing_class_and_subject() {
 
     for subject in ["u3", "U1", "u", "Y", "k_<i>"] {
         let (class_path, subject_owned) = about("CDL.Reals.Subtract", subject);
-        let expected = VocabError::UnknownSubject {
+        let expected = expected!(VocabError::UnknownSubject {
             class: class_path,
             subject: subject_owned,
-        };
+        });
         let by_note = refused(|curated| {
             class(curated, "CDL.Reals.Subtract")
                 .notes
@@ -151,16 +152,16 @@ fn a_class_or_a_described_subject_is_curated_once_and_in_catalog_order() {
     });
     assert_eq!(
         error,
-        VocabError::DuplicateClass {
+        expected!(VocabError::DuplicateClass {
             class: "CDL.Reals.Sources.Constant".to_owned()
-        }
+        })
     );
     let error = refused(|curated| curated.classes.swap(0, 1));
     assert_eq!(
         error,
-        VocabError::CuratedOutOfOrder {
+        expected!(VocabError::CuratedOutOfOrder {
             class: "CDL.Reals.Sources.Constant".to_owned()
-        }
+        })
     );
     let error = refused(|curated| {
         let hold = class(curated, "CDL.Logical.TrueHoldWithReset");
@@ -170,10 +171,10 @@ fn a_class_or_a_described_subject_is_curated_once_and_in_catalog_order() {
     let (class_path, subject) = about("CDL.Logical.TrueHoldWithReset", "u");
     assert_eq!(
         error,
-        VocabError::DuplicateSubject {
+        expected!(VocabError::DuplicateSubject {
             class: class_path,
             subject
-        }
+        })
     );
     let error = refused(|curated| {
         let subtract = class(curated, "CDL.Reals.Subtract");
@@ -181,9 +182,9 @@ fn a_class_or_a_described_subject_is_curated_once_and_in_catalog_order() {
     });
     assert_eq!(
         error,
-        VocabError::EmptyCuratedClass {
+        expected!(VocabError::EmptyCuratedClass {
             class: "CDL.Reals.Subtract".to_owned()
-        }
+        })
     );
 }
 
@@ -200,7 +201,7 @@ fn every_connector_and_parameter_is_described_after_the_merge() {
             curated_class.descriptions.retain(|d| d.subject != subject);
         });
         let (class, subject) = about(class_path, subject);
-        assert_eq!(error, VocabError::Undescribed { class, subject });
+        assert_eq!(error, expected!(VocabError::Undescribed { class, subject }));
     }
     // These are exactly the generated entries with no text.
     let undescribed: Vec<(String, String)> = generated()
@@ -241,9 +242,9 @@ fn a_repeated_generated_class_or_name_is_refused() {
     twice.classes.push(again);
     assert_eq!(
         Vocabulary::from_parts(twice, curated()).expect_err("refused"),
-        VocabError::DuplicateClass {
+        expected!(VocabError::DuplicateClass {
             class: "CDL.Reals.Sources.Constant".to_owned()
-        }
+        })
     );
     // A parameter named like a connector: a curated subject could not tell them apart.
     let mut clash = generated();
@@ -251,7 +252,7 @@ fn a_repeated_generated_class_or_name_is_refused() {
     let (class, subject) = about("CDL.Reals.Sources.Constant", "y");
     assert_eq!(
         Vocabulary::from_parts(clash, curated()).expect_err("refused"),
-        VocabError::DuplicateSubject { class, subject }
+        expected!(VocabError::DuplicateSubject { class, subject })
     );
 }
 
@@ -540,7 +541,10 @@ fn a_missing_route_or_a_mask_note_on_the_wrong_subject_is_detectable() {
     assert_ne!(note_inventory(&moved), expected);
     let error = refused(|file| class(file, path).notes[0].subject = "msk_2".to_owned());
     let (class, subject) = about(path, "msk_2");
-    assert_eq!(error, VocabError::UnknownSubject { class, subject });
+    assert_eq!(
+        error,
+        expected!(VocabError::UnknownSubject { class, subject })
+    );
 }
 
 #[test]
@@ -548,7 +552,10 @@ fn a_controller_reset_parameter_is_not_an_integrator_input() {
     let path = "CDL.Reals.PIDWithReset";
     let error = refused(|file| class(file, path).notes[0].subject = "y_reset_in".to_owned());
     let (class, subject) = about(path, "y_reset_in");
-    assert_eq!(error, VocabError::UnknownSubject { class, subject });
+    assert_eq!(
+        error,
+        expected!(VocabError::UnknownSubject { class, subject })
+    );
 }
 
 #[test]
@@ -569,7 +576,10 @@ fn a_weight_note_names_the_declared_array_not_a_resolved_element() {
     ] {
         let error = refused(|file| class(file, path).notes[0].subject = element.to_owned());
         let (class, subject) = about(path, element);
-        assert_eq!(error, VocabError::UnknownSubject { class, subject });
+        assert_eq!(
+            error,
+            expected!(VocabError::UnknownSubject { class, subject })
+        );
     }
 }
 
@@ -579,7 +589,10 @@ fn a_stale_logical_seed_and_a_reordered_pair_are_refused() {
         class(file, "CDL.Logical.Edge").notes[0].subject = "pre_y_start".to_owned();
     });
     let (class, subject) = about("CDL.Logical.Edge", "pre_y_start");
-    assert_eq!(error, VocabError::UnknownSubject { class, subject });
+    assert_eq!(
+        error,
+        expected!(VocabError::UnknownSubject { class, subject })
+    );
     let error = refused(|file| {
         let i = file
             .classes
@@ -590,9 +603,9 @@ fn a_stale_logical_seed_and_a_reordered_pair_are_refused() {
     });
     assert_eq!(
         error,
-        VocabError::CuratedOutOfOrder {
+        expected!(VocabError::CuratedOutOfOrder {
             class: "CDL.Logical.And".to_owned()
-        }
+        })
     );
 }
 

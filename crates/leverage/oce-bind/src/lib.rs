@@ -36,6 +36,7 @@ pub const INDEX_SHA256: &str = "4c862d90558179af2cd6eb06cd6d9bb59ea7885bc4aab730
 pub const REQUEST_SCHEMA: &str = include_str!("../schema/request.schema.json");
 /// Atomic refusal. Codes and details are stable machine strings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Error {
     /// Exchange error category.
     pub code: &'static str,
@@ -68,6 +69,7 @@ fn hash(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 /// Offline evidence. Serializes as the exchange result object, without CLI envelope.
+#[must_use = "the report can hold refused inputs: read `eligible()` and `refusals()`"]
 #[derive(Debug, Serialize)]
 pub struct Report {
     bundle: S,

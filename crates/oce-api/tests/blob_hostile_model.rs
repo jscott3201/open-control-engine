@@ -7,6 +7,7 @@
 // `support/blob_image.rs` and `support/blob_models.rs`.
 use crate::blob_image;
 use crate::blob_models;
+use crate::expected_error::expected;
 
 use blob_image::{Image, VType, Val};
 use blob_models::{adder, chain, class, delay, input, inst, refusal};
@@ -48,24 +49,30 @@ fn the_hand_built_models_decode_and_tick() {
 fn unknown_classes_and_hash_mismatches_name_the_class() {
     let mut unknown = chain();
     unknown.classes[0].0 = b"CDL.Reals.Abz".to_vec();
-    assert_eq!(refusal(&unknown), BlobError::UnknownClass { class: 0 });
+    assert_eq!(
+        refusal(&unknown),
+        expected!(BlobError::UnknownClass { class: 0 })
+    );
 
     let mut mismatch = chain();
     let expected = mismatch.classes[1].1;
     mismatch.classes[1].1 ^= 1;
     assert_eq!(
         refusal(&mismatch),
-        BlobError::ClassSignatureMismatch {
+        expected!(BlobError::ClassSignatureMismatch {
             class: 1,
             expected,
             found: expected ^ 1
-        }
+        })
     );
 
     let mut unused = chain();
     unused.classes.insert(1, class("CDL.Reals.Add"));
     unused.instances[0].class = 2;
-    assert_eq!(refusal(&unused), BlobError::UnusedClass { class: 1 });
+    assert_eq!(
+        refusal(&unused),
+        expected!(BlobError::UnusedClass { class: 1 })
+    );
 }
 
 #[test]
@@ -107,7 +114,7 @@ fn an_instance_that_disagrees_with_its_constructed_block_is_refused() {
     for (field, image) in cases {
         assert_eq!(
             refusal(&image),
-            BlobError::InstanceMismatch { block, field },
+            expected!(BlobError::InstanceMismatch { block, field }),
             "{field:?}"
         );
     }
@@ -123,20 +130,20 @@ fn parameter_defects_are_refused() {
     ];
     assert_eq!(
         refusal(&duplicate),
-        BlobError::DuplicateParameter {
+        expected!(BlobError::DuplicateParameter {
             block: 0,
             parameter: 2
-        }
+        })
     );
     for x in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
         let mut non_finite = chain();
         non_finite.instances[0].params[0].1 = Val::real(x);
         assert_eq!(
             refusal(&non_finite),
-            BlobError::NonFiniteParameter {
+            expected!(BlobError::NonFiniteParameter {
                 block: 0,
                 parameter: 0
-            }
+            })
         );
     }
     let mut unknown = chain();
@@ -170,10 +177,10 @@ fn parameter_defects_are_refused() {
     in_range.instances[0].params[0].1 = Val::Enum(b"CDL.Types.SimpleController".to_vec(), 4);
     assert_eq!(
         refusal(&in_range),
-        BlobError::ParameterKindMismatch {
+        expected!(BlobError::ParameterKindMismatch {
             block: 0,
             parameter: 0
-        }
+        })
     );
 }
 
@@ -191,10 +198,10 @@ fn a_parameter_of_a_kind_its_class_does_not_admit_is_refused_by_the_decoder() {
         image.instances[0].params[0].1 = value;
         assert_eq!(
             refusal(&image),
-            BlobError::ParameterKindMismatch {
+            expected!(BlobError::ParameterKindMismatch {
                 block: 0,
                 parameter
-            }
+            })
         );
     }
     // The kinds the parameter admits decode: a Real, and an Integer exact as a Real.
@@ -241,10 +248,10 @@ fn an_enumeration_parameter_in_a_blob_is_a_qualified_member_or_refused() {
     ] {
         assert_eq!(
             refusal(&calendar(value)),
-            BlobError::ParameterKindMismatch {
+            expected!(BlobError::ParameterKindMismatch {
                 block: 0,
                 parameter: 0
-            }
+            })
         );
     }
 }
@@ -255,28 +262,28 @@ fn connector_ids_must_cover_the_arena_exactly_once() {
     duplicated.instances[1].inputs = vec![0];
     assert_eq!(
         refusal(&duplicated),
-        BlobError::InvalidConnector {
+        expected!(BlobError::InvalidConnector {
             connector: 0,
             fault: ConnectorFault::Duplicated
-        }
+        })
     );
     let mut out_of_range = chain();
     out_of_range.instances[1].inputs = vec![3];
     assert_eq!(
         refusal(&out_of_range),
-        BlobError::InvalidConnector {
+        expected!(BlobError::InvalidConnector {
             connector: 3,
             fault: ConnectorFault::OutOfRange
-        }
+        })
     );
     let mut missing = chain();
     missing.connectors = 4;
     assert_eq!(
         refusal(&missing),
-        BlobError::InvalidConnector {
+        expected!(BlobError::InvalidConnector {
             connector: 3,
             fault: ConnectorFault::Missing
-        }
+        })
     );
 }
 
@@ -345,7 +352,7 @@ fn every_input_connector_needs_a_driver_or_a_boundary_input() {
     undriven.connections.clear();
     assert_eq!(
         refusal(&undriven),
-        BlobError::UndrivenInput { connector: 1 }
+        expected!(BlobError::UndrivenInput { connector: 1 })
     );
 }
 
@@ -362,7 +369,7 @@ fn the_encoder_refuses_what_it_cannot_represent() {
     };
     assert_eq!(
         encode(&duplicate).err(),
-        Some(BlobError::InvalidOutput {
+        expected!(BlobError::InvalidOutput {
             output: 1,
             fault: OutputFault::DuplicatePath
         })
@@ -376,7 +383,7 @@ fn the_encoder_refuses_what_it_cannot_represent() {
     };
     assert_eq!(
         encode(&non_finite).err(),
-        Some(BlobError::Unencodable {
+        expected!(BlobError::Unencodable {
             index: 0,
             fault: EncodeFault::NonFiniteParameter
         })
@@ -390,7 +397,7 @@ fn the_encoder_refuses_what_it_cannot_represent() {
     };
     assert_eq!(
         encode(&sparse).err(),
-        Some(BlobError::Unencodable {
+        expected!(BlobError::Unencodable {
             index: 1,
             fault: EncodeFault::IdNotDense
         })
@@ -406,7 +413,7 @@ fn the_encoder_refuses_what_it_cannot_represent() {
     };
     assert_eq!(
         encode(&duplicate_input).err(),
-        Some(BlobError::Unencodable {
+        expected!(BlobError::Unencodable {
             index: 1,
             fault: EncodeFault::DuplicateInputPath
         })
@@ -418,10 +425,13 @@ fn the_facade_refuses_to_compile_without_a_model_or_with_pending_edits() {
     let engine = Engine::new();
     assert!(matches!(
         engine.compile_blob(),
-        Err(OcError::State(EngineStateError::NoLoadedModel))
+        Err(OcError::State {
+            0: EngineStateError::NoLoadedModel,
+            ..
+        })
     ));
     let mut engine = Engine::new();
-    engine
+    let _ = engine
         .load_cxf(include_bytes!(
             "../../oce-cxf/tests/fixtures/minimal_loop.jsonld"
         ))
@@ -429,7 +439,7 @@ fn the_facade_refuses_to_compile_without_a_model_or_with_pending_edits() {
     let clean = engine.compile_blob().unwrap();
     let advanced = {
         let mut engine = Engine::new();
-        engine
+        let _ = engine
             .load_cxf(include_bytes!(
                 "../../oce-cxf/tests/fixtures/minimal_loop.jsonld"
             ))
@@ -450,9 +460,12 @@ fn the_facade_refuses_to_compile_without_a_model_or_with_pending_edits() {
         .unwrap();
     assert!(matches!(
         engine.compile_blob(),
-        Err(OcError::State(EngineStateError::PendingParameterEdits))
+        Err(OcError::State {
+            0: EngineStateError::PendingParameterEdits,
+            ..
+        })
     ));
-    engine.resume().unwrap();
+    let _ = engine.resume().unwrap();
     let edited = engine.compile_blob().unwrap();
     assert_ne!(edited.bytes, clean.bytes, "a resumed edit changes the blob");
 }

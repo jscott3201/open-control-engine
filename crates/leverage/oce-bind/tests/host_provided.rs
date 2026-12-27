@@ -553,7 +553,7 @@ fn a_plan_names_the_row_for_the_host_to_fill() {
     let request = bytes(&case.request);
     let report = bind(&request, &case.subject, INDEX).unwrap();
     let mut engine = Engine::new();
-    engine.load_cxf(&case.subject).unwrap();
+    let _ = engine.load_cxf(&case.subject).unwrap();
     let plan = report
         .prepare(&engine, &request, &case.subject, INDEX)
         .unwrap();

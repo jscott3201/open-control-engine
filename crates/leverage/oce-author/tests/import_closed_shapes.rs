@@ -12,6 +12,7 @@
 
 use std::collections::BTreeSet;
 
+use crate::expected_error::expected;
 use crate::support;
 
 use oce_author::{
@@ -82,7 +83,7 @@ fn sweep(documents: &[(String, Vec<u8>)], importer: Importer) -> Swept {
     let mut swept = Swept::default();
     for (name, bytes) in documents {
         let text = std::str::from_utf8(bytes).expect("UTF-8");
-        importer(bytes, &options).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let _ = importer(bytes, &options).unwrap_or_else(|e| panic!("{name}: {e}"));
         for site in swept_objects(text) {
             swept.count += 1;
             swept.roles.insert(role(text, &site));
@@ -180,16 +181,16 @@ fn a_parameter_bound_written_as_a_list_is_refused_as_wrong_shape() {
         .find(|s| s.path() == "@graph[1].S231:max")
         .expect("the bound");
     let options = ImportOptions::new();
-    import_cxf(&bytes, &options).expect("the document as written imports");
+    let _ = import_cxf(&bytes, &options).expect("the document as written imports");
     assert_eq!(
         import_cxf(site.as_list_of_values(text).as_bytes(), &options).err(),
-        Some(ImportError::new(
-            SourceForm::Cxf,
-            "http://example.org#g36.source.multizone_vav_relief_damper.dpBuiSet",
-            ImportErrorKind::WrongShape {
+        expected!(ImportError {
+            source: SourceForm::Cxf,
+            subject: "http://example.org#g36.source.multizone_vav_relief_damper.dpBuiSet",
+            kind: expected!(ImportErrorKind::WrongShape {
                 key: "S231:max".to_owned(),
-            },
-        ))
+            })
+        })
     );
 }
 

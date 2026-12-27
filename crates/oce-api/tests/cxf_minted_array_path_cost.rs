@@ -233,7 +233,7 @@ fn a_gain_under_a_long_root_is_bounded_by_its_minted_paths() {
     // bytes from a 441,038-byte document; 128 by 128 is refused at 3,955,552; the same on the
     // base of issue #864]
     let root = iri(921, 'r');
-    Engine::new()
+    let _ = Engine::new()
         .load_cxf(MODEL.as_bytes())
         .expect("the model loads");
     let document = rooted_gain(&root, 90, 90);
@@ -412,7 +412,7 @@ fn a_document_at_both_minted_budgets_reads_and_loads_within_a_bound() {
         "a peak of {}",
         info.bytes_max
     );
-    Engine::new()
+    let _ = Engine::new()
         .load_cxf(MODEL.as_bytes())
         .expect("the model loads");
     let gain = rooted_gain(&iri(116, 'r'), 256, 256);

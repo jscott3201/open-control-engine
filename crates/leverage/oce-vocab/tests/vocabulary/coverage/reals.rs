@@ -8,10 +8,10 @@ fn a_weight_template_breaks_both_the_note_and_the_catalog_join() {
     let mut notes = curated();
     assert_eq!(
         Vocabulary::from_parts(file.clone(), notes.clone()).unwrap_err(),
-        VocabError::UnknownSubject {
+        expected!(VocabError::UnknownSubject {
             class: path.to_owned(),
             subject: "k".to_owned()
-        }
+        })
     );
     notes.classes.retain(|c| c.class_path != path);
     assert_eq!(
@@ -21,6 +21,7 @@ fn a_weight_template_breaks_both_the_note_and_the_catalog_join() {
 }
 
 use super::{assert_sourced_notes, curated};
+use crate::expected_error::expected;
 
 #[test]
 fn direct_reals_have_unique_sourced_notes_in_catalog_order() {

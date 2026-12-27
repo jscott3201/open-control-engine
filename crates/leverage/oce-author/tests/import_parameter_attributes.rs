@@ -12,6 +12,7 @@
 //! Each case edits one node of a corpus fixture the importer reads: the sequence parameter
 //! `dpBuiSet`, and the block parameter `zerDam.k`.
 
+use crate::expected_error::expected;
 use crate::support;
 
 use oce_author::{
@@ -157,16 +158,16 @@ fn every_malformed_shape_is_refused_as_wrong_shape_naming_the_key() {
     for id in [SEQUENCE_PARAMETER, BLOCK_PARAMETER] {
         for (key, _) in ATTRIBUTES {
             for value in malformed(key) {
-                let expected = ImportError::new(
-                    SourceForm::Cxf,
-                    id,
-                    ImportErrorKind::WrongShape {
+                let expected = expected!(ImportError {
+                    source: SourceForm::Cxf,
+                    subject: id,
+                    kind: expected!(ImportErrorKind::WrongShape {
                         key: key.to_owned(),
-                    },
-                );
+                    })
+                });
                 assert_eq!(
                     import(&with(id, key, value.clone())).err(),
-                    Some(expected),
+                    expected,
                     "{id} {key} = {value}"
                 );
             }

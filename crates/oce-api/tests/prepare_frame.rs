@@ -11,7 +11,7 @@ const Y: &str = "urn:legacy-frame:y";
 #[test]
 fn complete_reordered_inputs_prepare_without_staging_or_advancing() {
     let mut engine = Engine::new();
-    engine.load_cxf(MODEL).unwrap();
+    let _ = engine.load_cxf(MODEL).unwrap();
     let before = engine.state_snapshot().unwrap();
     let definitions = engine.input_definitions().unwrap();
     assert_eq!(definitions.len(), 2);
@@ -47,19 +47,23 @@ fn duplicate_missing_unknown_direction_and_type_refusals_are_read_only() {
         ),
     ] {
         let mut engine = Engine::new();
-        engine.load_cxf(MODEL).unwrap();
+        let _ = engine.load_cxf(MODEL).unwrap();
         let before = engine.state_snapshot().unwrap();
         let error = engine.prepare_frame(4.0, &entries).unwrap_err();
         match kind {
-            "duplicate" => assert!(matches!(error, OcError::FrameDuplicateInput(p) if p == A)),
-            "missing" => assert!(matches!(error, OcError::FrameMissingInput(p) if p == A)),
+            "duplicate" => {
+                assert!(matches!(error, OcError::FrameDuplicateInput { 0: p, .. } if p == A))
+            }
+            "missing" => {
+                assert!(matches!(error, OcError::FrameMissingInput { 0: p, .. } if p == A))
+            }
             "unknown" => assert!(
-                matches!(error, OcError::FrameUnknownInput { prefix, bytes: 7 } if prefix == "unknown")
+                matches!(error, OcError::FrameUnknownInput { prefix, bytes: 7, .. } if prefix == "unknown")
             ),
             "direction" => {
                 assert!(matches!(error, OcError::FrameNotInput { prefix, .. } if prefix == Y))
             }
-            "type" => assert!(matches!(error, OcError::InputType(p) if p == A)),
+            "type" => assert!(matches!(error, OcError::InputType { 0: p, .. } if p == A)),
             _ => unreachable!(),
         }
         assert_eq!(
@@ -74,7 +78,7 @@ fn duplicate_missing_unknown_direction_and_type_refusals_are_read_only() {
 #[test]
 fn refusal_precedence_and_canonical_identity_repeat_under_entry_reordering() {
     let mut engine = Engine::new();
-    engine.load_cxf(MODEL).unwrap();
+    let _ = engine.load_cxf(MODEL).unwrap();
     let cases = [
         (
             vec![
@@ -144,7 +148,7 @@ fn unbounded_real_bits_are_accepted_but_time_is_finite_and_nondecreasing() {
     let mut engine = Engine::new();
     // Exercise the full Real input domain independently of the finite-time requirement.
     engine.set_non_finite_input_policy(oce_api::NonFiniteInputPolicy::Admit);
-    engine.load_cxf(MODEL).unwrap();
+    let _ = engine.load_cxf(MODEL).unwrap();
     for real in [
         f64::from_bits(0x7ff8_0000_0000_0042),
         f64::INFINITY,
@@ -165,14 +169,14 @@ fn unbounded_real_bits_are_accepted_but_time_is_finite_and_nondecreasing() {
         .prepare_frame(4.0, &[(B, Value::Real(0.0)), (A, Value::Real(0.0))])
         .unwrap();
     assert!(
-        matches!(engine.prepare_frame(3.0, &[]), Err(OcError::TimeRegression { now, prev }) if now.to_bits() == 3.0_f64.to_bits() && prev.to_bits() == 4.0_f64.to_bits())
+        matches!(engine.prepare_frame(3.0, &[]), Err(OcError::TimeRegression { now, prev, .. }) if now.to_bits() == 3.0_f64.to_bits() && prev.to_bits() == 4.0_f64.to_bits())
     );
 }
 
 #[test]
 fn submitted_keys_are_not_reexpanded_or_rebound_to_elided_child_names() {
     let mut engine = Engine::new();
-    engine.load_cxf(MODEL).unwrap();
+    let _ = engine.load_cxf(MODEL).unwrap();
     for key in ["urn:legacy-frame:add.u1", "a", "base:a"] {
         assert!(
             matches!(engine.prepare_frame(0.0, &[(key, Value::Real(0.0)), (B, Value::Real(0.0))]), Err(OcError::FrameUnknownInput { prefix, .. }) if prefix == key)
@@ -186,7 +190,7 @@ fn submitted_keys_are_not_reexpanded_or_rebound_to_elided_child_names() {
             "\"S231\": \"http://data.ashrae.org/S231#\", \"base\": \"urn:legacy-frame:\"",
         )
         .replace("\"urn:legacy-frame:a\"", "\"base:a\"");
-    engine.load_cxf(compact.as_bytes()).unwrap();
+    let _ = engine.load_cxf(compact.as_bytes()).unwrap();
     assert_eq!(engine.input_definitions().unwrap()[0].path, A);
     engine
         .prepare_frame(0.0, &[(A, Value::Real(0.0)), (B, Value::Real(0.0))])
@@ -196,14 +200,14 @@ fn submitted_keys_are_not_reexpanded_or_rebound_to_elided_child_names() {
 #[test]
 fn unknown_key_diagnostics_do_not_clone_unbounded_utf8_input() {
     let mut engine = Engine::new();
-    engine.load_cxf(MODEL).unwrap();
+    let _ = engine.load_cxf(MODEL).unwrap();
     let key = "界".repeat(100_000);
     let allocation = allocation_counter::measure(|| {
         let error = engine
             .prepare_frame(0.0, &[(key.as_str(), Value::Real(0.0))])
             .unwrap_err();
         assert!(
-            matches!(error, OcError::FrameUnknownInput { prefix, bytes: 300_000 } if prefix.len() == 63 && prefix.chars().count() == 21)
+            matches!(error, OcError::FrameUnknownInput { prefix, bytes: 300_000, .. } if prefix.len() == 63 && prefix.chars().count() == 21)
         );
     });
     assert_eq!(

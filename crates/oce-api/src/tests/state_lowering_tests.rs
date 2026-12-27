@@ -14,7 +14,7 @@ const PASS_THROUGH: &[u8] =
 fn duplicate_host_paths_and_lowered_block_keys_round_trip_without_slot_loss() {
     for (name, fixture) in [("fanout", FANOUT), ("pass-through", PASS_THROUGH)] {
         let mut source = Engine::new();
-        source.load_cxf(fixture).unwrap();
+        let _ = source.load_cxf(fixture).unwrap();
         let inputs = if name == "fanout" {
             vec![(
                 "http://example.org#g36.profile.boundary_fanout.u",
@@ -45,7 +45,7 @@ fn duplicate_host_paths_and_lowered_block_keys_round_trip_without_slot_loss() {
         );
         let decoded = EngineStateSnapshot::from_bytes(snapshot.as_bytes()).unwrap();
         let mut target = Engine::new();
-        target.load_cxf(fixture).unwrap();
+        let _ = target.load_cxf(fixture).unwrap();
         target.restore_state(&decoded).unwrap();
         assert_eq!(target.state.words, source.state.words, "{name}");
         assert!(

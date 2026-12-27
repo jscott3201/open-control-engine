@@ -15,6 +15,7 @@
 
 // Shared helpers, declared once for this binary in its root `facade.rs`.
 use crate::blob_corpus;
+use crate::expected_error::{Expected, expected};
 
 use blob_corpus::golden;
 use oce_graph::blob::{
@@ -178,45 +179,45 @@ fn present(defect: Defect, bytes: &[u8]) -> bool {
 }
 
 /// The refusal `defect` earns when it is the first defect of `bytes`.
-pub(crate) fn refusal(defect: Defect, bytes: &[u8]) -> BlobError {
+pub(crate) fn refusal(defect: Defect, bytes: &[u8]) -> Expected<BlobError> {
     match defect {
-        Defect::Oversized => BlobError::TooLarge {
+        Defect::Oversized => expected!(BlobError::TooLarge {
             length: MAX_BLOB_BYTES as u64 + 1,
             limit: MAX_BLOB_BYTES as u64,
-        },
-        Defect::Short => BlobError::Malformed {
+        }),
+        Defect::Short => expected!(BlobError::Malformed {
             offset: u32::try_from(SHORTEST_INSPECTED - 1).unwrap(),
             fault: MalformedFault::Truncated,
-        },
-        Defect::Magic => BlobError::Malformed {
+        }),
+        Defect::Magic => expected!(BlobError::Malformed {
             offset: 0,
             fault: MalformedFault::BadMagic,
-        },
-        Defect::Format => BlobError::UnsupportedFormat {
+        }),
+        Defect::Format => expected!(BlobError::UnsupportedFormat {
             found: 2,
             supported: 1,
-        },
-        Defect::Version => BlobError::EngineVersionMismatch {
+        }),
+        Defect::Version => expected!(BlobError::EngineVersionMismatch {
             found: other_version(),
             expected: ENGINE_VERSION,
-        },
-        Defect::Length => BlobError::Malformed {
+        }),
+        Defect::Length => expected!(BlobError::Malformed {
             offset: u32::try_from(LENGTH_FIELD.start).unwrap(),
             fault: MalformedFault::LengthMismatch,
-        },
+        }),
         Defect::Crc => {
             let (stored, computed) = trailer_pair(bytes);
-            BlobError::IntegrityMismatch { stored, computed }
+            expected!(BlobError::IntegrityMismatch { stored, computed })
         }
-        Defect::Profile => BlobError::UnsupportedProfile {
+        Defect::Profile => expected!(BlobError::UnsupportedProfile {
             found: 2,
             supported: 1,
-        },
-        Defect::Flags => BlobError::NonzeroFlags { flags: 1 },
-        Defect::Section => BlobError::Malformed {
+        }),
+        Defect::Flags => expected!(BlobError::NonzeroFlags { flags: 1 }),
+        Defect::Section => expected!(BlobError::Malformed {
             offset: u32::try_from(HEADER_BYTES).unwrap(),
             fault: MalformedFault::SectionId,
-        },
+        }),
     }
 }
 
@@ -244,11 +245,7 @@ fn each_defect_alone_earns_its_own_refusal() {
                 }
             }
         }
-        assert_eq!(
-            decode(&bytes).err(),
-            Some(refusal(defect, &bytes)),
-            "{defect:?}"
-        );
+        assert_eq!(decode(&bytes).err(), refusal(defect, &bytes), "{defect:?}");
     }
 }
 
@@ -273,7 +270,7 @@ fn of_every_two_defects_the_earlier_check_wins() {
             }
             assert_eq!(
                 decode(&bytes).err(),
-                Some(refusal(earlier, &bytes)),
+                refusal(earlier, &bytes),
                 "{earlier:?} with {later:?}"
             );
         }
@@ -295,7 +292,7 @@ fn another_engine_version_wins_over_every_later_defect_at_once() {
     for defect in later {
         assert!(present(defect, &bytes), "{defect:?}");
     }
-    assert_eq!(decode(&bytes).err(), Some(refusal(Defect::Version, &bytes)));
+    assert_eq!(decode(&bytes).err(), refusal(Defect::Version, &bytes));
     // And only the size, the magic and the format win over it.
     for earlier in [
         Defect::Oversized,
@@ -308,7 +305,7 @@ fn another_engine_version_wins_over_every_later_defect_at_once() {
         let bytes = with_defects(&valid, &all);
         assert_eq!(
             decode(&bytes).err(),
-            Some(refusal(earlier, &bytes)),
+            refusal(earlier, &bytes),
             "{earlier:?}"
         );
     }
@@ -324,14 +321,14 @@ fn a_blob_of_another_engine_version_is_refused_by_its_version_at_every_truncatio
     for length in 0..=extended.len() {
         let bytes = &extended[..length];
         let expected = if length < SHORTEST_INSPECTED {
-            BlobError::Malformed {
+            expected!(BlobError::Malformed {
                 offset: u32::try_from(length).unwrap(),
                 fault: MalformedFault::Truncated,
-            }
+            })
         } else {
             refusal(Defect::Version, bytes)
         };
-        assert_eq!(decode(bytes).err(), Some(expected), "length {length}");
+        assert_eq!(decode(bytes).err(), expected, "length {length}");
     }
 }
 
@@ -348,7 +345,7 @@ fn this_builds_blob_meets_the_length_check_at_every_truncation() {
         }
         assert_eq!(
             decode(&extended[..length]).err(),
-            Some(refusal(Defect::Length, &extended[..length])),
+            refusal(Defect::Length, &extended[..length]),
             "length {length}"
         );
     }
@@ -371,7 +368,7 @@ fn every_flipped_bit_of_the_version_field_is_a_version_refusal() {
         assert!(present(Defect::Crc, &bytes), "bit {bit}");
         assert_eq!(
             decode(&bytes).err(),
-            Some(BlobError::EngineVersionMismatch {
+            expected!(BlobError::EngineVersionMismatch {
                 found,
                 expected: ENGINE_VERSION
             }),
@@ -393,7 +390,7 @@ fn a_foreign_version_field_rewritten_to_this_builds_fails_the_crc() {
         .filter(|&index| patched[index] != foreign[index])
         .collect();
     assert!(!changed.is_empty() && changed.iter().all(|index| VERSION_FIELD.contains(index)));
-    assert_eq!(decode(&patched).err(), Some(refusal(Defect::Crc, &patched)));
+    assert_eq!(decode(&patched).err(), refusal(Defect::Crc, &patched));
 }
 
 #[test]
@@ -407,7 +404,7 @@ fn every_flipped_bit_of_the_profile_or_flags_is_still_an_integrity_refusal() {
             bytes[byte] ^= 1 << bit;
             assert_eq!(
                 decode(&bytes).err(),
-                Some(refusal(Defect::Crc, &bytes)),
+                refusal(Defect::Crc, &bytes),
                 "byte {byte} bit {bit}"
             );
         }

@@ -279,7 +279,7 @@ fn pruned_ports_check_syntax_but_supply_no_labels() {
         json!({"@id":"urn:F.off.u","@type":"S231:RealInput",FALLBACK:"AbsolutePressure"}),
     ]);
     let mut engine = Engine::new();
-    engine.load_cxf(doc.to_string().as_bytes()).unwrap();
+    let _ = engine.load_cxf(doc.to_string().as_bytes()).unwrap();
     assert_eq!(
         engine.content_id().unwrap(),
         load(marked().to_string().as_bytes()).content_id().unwrap()
@@ -293,7 +293,7 @@ fn pruned_ports_check_syntax_but_supply_no_labels() {
     doc["@graph"][10]["@type"] = json!("http://example.org#Buildings.Controls.OBC.CDL.Logical.Not");
     doc["@graph"][11]["@type"] = json!("S231:BooleanInput");
     let before = engine.content_id().unwrap();
-    engine.load_cxf(doc.to_string().as_bytes()).unwrap();
+    let _ = engine.load_cxf(doc.to_string().as_bytes()).unwrap();
     assert_eq!(engine.content_id().unwrap(), before);
     for invalid in [json!(5), json!(" "), json!({"@value":"X","extra":0})] {
         doc["@graph"][11][FALLBACK] = invalid;
@@ -321,7 +321,7 @@ fn only_the_facade_limits_input_bytes_and_raw_tokens_are_not_effective_labels() 
             oce_validate::unify_and_validate(&mut graph).unwrap();
             let result = engine.load_cxf(text.as_bytes());
             if size == limit {
-                result.unwrap();
+                let _ = result.unwrap();
             } else {
                 assert!(matches!(result, Err(oce_api::OcError::CxfTooLarge { .. })));
             }
@@ -333,7 +333,7 @@ fn admission(bytes: &[u8], over: bool, reason: &str) {
     let direct = oce_cxf::import_cxf(bytes, &Default::default());
     let facade = Engine::new().load_cxf(bytes);
     if over {
-        let Err(oce_cxf::CxfError::Validation(errors)) = direct else {
+        let Err(oce_cxf::CxfError::Validation { 0: errors, .. }) = direct else {
             panic!("expected {reason}")
         };
         assert_eq!(errors.len(), 1);
@@ -341,8 +341,8 @@ fn admission(bytes: &[u8], over: bool, reason: &str) {
         assert!(errors[0].message.contains(reason), "{errors:?}");
         assert_eq!(facade.unwrap_err().diagnostics(), errors);
     } else {
-        direct.unwrap();
-        facade.unwrap();
+        let _ = direct.unwrap();
+        let _ = facade.unwrap();
     }
 }
 
@@ -530,7 +530,7 @@ fn a_long_absolute_kind_is_charged_per_effective_connector_and_declared_output()
             assert_eq!(facade.unwrap_err().diagnostics(), errors);
         } else {
             gate.unwrap();
-            facade.unwrap();
+            let _ = facade.unwrap();
         }
     }
 }

@@ -469,11 +469,11 @@ impl<'a> Reader<'a> {
                 )
             };
             let array = value.as_str().ok_or_else(|| {
-                failure(oce_api::semantic::RecordError {
-                    kind: oce_api::semantic::Fault::Shape,
-                    ordinal: 0,
-                    field: "records",
-                })
+                failure(oce_api::semantic::RecordError::new(
+                    oce_api::semantic::Fault::Shape,
+                    0,
+                    "records",
+                ))
             })?;
             boundary.records = self.records.decode(array).map_err(failure)?.0;
         }

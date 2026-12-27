@@ -153,7 +153,7 @@ fn delay_after_its_producer(producer_first: bool) -> Doc {
 
 fn loaded(doc: &Doc) -> Engine {
     let mut engine = Engine::new();
-    engine.load_cxf(&doc.bytes()).expect("loads");
+    let _ = engine.load_cxf(&doc.bytes()).expect("loads");
     engine
 }
 
@@ -277,7 +277,7 @@ fn a_parameter_that_makes_a_block_read_a_later_producer_is_refused_at_resume_on_
         engine
             .set_param(&y_start, Value::Real(0.0))
             .expect("settable");
-        engine.resume().expect("the schedule holds again");
+        let _ = engine.resume().expect("the schedule holds again");
         assert_eq!(engine.mode(), RunMode::Running);
         assert_eq!(outputs(&mut engine), fresh, "{path}: runs as loaded");
         // A value that keeps the delay off the feedthrough path resumes too.
@@ -285,7 +285,7 @@ fn a_parameter_that_makes_a_block_read_a_later_producer_is_refused_at_resume_on_
         engine
             .set_param(&y_start, Value::Real(-2.0))
             .expect("settable");
-        engine.resume().expect("still no feedthrough");
+        let _ = engine.resume().expect("still no feedthrough");
     }
 }
 
@@ -301,7 +301,7 @@ fn the_same_edit_resumes_when_the_producer_is_already_scheduled_first() {
         engine
             .set_param(&y_start, Value::Real(1.0))
             .expect("settable");
-        engine.resume().expect("the producer runs first");
+        let _ = engine.resume().expect("the producer runs first");
         assert_eq!(engine.mode(), RunMode::Running);
     }
 }
@@ -348,7 +348,7 @@ fn the_check_costs_one_feedthrough_call_for_each_port_pair() {
             .set_param(&iri(&format!("{}.y_start", names[0])), Value::Real(-2.0))
             .expect("settable");
         FEEDS_THROUGH_CALLS.set(0);
-        engine.resume().expect("no feedthrough");
+        let _ = engine.resume().expect("no feedthrough");
         assert_eq!(FEEDS_THROUGH_CALLS.get(), n, "{n} delays");
     }
 }
@@ -444,7 +444,7 @@ fn both_reset_pid_scenarios_are_refused_at_resume_when_set_param_lets_them_throu
             engine
                 .set_param(&controller_type, pd.clone())
                 .expect("PD is the loaded shape");
-            engine.resume().expect("resumes");
+            let _ = engine.resume().expect("resumes");
             let mut fresh = load(&doc);
             let frame = |engine: &mut Engine, t: f64| {
                 let entries = [(iri("us"), Value::Real(1.0)), (iri("um"), Value::Real(0.0))];
@@ -474,7 +474,7 @@ fn a_refused_resume_leaves_the_time_of_the_last_accepted_frame() {
     let y_start = iri("d.y_start");
     for mode in [ExecutionMode::Checked, ExecutionMode::Reference] {
         let mut engine = Engine::with_execution_mode(mode);
-        engine.load_cxf(&doc.bytes()).expect("loads");
+        let _ = engine.load_cxf(&doc.bytes()).expect("loads");
         outputs(&mut engine);
         let last = Some(3.0_f64.to_bits());
         assert_eq!(engine.last_frame_time().map(f64::to_bits), last);
@@ -488,7 +488,7 @@ fn a_refused_resume_leaves_the_time_of_the_last_accepted_frame() {
         engine
             .set_param(&y_start, Value::Real(0.0))
             .expect("settable");
-        engine.resume().expect("resumes");
+        let _ = engine.resume().expect("resumes");
         assert_eq!(engine.last_frame_time(), None, "{mode:?}");
     }
 }
@@ -501,7 +501,7 @@ fn an_edit_that_keeps_the_schedule_s_shape_is_not_refused() {
     let mut engine = loaded(&reset_pid("PI", false));
     engine.halt().expect("halts");
     engine.stage_unchecked(&controller_type, simple_controller(4));
-    engine.resume().expect("PI -> PID keeps the shape");
+    let _ = engine.resume().expect("PI -> PID keeps the shape");
     assert_eq!(engine.mode(), RunMode::Running);
 }
 
@@ -594,14 +594,14 @@ fn a_refused_resume_of_several_edits_leaves_the_engine_bit_exact_with_one_that_n
         engine
             .set_param(&y_start, Value::Real(0.0))
             .expect("settable");
-        engine.resume().expect("the offending edit withdrawn");
+        let _ = engine.resume().expect("the offending edit withdrawn");
         let mut reference = load(&doc);
         reference.halt().expect("halts");
         reference.set_param(&k, Value::Real(7.0)).expect("settable");
         reference
             .set_param(&period, Value::Real(2.0))
             .expect("settable");
-        reference.resume().expect("resumes");
+        let _ = reference.resume().expect("resumes");
         assert_eq!(engine.state.words, reference.state.words, "{path}: state");
         assert_eq!(engine.topology(), reference.topology(), "{path}: model");
         assert_eq!(

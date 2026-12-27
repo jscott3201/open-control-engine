@@ -545,7 +545,7 @@ fn enum_deferral_miniature_reaches_the_rt2_fixpoint_for_the_survivor_cone() {
     //        `Real` type-mutation or a dangling port node, NOT an arity failure).
     let mut g1 = import_ok(ENUM_MINIATURE.as_bytes());
     for result in [export(&g1), export_with_report(&g1).map(|r| r.bytes)] {
-        let Err(oce_cxf::CxfError::Validation(d)) = result else {
+        let Err(oce_cxf::CxfError::Validation { 0: d, .. }) = result else {
             panic!("a partial interface escaped")
         };
         assert_eq!(d[0].code, DiagCode::IoIdentityLoss);

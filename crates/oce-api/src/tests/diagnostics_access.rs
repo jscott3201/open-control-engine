@@ -239,7 +239,7 @@ fn successful_unification_warning_survives_a_structural_failure() {
 #[test]
 fn failed_contextual_reload_keeps_the_previous_engine_state() {
     let mut engine = Engine::new();
-    engine
+    let _ = engine
         .load_cxf(ANALOG_WARNING.as_bytes())
         .expect("baseline model must load");
     let model = std::sync::Arc::clone(&engine.model);

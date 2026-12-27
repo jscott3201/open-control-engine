@@ -36,10 +36,14 @@ impl ExecutionMode {
             .map_err(|reason| {
                 let index = match reason {
                     CheckedLoadError::EmptyExtremum { index, .. } => Some(index),
-                    CheckedLoadError::Numeric(NumericFault {
-                        origin: NumericOrigin::Block { index, .. },
+                    CheckedLoadError::Numeric {
+                        0:
+                            NumericFault {
+                                origin: NumericOrigin::Block { index, .. },
+                                ..
+                            },
                         ..
-                    }) => Some(index),
+                    } => Some(index),
                     _ => None,
                 };
                 let subject = index.and_then(|i| model.blocks[i as usize].instance_iri.clone());
@@ -61,7 +65,7 @@ impl Engine {
 
     pub(crate) fn numeric_subject(&self, fault: NumericFault) -> Option<Arc<str>> {
         match fault.origin {
-            NumericOrigin::BoundaryInput { slot } => {
+            NumericOrigin::BoundaryInput { slot, .. } => {
                 // build_inputs groups targets by connector IRI. Reuse the authored path;
                 // a boundary refusal does not need to allocate a copy of it.
                 let path = &self.io.frame_definitions[slot].path;
@@ -77,8 +81,8 @@ impl Engine {
 
     pub(crate) fn execution_refusal(&self, error: CheckedFrameError) -> OcError {
         match error {
-            CheckedFrameError::Admission(reason) => self.frame_refusal(reason),
-            CheckedFrameError::Numeric(fault) => OcError::Numeric {
+            CheckedFrameError::Admission { 0: reason, .. } => self.frame_refusal(reason),
+            CheckedFrameError::Numeric { 0: fault, .. } => OcError::Numeric {
                 subject: self.numeric_subject(fault),
                 fault,
             },

@@ -72,7 +72,7 @@ fn outcome(doc: &Json) -> String {
 fn refusal(doc: &Json) -> Vec<Diagnostic> {
     let bytes = serde_json::to_vec(doc).expect("serialize");
     match import_cxf(&bytes, &ResolveOptions::default()) {
-        Err(CxfError::Validation(diags)) => diags,
+        Err(CxfError::Validation { 0: diags, .. }) => diags,
         other => panic!("expected a resolver refusal, got {other:?}"),
     }
 }
@@ -490,7 +490,7 @@ fn a_bound_object_that_is_no_typed_literal_fails_the_parse_wherever_it_is() {
         let bytes = serde_json::to_vec(doc).expect("serialize");
         matches!(
             import_cxf(&bytes, &ResolveOptions::default()),
-            Err(CxfError::Json(_))
+            Err(CxfError::Json { .. })
         )
     };
     for value in objects {

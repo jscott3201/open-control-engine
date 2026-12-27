@@ -40,7 +40,7 @@ fn context() -> Json {
 fn refusal(doc: &Json) -> Vec<Diagnostic> {
     let bytes = serde_json::to_vec(doc).expect("serialize");
     match import_cxf(&bytes, &ResolveOptions::default()) {
-        Err(CxfError::Validation(diags)) => diags,
+        Err(CxfError::Validation { 0: diags, .. }) => diags,
         other => panic!("expected a refusal, got {other:?}"),
     }
 }
@@ -109,7 +109,7 @@ fn a_class_after_the_package_or_with_no_hash_keeps_its_own_refusal() {
         "ex:Buildings.Controls.OBC.CDL.Reals.Sources.Constant",
     ))
     .expect("bytes");
-    import_cxf(&bytes, &ResolveOptions::default()).expect("a registered class loads");
+    let _ = import_cxf(&bytes, &ResolveOptions::default()).expect("a registered class loads");
     for (token, class_path) in [
         ("ex:Buildings.Controls.OBC.Nope", "Nope"),
         ("urn:NoHash", "urn:NoHash"),

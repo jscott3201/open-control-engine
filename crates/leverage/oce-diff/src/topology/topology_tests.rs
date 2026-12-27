@@ -55,7 +55,7 @@ fn chain(prefix: &str, length: usize, value: impl Fn(usize) -> f64) -> Topology 
     ));
     let bytes = emit(&model, &EmitOptions::default()).expect("the chain emits");
     let mut engine = Engine::new();
-    engine.load_cxf(&bytes).expect("the chain loads");
+    let _ = engine.load_cxf(&bytes).expect("the chain loads");
     engine.topology()
 }
 

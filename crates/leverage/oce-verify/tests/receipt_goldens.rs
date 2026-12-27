@@ -173,7 +173,7 @@ fn the_header_names_the_subject_as_loaded_the_set_and_the_engine() {
     for golden in goldens() {
         let receipt = run(&golden, &VerifyOptions::default());
         let mut engine = Engine::new();
-        engine.load_cxf(&golden.subject).expect("the subject loads");
+        let _ = engine.load_cxf(&golden.subject).expect("the subject loads");
         let header = &receipt.header;
         assert_eq!(header.schema, "oce/receipt/v1");
         assert_eq!(header.kind.as_str(), "vectors");
@@ -236,7 +236,7 @@ fn the_engine_version_is_the_one_a_blob_of_the_same_build_records() {
     for golden in goldens() {
         let receipt = run(&golden, &VerifyOptions::default());
         let mut engine = Engine::new();
-        engine.load_cxf(&golden.subject).expect("the subject loads");
+        let _ = engine.load_cxf(&golden.subject).expect("the subject loads");
         let blob = engine
             .compile_blob()
             .expect("the subject compiles to a blob")
