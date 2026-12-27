@@ -64,7 +64,7 @@ fn a_release_0_4_0_document_is_refused_by_both_importers() {
         std::fs::read(fixture("previous_layout/reheat_overrides.cxf.json")).expect("fixture");
 
     let error = import(&previous).map(|_| ()).expect_err("refused");
-    assert_eq!(error.source, SourceForm::Cxf);
+    assert_eq!(error.form, SourceForm::Cxf);
     assert_eq!(error.subject, "document");
     assert_eq!(error.kind, mismatch("S231", RETIRED));
     assert_eq!(error.code(), "namespace-mismatch");

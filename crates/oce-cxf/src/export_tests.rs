@@ -778,7 +778,7 @@ fn parameter_named_like_a_minted_port_id_is_rejected() {
 #[test]
 fn every_rejection_path_returns_instead_of_panicking() {
     // The never-panics property from the R4 floor survives on every path: every shape returns
-    // either `Ok` (acceptance) or `Err(Validation(_))` (rejection) — never a panic, never
+    // either `Ok` (acceptance) or `Err(Validation { .. })` (rejection) — never a panic, never
     // another error shape. After R6 the acceptance shapes are named explicitly and split out of
     // the rejection loop, and the rejection loop asserts each graph actually REJECTS (not
     // `Ok|Err(Validation)`), so the blanket test can no longer mask a silent-acceptance
@@ -814,7 +814,7 @@ fn every_rejection_path_returns_instead_of_panicking() {
         }
     }
 
-    // Rejection shapes: every one must return `Err(Validation(_))` (not `Ok`). The OOR external
+    // Rejection shapes: every one must return `Err(Validation { .. })` (not `Ok`). The OOR external
     // input (slice a) is in this list — a silent `continue` deletion would make it `Ok`, caught
     // here, where the old `Ok|Err(Validation)` blanket would have masked it. Enum-carrying graphs
     // are here only in their TOTALLY-deferred form: after R7 a partly enum-bearing graph defers

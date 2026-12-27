@@ -206,10 +206,10 @@ impl Engine {
     ///
     /// # Errors
     /// An unwind during frame staging or evaluation leaves the engine tainted until a successful
-    /// reload or compatible restore. First cause: `State(FrameTainted)`, `State(NoLoadedModel)`,
-    /// `State(PendingParameterEdits)`, `StalePreparedFrame`,
-    /// `NonFiniteTime`, `TimeOutOfRange`, `TimeRegression`, `NonFiniteTimeStep`,
-    /// `ModelTimeUnrepresentable`, `InputNonFinite` (only under
+    /// reload or compatible restore. First cause: `State { source: FrameTainted }`,
+    /// `State { source: NoLoadedModel }`, `State { source: PendingParameterEdits }`,
+    /// `StalePreparedFrame`, `NonFiniteTime`, `TimeOutOfRange`, `TimeRegression`,
+    /// `NonFiniteTimeStep`, `ModelTimeUnrepresentable`, `InputNonFinite` (only under
     /// [`crate::NonFiniteInputPolicy::Refuse`], for the first such input in canonical order),
     /// `FrameSequenceExhausted`.
     /// After admission, checked execution can return [`OcError::Numeric`] naming the first live
@@ -363,8 +363,9 @@ impl Engine {
     /// is its expanded identity.
     ///
     /// # Errors
-    /// Returns `State(NoLoadedModel)` before a successful load, or `State(PendingParameterEdits)`
-    /// while edits await resume. Does not panic on caller input.
+    /// Returns `State { source: NoLoadedModel }` before a successful load, or
+    /// `State { source: PendingParameterEdits }` while edits await resume. Does not panic on caller
+    /// input.
     pub fn input_definitions(&self) -> Result<Vec<crate::InputDefinition>, OcError> {
         self.capture_preconditions()?;
         Ok(self.io.frame_definitions.clone())
@@ -403,11 +404,11 @@ impl Engine {
     /// ```
     ///
     /// # Errors
-    /// Deterministic precedence: `State(FrameTainted)`, unloaded, pending edits, nonfinite/out-of-range/regressing time,
-    /// nonfinite time step, unrepresentable time; then unknown/non-boundary keys in lexical UTF-8
-    /// order; duplicate canonical input; missing canonical input; finally type/non-finite/domain
-    /// in canonical input order (type, then `InputNonFinite` under the `Refuse` policy, then
-    /// domain).
+    /// Deterministic precedence: `State { source: FrameTainted }`, unloaded, pending edits,
+    /// nonfinite/out-of-range/regressing time, nonfinite time step, unrepresentable time; then
+    /// unknown/non-boundary keys in lexical UTF-8 order; duplicate canonical input; missing
+    /// canonical input; finally type/non-finite/domain in canonical input order (type, then
+    /// `InputNonFinite` under the `Refuse` policy, then domain).
     /// Only the first typed cause is returned. Unknown/non-boundary key errors retain at most
     /// 64 UTF-8 bytes plus the original byte count; schema-key errors name the canonical path.
     /// No staging prefix, time advance, diagnostic replacement or restore-window closure occurs

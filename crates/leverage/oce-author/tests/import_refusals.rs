@@ -39,7 +39,7 @@ fn edited(from: &str, to: &str) -> Vec<u8> {
 fn refused(bytes: &[u8], expected: &str, subject: &str) {
     match import(bytes) {
         Err(error) => {
-            assert_eq!(error.source, SourceForm::Cxf);
+            assert_eq!(error.form, SourceForm::Cxf);
             assert_eq!(
                 (error.code(), error.subject.as_str()),
                 (expected, subject),

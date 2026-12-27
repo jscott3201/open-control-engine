@@ -34,7 +34,7 @@ fn import(bytes: &[u8]) -> Imported {
 fn scalar_graphs_load_to_the_content_id_of_the_prototypes_cxf() {
     for name in ["ahu_0005", "ahu_0027"] {
         let imported = import(&read(name, "graph.json"));
-        assert_eq!(imported.report.source, SourceForm::GraphV0);
+        assert_eq!(imported.report.form, SourceForm::GraphV0);
         assert_eq!(imported.sequence.name.as_str(), name);
         let emitted =
             emit(&imported.sequence, &EmitOptions::new()).unwrap_or_else(|e| panic!("{name}: {e}"));

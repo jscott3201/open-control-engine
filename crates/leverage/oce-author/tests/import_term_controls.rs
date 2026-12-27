@@ -80,7 +80,7 @@ fn import(doc: &Json) -> Result<(), ImportError> {
 fn refusal(doc: &Json) -> ImportError {
     match import(doc) {
         Err(error) => {
-            assert_eq!(error.source, SourceForm::Cxf);
+            assert_eq!(error.form, SourceForm::Cxf);
             let shown = error.to_string();
             assert!(
                 !shown

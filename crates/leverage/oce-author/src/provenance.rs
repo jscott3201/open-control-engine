@@ -53,7 +53,7 @@ pub enum EvidenceError {
     #[non_exhaustive]
     Invalid {
         /// What is wrong, for a person to read.
-        problem: String,
+        detail: String,
     },
     /// A record failed the shared codec.
     #[non_exhaustive]
@@ -72,7 +72,7 @@ pub enum EvidenceError {
 impl From<&str> for EvidenceError {
     fn from(reason: &str) -> Self {
         Self::Invalid {
-            problem: reason.to_owned(),
+            detail: reason.to_owned(),
         }
     }
 }
@@ -80,7 +80,7 @@ impl From<&str> for EvidenceError {
 impl std::fmt::Display for EvidenceError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Invalid { problem } => f.write_str(problem),
+            Self::Invalid { detail } => f.write_str(detail),
             Self::Record { source } => source.fmt(f),
             Self::Io { source } => source.fmt(f),
         }
@@ -207,14 +207,14 @@ impl Sequence {
             .into_iter()
             .find(|f| f.severity == crate::Severity::Error)
         {
-            return Err(EvidenceError::Invalid { problem: f.detail });
+            return Err(EvidenceError::Invalid { detail: f.detail });
         }
         for b in self.inputs.iter().chain(&self.outputs) {
             let iri = format!("{old}.{}", b.name);
             for (i, r) in b.records.iter().enumerate() {
                 if !acknowledge(&iri, i, r) {
                     return Err(EvidenceError::Invalid {
-                        problem: format!("unacknowledged {iri} record {i}"),
+                        detail: format!("unacknowledged {iri} record {i}"),
                     });
                 }
             }

@@ -298,9 +298,7 @@ pub(super) fn check(s: &Sequence) -> Result<(), PrintError> {
         .map_err(|(_, subject, problem)| match problem {
             crate::EvidenceError::Record { source } => PrintError::Record { source },
             crate::EvidenceError::Io { source } => PrintError::Io { source },
-            crate::EvidenceError::Invalid { problem: detail } => {
-                PrintError::Unspellable { subject, detail }
-            }
+            crate::EvidenceError::Invalid { detail } => PrintError::Unspellable { subject, detail },
         })?;
     let at = |subject: &str| {
         let subject = subject.to_owned();

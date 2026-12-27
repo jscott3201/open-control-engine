@@ -468,8 +468,8 @@ impl fmt::Display for ImportErrorKind {
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ImportError {
-    /// The source form being read.
-    pub source: SourceForm,
+    /// The form of the document being read.
+    pub form: SourceForm,
     /// Where the refusal sits: a bounded, escaped node `@id` excerpt (CXF), a JSON path
     /// (v0), or `document`.
     pub subject: String,
@@ -478,11 +478,11 @@ pub struct ImportError {
 }
 
 impl ImportError {
-    /// A refusal of `kind` at `subject` while reading `source`.
+    /// A refusal of `kind` at `subject` while reading a document in `form`.
     #[must_use]
-    pub fn new(source: SourceForm, subject: impl Into<String>, kind: ImportErrorKind) -> Self {
+    pub fn new(form: SourceForm, subject: impl Into<String>, kind: ImportErrorKind) -> Self {
         Self {
-            source,
+            form,
             subject: subject.into(),
             kind,
         }
@@ -500,7 +500,7 @@ impl fmt::Display for ImportError {
         write!(
             f,
             "{} import refused `{}` ({}): {}",
-            self.source.as_str(),
+            self.form.as_str(),
             self.subject,
             self.kind.code(),
             self.kind

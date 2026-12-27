@@ -10,6 +10,7 @@ pub(crate) mod common;
 mod continuous_loop_diagnostics;
 mod contract_schemas;
 mod diagnostics_access;
+mod error_log_texts;
 mod error_texts;
 // The integration tests' flat-document builder, read in place (`oce_api` is this crate here).
 #[path = "../../tests/support/event_documents.rs"]

@@ -598,13 +598,13 @@ pub enum StoreError {
     /// The backend does not support this store operation.
     #[error("operation unsupported by this backend: {detail}")]
     Unsupported {
-        /// The operation.
+        /// What the backend does not support: a name or a sentence.
         detail: &'static str,
     },
     /// The backend does not support the requested retrieval.
     #[error("retrieval unsupported by this backend: {detail}")]
     RetrievalUnsupported {
-        /// The retrieval.
+        /// What the backend does not support: a name or a sentence.
         detail: &'static str,
     },
 }

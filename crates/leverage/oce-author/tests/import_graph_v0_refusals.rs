@@ -18,7 +18,7 @@ fn import(bytes: &[u8]) -> Result<Imported, ImportError> {
 fn refusal(text: &str) -> (&'static str, String) {
     match import(text.as_bytes()) {
         Err(error) => {
-            assert_eq!(error.source, SourceForm::GraphV0);
+            assert_eq!(error.form, SourceForm::GraphV0);
             (error.code(), error.subject)
         }
         Ok(_) => ("imported", String::new()),

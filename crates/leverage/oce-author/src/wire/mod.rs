@@ -430,7 +430,7 @@ fn checked_wire(sequence: &Sequence, source: Option<&scan::Scan>) -> Result<Stri
                 let at = source.and_then(|s| s.location(anchor, fault.ordinal, field));
                 WireError::Record { fault, path, at }
             }
-            crate::EvidenceError::Invalid { problem: reason } => {
+            crate::EvidenceError::Invalid { detail: reason } => {
                 let field = match anchor {
                     Anchor::Input(i) => origin_field(&sequence.inputs[i], crate::Dir::In),
                     Anchor::Output(i) => origin_field(&sequence.outputs[i], crate::Dir::Out),

@@ -287,8 +287,8 @@ impl Engine {
     /// existing map valid.
     ///
     /// # Errors
-    /// `State(NoLoadedModel)` before a successful load, or `State(PendingParameterEdits)` while
-    /// edits await resume. Does not panic.
+    /// `State { source: NoLoadedModel }` before a successful load, or
+    /// `State { source: PendingParameterEdits }` while edits await resume. Does not panic.
     pub fn frame_slots(&self) -> Result<FrameSlots, OcError> {
         self.capture_preconditions()?;
         let definitions = &self.io.frame_definitions;
@@ -352,10 +352,11 @@ impl Engine {
     /// ```
     ///
     /// # Errors
-    /// First cause: `State(FrameTainted)` until reload or a compatible restore after an unwind,
-    /// `State(NoLoadedModel)`, `State(PendingParameterEdits)`, `StalePreparedFrame`
-    /// (`slots` belongs to another engine or a superseded incarnation), `NonFiniteTime`,
-    /// `TimeOutOfRange`, `TimeRegression`, `NonFiniteTimeStep`, `ModelTimeUnrepresentable`;
+    /// First cause: `State { source: FrameTainted }` until reload or a compatible restore after an
+    /// unwind, `State { source: NoLoadedModel }`, `State { source: PendingParameterEdits }`,
+    /// `StalePreparedFrame` (`slots` belongs to another engine or a superseded incarnation),
+    /// `NonFiniteTime`, `TimeOutOfRange`, `TimeRegression`, `NonFiniteTimeStep`,
+    /// `ModelTimeUnrepresentable`;
     /// then the value count: fewer values than slots is `FrameMissingInput` naming the first
     /// absent slot's path (what the named path returns for the same omission), more is
     /// `FrameExtraInputs`, refused before any value is read; then, per slot in slot order,

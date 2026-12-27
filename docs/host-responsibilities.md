@@ -1073,9 +1073,12 @@ for warning in frame.diagnostics() {
 ### Errors can grow
 
 A later version can add a case to an error, or a field to a case (issue #1379). So the compiler asks
-for two things in a `match`: a last arm, and `..` after the fields. Every field has a name (issue
-#1387), and the same meaning has the same name in each crate: `path` is a path in the model, and
-`source` is the error that a case only wraps.
+for two things in a `match`: a last arm, and `..` after the fields.
+
+Every field has a name. The fields that got theirs in 0.15 (issue #1387) have the same name for the
+same meaning in each crate: `path` is a path in the model, and `source` is the error that a case only
+wraps. Older fields keep the name they had, until issue #1134: a path can also be `subject` or
+`block`, and a wrapped error `fault` or `record`.
 
 ```rust,ignore
 match engine.load_cxf(&cxf_bytes) {
@@ -1103,22 +1106,46 @@ Two errors are made by the host's own code, so their cases can be written out:
 `oce_store::StoreError`, which a storage adapter returns, and `oce_replay::SourceError`, which a frame
 source returns.
 
+### Log an error
+
+Log the message, and after it the findings:
+
+```rust,ignore
+log(&error.to_string()); // holds the text of each cause
+for finding in error.all_diagnostics() {
+    log(&format!("{}: {}", finding.code, finding.message));
+}
+```
+
+**Do not add the causes from `source()`.** The message already holds the text of each one, in every
+error of these crates, so the log would say the same thing two or three times. What a message can
+leave out is in the error itself: the findings (`Validate` gives only their number) and, for
+`ParamsRefused`, the causes after the first, which `refusals()` lists.
+
 ### From 0.14 to 0.15
 
-Version 0.15.0 changes how a host writes errors and reports (issues #1379 and #1387). Messages, codes
-and causes (`source()`) are the same. Only the text that `{:?}` gives for a case of the second table
-differs, because it shows the field's name.
+Version 0.15.0 changes how a host writes errors and reports (issues #1379 and #1387). Codes and causes
+(`source()`) are the same. Messages are the same, except for two:
+
+- `OcError::ParamRange` says what a load would refuse, with the text of the first finding: `a load would
+  refuse this value of '...': ...`. In 0.14 it named the declared range for every cause.
+- `oce_verify::VerifyError`, where the engine refuses the parameter edits of a scenario or of a mutant,
+  speaks of all the edits and gives up to eight errors. In 0.14 it named one edit.
+
+The text of `{:?}` differs for these two, and for each error that has another field now or another name
+for one: the cases of the second table, `ImportError` and `ImportReport`.
 
 | In 0.14 | In 0.15 |
 | --- | --- |
-| a `match` over an error that names every case | the same, and a last arm: `other => ...` |
-| `OcError::ParamRange { path, findings }` | `OcError::ParamRange { path, findings, .. }`, and `..` in each case with fields |
+| a `match` with every case and no last arm, over `FrameRefusal`, `RefusalCause`, `EngineRefusal`, `EvidenceError`, `IdentifierError`, `ProvenanceIdError`, `ParameterKindFault`, `oce_registry::Refusal`, `oce_api::engineering::Fault` or `oce_api::semantic::Fault` | the same, and a last arm: `other => ...`. The other errors needed one before |
+| `OcError::ParamRange { path }` | `OcError::ParamRange { path, .. }`, and `..` in each case with fields. Its field `findings` is new |
 | `OcError::UnknownPoint(path)` | `OcError::UnknownPoint { path, .. }`, and a name in each case of the next table |
-| `oce_api::engineering::IoError { kind, field }` | `IoError { kind, field, .. }`, and `..` in each error that is a struct |
+| `oce_api::engineering::IoError { kind, field }` | `IoError { kind, field, .. }`, and `..` in `RecordError`, `IoFault`, `RecordFault`, `NumericRefusal` and `oce_bind::Error` |
 | `IoError { kind, field }`, built by the host's code | `IoError::new(kind, field)`, and `oce_api::semantic::RecordError::new` in the same way |
 | `engine.resume()?;` | `let _ = engine.resume()?;`, or better, [read the report](#read-each-report) |
 | `OcError::UnknownPoint("a".into())` in a test | a real error, from an engine that refuses |
 | `StoreError::Backend(text)` in a storage adapter | `StoreError::Backend { detail: text }` |
+| `source` in `oce_author::ImportError` and `ImportReport` | `form`: it is the form of the document, not a cause |
 
 These cases had a field without a name. `Cxf` with `(error)` was `OcError::Cxf(error)`, and with
 `{ source, .. }` it is `OcError::Cxf { source, .. }`. `OcError::ParamsRefused { source, .. }` is new in
@@ -1144,7 +1171,7 @@ These cases had a field without a name. `Cxf` with `(error)` was `OcError::Cxf(e
 | `oce_graph::frame::CheckedLoadError` | `Numeric` | `(error)` | `{ source, .. }` |
 | `oce_author::BuildError` | `Record`, `Io` | `(error)` | `{ source, .. }` |
 | `oce_author::EvidenceError` | `Record`, `Io` | `(error)` | `{ source, .. }` |
-| `oce_author::EvidenceError` | `Invalid` | `(text)` | `{ problem, .. }` |
+| `oce_author::EvidenceError` | `Invalid` | `(text)` | `{ detail, .. }` |
 | `oce_author::PrintError` | `Record`, `Io` | `(error)` | `{ source, .. }` |
 | `oce_author::EmitError` | `Invalid` | `(findings)` | `{ findings, .. }` |
 | `oce_author::IdentifierError` | `TooLong` | `(length)` | `{ bytes, .. }` |

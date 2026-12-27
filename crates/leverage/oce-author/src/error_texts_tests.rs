@@ -63,7 +63,7 @@ fn a_named_field_leaves_the_text_and_adds_no_cause() {
         ),
         (
             Box::new(EvidenceError::Invalid {
-                problem: "stale or mismatched originSubject".to_owned(),
+                detail: "stale or mismatched originSubject".to_owned(),
             }),
             "stale or mismatched originSubject",
         ),

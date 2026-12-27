@@ -159,7 +159,7 @@ fn every_malformed_shape_is_refused_as_wrong_shape_naming_the_key() {
         for (key, _) in ATTRIBUTES {
             for value in malformed(key) {
                 let expected = expected!(ImportError {
-                    source: SourceForm::Cxf,
+                    form: SourceForm::Cxf,
                     subject: id,
                     kind: expected!(ImportErrorKind::WrongShape {
                         key: key.to_owned(),

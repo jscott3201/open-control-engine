@@ -52,7 +52,7 @@ checks whether the source can be represented. It never specializes a guard or ru
   decision 21) and every `Truncated` v0 comment line. An emitted document re-imports with an empty
   report.
 
-Every refusal is an `ImportError { source, subject, kind }`, never a panic. `ImportErrorKind` is
+Every refusal is an `ImportError { form, subject, kind }`, never a panic. `ImportErrorKind` is
 `#[non_exhaustive]`; branch on `code()`, one of the stable kebab-case codes in
 `IMPORT_ERROR_CODES` (pinned by an in-crate test, and each produced by `tests/import_codes.rs`):
 `too-large`, `not-strict-json` (a key written twice, an integer outside `i64` at any depth, broken

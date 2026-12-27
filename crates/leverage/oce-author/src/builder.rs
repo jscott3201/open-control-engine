@@ -117,9 +117,10 @@ impl BuildError {
         match problem {
             crate::EvidenceError::Record { source } => Self::Record { source },
             crate::EvidenceError::Io { source } => Self::Io { source },
-            crate::EvidenceError::Invalid { problem } => {
-                Self::InvalidSemanticPoint { name, problem }
-            }
+            crate::EvidenceError::Invalid { detail } => Self::InvalidSemanticPoint {
+                name,
+                problem: detail,
+            },
         }
     }
 }

@@ -154,7 +154,7 @@ pub fn parse_text_with_spans(text: &str) -> Result<(Sequence, SourceMap), ParseE
             match detail {
                 crate::EvidenceError::Record { source: e } => ParseError::from_record(at, e),
                 crate::EvidenceError::Io { source: e } => ParseError::from_io(at, e),
-                crate::EvidenceError::Invalid { problem: reason } => {
+                crate::EvidenceError::Invalid { detail: reason } => {
                     ParseError::new(STRAY_TOKEN, at, format!("{subject}: {reason}"))
                 }
             }
