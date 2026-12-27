@@ -345,7 +345,7 @@ fn aligned_step_carries_count_against_both_caps_before_replay() {
     let mut options = CommissionOptions::default();
     options.compare.max_aligned_grid_points = 205;
     options.max_total_aligned_grid_work = 203 * 203 + 205 * 205;
-    commission(&spec, &inputs, &options).expect("at both caps");
+    let _ = commission(&spec, &inputs, &options).expect("at both caps");
     options.max_total_aligned_grid_work -= 1;
     assert_eq!(
         commission(&spec, &inputs, &options).unwrap_err().code(),

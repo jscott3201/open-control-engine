@@ -256,7 +256,7 @@ const SIZES: [(usize, usize); 3] = [(64 * 1024, 256), (256 * 1024, 256), (64 * 1
 /// One load of `bytes`: its allocations and its outcome. The unedited model is loaded once
 /// first, so what a process sets up on its first load is not counted.
 fn load(bytes: &[u8]) -> (AllocationInfo, Result<Vec<Diagnostic>, Vec<Diagnostic>>) {
-    Engine::new()
+    let _ = Engine::new()
         .load_cxf(MODEL.as_bytes())
         .expect("the model loads");
     let mut engine = Engine::new();
@@ -265,7 +265,7 @@ fn load(bytes: &[u8]) -> (AllocationInfo, Result<Vec<Diagnostic>, Vec<Diagnostic
     let outcome = match result.expect("the load ran") {
         Ok((report, _)) => Ok(report.warnings),
         Err(error) => {
-            assert!(matches!(error, OcError::Cxf(_)), "{error}");
+            assert!(matches!(error, OcError::Cxf { .. }), "{error}");
             Err(error.diagnostics().to_vec())
         }
     };
@@ -292,7 +292,8 @@ fn a_context_binding_list_counts_the_terms_that_do_not_fit() {
     let unlisted = tokens - listed.len();
     assert!(unlisted > 0 && !listed.is_empty());
     assert!(listed.iter().enumerate().all(|(i, d)| {
-        d.code == DiagCode::MalformedDocument && d.subject.as_deref() == Some(&format!("p:t{i:05}"))
+        d.code == DiagCode::MalformedDocument
+            && d.subject.as_deref() == Some(format!("p:t{i:05}").as_str())
     }));
     let size = listed[0].message.len() + "p:t00000".len();
     assert_eq!(listed.len(), BUDGET / size);

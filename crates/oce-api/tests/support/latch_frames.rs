@@ -33,7 +33,7 @@ pub(crate) const A: [bool; 10] = [
 pub(crate) fn loaded(graph: &Graph) -> (Engine, Vec<String>) {
     let (text, outputs) = document(graph);
     let mut engine = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
-    engine.load_cxf(text.as_bytes()).expect("loads");
+    let _ = engine.load_cxf(text.as_bytes()).expect("loads");
     (
         engine,
         outputs.iter().map(|name| format!("{M}.{name}")).collect(),

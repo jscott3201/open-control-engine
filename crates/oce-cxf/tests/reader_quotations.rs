@@ -16,7 +16,7 @@ fn check(template: &str, prefix: &str, code: DiagCode, wording: &str, subject: O
         ),
     ] {
         let doc = template.replace('~', &field);
-        let Err(CxfError::Validation(refused)) =
+        let Err(CxfError::Validation { 0: refused, .. }) =
             import_cxf(doc.as_bytes(), &ResolveOptions::default())
         else {
             panic!("expected typed reader refusal: {wording}");
@@ -187,7 +187,7 @@ fn a_property_reread_keeps_the_expected_type_after_quoting_the_invalid_value() {
         let document = format!(
             r#"{{"@context":{{"alias":"http://data.ashrae.org/S231#isArray"}},"@graph":[{{"@id":"urn:n","alias":"{value}"}}]}}"#
         );
-        let Err(CxfError::Validation(refused)) =
+        let Err(CxfError::Validation { 0: refused, .. }) =
             import_cxf(document.as_bytes(), &ResolveOptions::default())
         else {
             panic!("typed refusal")
@@ -312,7 +312,7 @@ fn invalid_json_shapes_quote_the_raw_value_on_a_utf8_boundary() {
             (format!(r#"[["{field}"]]"#), None),
         ] {
             let doc = format!(r#"{{"@context":{context},"@graph":[]}}"#);
-            let Err(CxfError::Validation(refused)) =
+            let Err(CxfError::Validation { 0: refused, .. }) =
                 import_cxf(doc.as_bytes(), &ResolveOptions::default())
             else {
                 panic!("typed refusal")
@@ -344,7 +344,7 @@ fn an_iri_shaped_term_is_judged_in_full_even_when_its_display_matches_its_bindin
         ),
     ] {
         let doc = format!(r#"{{"@context":{context},"@graph":[]}}"#);
-        let Err(CxfError::Validation(refused)) =
+        let Err(CxfError::Validation { 0: refused, .. }) =
             import_cxf(doc.as_bytes(), &ResolveOptions::default())
         else {
             panic!("typed refusal")
@@ -365,7 +365,7 @@ fn an_iri_shaped_term_is_judged_in_full_even_when_its_display_matches_its_bindin
         r#"[{"p:x\u202ez":"p:x\u202ez"},{"p":"urn:p"}]"#,
     ] {
         let doc = format!(r#"{{"@context":{context},"@graph":[]}}"#);
-        let Err(CxfError::Validation(refused)) =
+        let Err(CxfError::Validation { 0: refused, .. }) =
             import_cxf(doc.as_bytes(), &ResolveOptions::default())
         else {
             panic!("typed refusal")
@@ -416,7 +416,7 @@ fn duplicate_ids_display_both_fields_and_sort_by_the_complete_identity() {
         let document = serde_json::json!({"@context": {}, "@graph": [
             {"@id": z}, {"@id": a}, {"@id": z}, {"@id": a}
         ]});
-        let Err(CxfError::Validation(findings)) =
+        let Err(CxfError::Validation { 0: findings, .. }) =
             import_cxf(document.to_string().as_bytes(), &ResolveOptions::default())
         else {
             panic!("expected duplicates");
@@ -439,7 +439,8 @@ fn duplicate_ids_display_both_fields_and_sort_by_the_complete_identity() {
 #[test]
 fn controls_are_visible_once_in_the_node_subject_and_message() {
     let document = br#"{"@context":{},"@graph":[{"@id":"urn:a\u0000\u001b\rz","k":1,"k":2}]}"#;
-    let Err(CxfError::Validation(findings)) = import_cxf(document, &ResolveOptions::default())
+    let Err(CxfError::Validation { 0: findings, .. }) =
+        import_cxf(document, &ResolveOptions::default())
     else {
         panic!("expected repeated key");
     };
@@ -501,7 +502,7 @@ fn expression_errors_bound_each_authored_field_before_formatting_it() {
             .find(|node| node["@id"] == owner)
             .unwrap();
         parameter["S231:value"] = expr.into();
-        let Err(CxfError::Validation(findings)) =
+        let Err(CxfError::Validation { 0: findings, .. }) =
             import_cxf(model.to_string().as_bytes(), &ResolveOptions::default())
         else {
             panic!("expected a grounding refusal");

@@ -35,6 +35,9 @@ mod content_id_corpus;
 mod continuous_pi;
 #[path = "support/event_documents.rs"]
 mod event_documents;
+#[path = "../../../tests/expected_error.rs"]
+mod expected_error;
+expected_error::comparable!(oce_api::BlobError, oce_api::ReplayError);
 #[path = "../../oce-graph/tests/support/frame_schedule.rs"]
 mod frame_schedule;
 #[path = "support/frame_trace.rs"]
@@ -112,6 +115,7 @@ mod event_input_feedback;
 mod event_input_ordering;
 mod execute_frame;
 mod execute_frame_preservation;
+mod expected_error_controls;
 mod explicit_quantities;
 mod export_cxf;
 mod finite_frame_inputs;

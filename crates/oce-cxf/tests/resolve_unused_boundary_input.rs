@@ -93,7 +93,7 @@ fn import_with(doc: &JsonValue, opts: &ResolveOptions) -> Result<Vec<Diagnostic>
     let bytes = serde_json::to_vec(doc).expect("serialize test document");
     match import_cxf(&bytes, opts) {
         Ok((_, report)) => Ok(report.diagnostics),
-        Err(CxfError::Validation(diags)) => Err(diags),
+        Err(CxfError::Validation { 0: diags, .. }) => Err(diags),
         Err(other) => panic!("unexpected non-validation failure: {other:?}"),
     }
 }

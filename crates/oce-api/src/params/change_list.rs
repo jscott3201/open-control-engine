@@ -81,7 +81,7 @@ impl Engine {
     ///
     /// # fn main() -> Result<(), oce_api::OcError> {
     /// # let mut engine = Engine::new();
-    /// # engine.load_cxf(include_bytes!("../../tests/fixtures/previous_time_layout/proof.jsonld"))?;
+    /// # let _ = engine.load_cxf(include_bytes!("../../tests/fixtures/previous_time_layout/proof.jsonld"))?;
     /// // A `Proof` that waits 0.25 s for a steady input and 0.5 s for the feedback.
     /// let debounce = "http://example.org#m.b.debounce";
     /// let feedback = "http://example.org#m.b.feedbackDelay";
@@ -102,7 +102,7 @@ impl Engine {
     ///     (feedback, Value::Real(4.0)),
     ///     ("http://example.org#m.b.delay", Value::Real(1.0)),
     /// ]);
-    /// let Err(OcError::ParamsRefused(refused)) = refused else {
+    /// let Err(OcError::ParamsRefused { 0: refused, .. }) = refused else {
     ///     panic!("two of the changes cannot be made");
     /// };
     /// let causes: Vec<_> = refused.refusals().map(|refusal| refusal.cause).collect();

@@ -191,7 +191,7 @@ fn a_document_of_many_undeclared_names_costs_the_load_gate_a_fixed_amount_a_name
                 &oce_cxf::ResolveOptions::default(),
             ));
         });
-        read.expect("ran").expect("the reader admits the names");
+        let _ = read.expect("ran").expect("the reader admits the names");
         let mut engine = Engine::new();
         let mut result = None;
         let info = measure(|| result = Some(engine.load_cxf(&document)));

@@ -23,7 +23,7 @@ const ROOT: &str = "http://example.org#MinLoop";
 /// The three identities of a loaded model: content id, canonical bytes, blob bytes.
 fn identities(source: &[u8]) -> (String, Vec<u8>, Vec<u8>) {
     let mut engine = Engine::new();
-    engine.load_cxf(source).expect("the document loads");
+    let _ = engine.load_cxf(source).expect("the document loads");
     let id = engine.content_id().expect("content id");
     let canonical = engine.canonical_content_bytes().expect("canonical bytes");
     let blob = engine.compile_blob().expect("blob");
@@ -55,7 +55,7 @@ fn a_release_0_4_0_export_is_refused_with_the_namespace_diagnostic_and_loads_not
     let error = engine
         .load_cxf(PREVIOUS_LAYOUT)
         .expect_err("a document of the previous layout does not load");
-    assert!(matches!(error, OcError::Cxf(_)), "{error:?}");
+    assert!(matches!(error, OcError::Cxf { .. }), "{error:?}");
     let diagnostics = error.diagnostics();
     assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
     assert_eq!(diagnostics[0].code, DiagCode::VocabularyNamespaceMismatch);
@@ -77,7 +77,7 @@ fn a_release_0_4_0_export_is_refused_with_the_namespace_diagnostic_and_loads_not
 #[test]
 fn a_refused_namespace_leaves_a_loaded_engine_as_it_was() {
     let mut engine = Engine::new();
-    engine.load_cxf(MINIMAL_LOOP.as_bytes()).expect("loads");
+    let _ = engine.load_cxf(MINIMAL_LOOP.as_bytes()).expect("loads");
     let before = engine.content_id().expect("content id");
     engine
         .load_cxf(PREVIOUS_LAYOUT)
@@ -108,7 +108,11 @@ fn the_content_id_and_the_blob_do_not_depend_on_the_context_spelling_or_the_labe
     let refused = Engine::new()
         .load_cxf(&bytes(&replaced))
         .expect_err("a replaced binding is refused");
-    let OcError::Cxf(oce_cxf::CxfError::Validation(diagnostics)) = &refused else {
+    let OcError::Cxf {
+        0: oce_cxf::CxfError::Validation { 0: diagnostics, .. },
+        ..
+    } = &refused
+    else {
         panic!("a CXF refusal: {refused:?}");
     };
     assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
@@ -148,7 +152,7 @@ fn the_content_id_and_the_blob_do_not_depend_on_the_context_spelling_or_the_labe
 fn the_facade_export_carries_the_label_and_reloads_to_the_same_identities() {
     let baseline = identities(MINIMAL_LOOP.as_bytes());
     let mut engine = Engine::new();
-    engine.load_cxf(MINIMAL_LOOP.as_bytes()).expect("loads");
+    let _ = engine.load_cxf(MINIMAL_LOOP.as_bytes()).expect("loads");
     let exported = engine.export_cxf().expect("exports");
     exported.complete().expect("the export is complete");
 
@@ -175,7 +179,7 @@ fn the_exported_label_names_the_engine_version_the_blob_header_records() {
     // `state_engine_version.rs` ties to each other). The label carries the full version string,
     // the headers its `major.minor.patch`; they must name one version.
     let mut engine = Engine::new();
-    engine.load_cxf(MINIMAL_LOOP.as_bytes()).expect("loads");
+    let _ = engine.load_cxf(MINIMAL_LOOP.as_bytes()).expect("loads");
     let exported = engine.export_cxf().expect("exports");
     let document: Json = serde_json::from_slice(&exported.bytes).expect("export is JSON");
     let label = document["@graph"][0]["S231:translationSoftwareVersion"]

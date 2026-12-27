@@ -21,6 +21,7 @@ use crate::engine::Engine;
 /// use oce_api::ResumeReport;
 /// fn inspect(row: ResumeReport) { let ResumeReport { .. } = row; }
 /// ```
+#[must_use = "the report can hold warnings about the values that the engine now runs on: read `findings`"]
 #[derive(Clone, Debug, Default)]
 #[non_exhaustive]
 pub struct ResumeReport {
@@ -53,7 +54,7 @@ impl Engine {
     ///
     /// # fn main() -> Result<(), oce_api::OcError> {
     /// let mut engine = Engine::new();
-    /// engine.load_cxf(include_bytes!("../../tests/fixtures/legacy_frame_add.jsonld"))?;
+    /// let _ = engine.load_cxf(include_bytes!("../../tests/fixtures/legacy_frame_add.jsonld"))?;
     /// assert!(engine.param_findings().is_empty());
     /// # Ok(())
     /// # }

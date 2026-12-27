@@ -10,7 +10,7 @@ fn an_idless_node_names_its_position_and_a_bounded_authored_key() {
         r#"{{"@context":{{"{alias}":"http://data.ashrae.org/S231#max"}},
         "@graph":[{{}},{{"{alias}":9223372036854775808}}]}}"#
     );
-    let Err(CxfError::Validation(errors)) = parse_document(bytes.as_bytes()) else {
+    let Err(CxfError::Validation { 0: errors, .. }) = parse_document(bytes.as_bytes()) else {
         panic!("expected a located integer refusal");
     };
     assert_eq!(errors[0].subject.as_deref(), Some("@graph[1]"));
@@ -28,11 +28,11 @@ fn a_number_too_large_for_the_json_reader_is_refused_before_grounding() {
         );
         assert!(matches!(
             parse_document(doc.as_bytes()),
-            Err(CxfError::Json(_))
+            Err(CxfError::Json { .. })
         ));
         assert!(matches!(
             oce_cxf::import_cxf(doc.as_bytes(), &oce_cxf::ResolveOptions::default()),
-            Err(CxfError::Json(_))
+            Err(CxfError::Json { .. })
         ));
     }
 }
@@ -56,7 +56,7 @@ fn aliases_keep_their_keys_and_integer_kind_without_interpreting_extensions() {
                 "[[18446744073709551616]]",
             ] {
                 assert!(
-                    matches!(parse_document(doc(token).as_bytes()), Err(CxfError::Validation(errors))
+                    matches!(parse_document(doc(token).as_bytes()), Err(CxfError::Validation { 0: errors, .. })
                     if errors[0].code == DiagCode::MalformedDocument && errors[0].message.contains("i64")),
                     "{key}: {token}"
                 );
@@ -120,7 +120,7 @@ fn nested_overflow_is_located_and_does_not_displace_syntax_or_duplicate_errors()
         let doc = format!(
             r#"{{"@context":{{}},"@graph":[{{}},{{"@id":"urn:n","S231:{key}":[0,[-0,-9223372036854775809]]}}]}}"#
         );
-        let Err(CxfError::Validation(errors)) = parse_document(doc.as_bytes()) else {
+        let Err(CxfError::Validation { 0: errors, .. }) = parse_document(doc.as_bytes()) else {
             panic!("{doc}");
         };
         assert_eq!(errors.len(), 1);
@@ -134,7 +134,7 @@ fn nested_overflow_is_located_and_does_not_displace_syntax_or_duplicate_errors()
         ] {
             assert!(matches!(
                 parse_document(bad.as_bytes()),
-                Err(CxfError::Json(_))
+                Err(CxfError::Json { .. })
             ));
         }
     }

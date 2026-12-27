@@ -175,7 +175,7 @@ fn finite_replay_from_a_reference_checkpoint_differs_only_in_the_mode_byte() {
     use oce_api::{Engine, ExecutionMode, Value};
     let bytes = fixtures::g36_bytes("generic_time_suppression");
     let mut reference = Engine::with_execution_mode(ExecutionMode::Reference);
-    reference.load_cxf(&bytes).unwrap();
+    let _ = reference.load_cxf(&bytes).unwrap();
     let slots = reference.frame_slots().unwrap();
     let initial = [Value::Real(292.0), Value::Real(296.0)];
     assert_eq!(
@@ -187,7 +187,7 @@ fn finite_replay_from_a_reference_checkpoint_differs_only_in_the_mode_byte() {
     );
     let checkpoint = reference.checkpoint().unwrap();
     let mut checked = Engine::with_execution_mode(ExecutionMode::Checked);
-    checked.load_cxf(&bytes).unwrap();
+    let _ = checked.load_cxf(&bytes).unwrap();
     checked.restore_checkpoint(&checkpoint).unwrap();
     let reference = csv_instants(reference);
     let checked = csv_instants(checked);
@@ -209,7 +209,7 @@ fn checked_replay_records_a_numeric_refusal_then_executes_the_next_row() {
     use oce_replay::{EngineRefusal, OnRefusal, RefusalCause};
 
     let mut engine = Engine::with_execution_mode(ExecutionMode::Checked);
-    engine
+    let _ = engine
         .load_cxf(include_bytes!(
             "../../../../tests/fixtures/checked_execution/divide_stage.jsonld"
         ))

@@ -315,7 +315,7 @@ impl Engine {
     ///
     /// # fn main() -> Result<(), oce_api::OcError> {
     /// # let mut engine = Engine::new();
-    /// # engine.load_cxf(include_bytes!("../tests/fixtures/previous_time_layout/proof.jsonld"))?;
+    /// # let _ = engine.load_cxf(include_bytes!("../tests/fixtures/previous_time_layout/proof.jsonld"))?;
     /// // A `Proof` that waits 0.25 s for a steady input and 0.5 s for the feedback.
     /// engine.halt()?;
     /// engine.set_param("http://example.org#m.b.debounce", Value::Real(1.0))?;

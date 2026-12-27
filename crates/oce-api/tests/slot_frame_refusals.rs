@@ -9,12 +9,12 @@ fn lifecycle_refusals_match_the_named_path_and_a_map_never_rebinds_to_a_new_inca
         ("urn:frame:b", good[1].clone()),
     ];
     let mut engine = oce_api::Engine::new();
-    engine.load_cxf(DELAY).unwrap();
+    let _ = engine.load_cxf(DELAY).unwrap();
     let slots = engine.frame_slots().unwrap();
 
     // Before any load: the empty engine refuses the map and the named path alike.
     let mut empty = oce_api::Engine::new();
-    let unloaded = debug(&OcError::State(EngineStateError::NoLoadedModel));
+    let unloaded = debug(&OcError::from(EngineStateError::NoLoadedModel));
     assert_eq!(debug(&empty.frame_slots().unwrap_err()), unloaded);
     assert_eq!(
         debug(&empty.execute_slots(&slots, 0.0, &good).unwrap_err()),
@@ -27,7 +27,7 @@ fn lifecycle_refusals_match_the_named_path_and_a_map_never_rebinds_to_a_new_inca
 
     // A map from another engine of the same bytes is stale, never rebound.
     let mut other = oce_api::Engine::new();
-    other.load_cxf(DELAY).unwrap();
+    let _ = other.load_cxf(DELAY).unwrap();
     let stale = debug(&OcError::StalePreparedFrame);
     assert_eq!(
         debug(&other.execute_slots(&slots, 0.0, &good).unwrap_err()),
@@ -41,13 +41,13 @@ fn lifecycle_refusals_match_the_named_path_and_a_map_never_rebinds_to_a_new_inca
     engine
         .set_param("urn:frame:delay.samplePeriod", Value::Real(2.0))
         .unwrap();
-    let pending = debug(&OcError::State(EngineStateError::PendingParameterEdits));
+    let pending = debug(&OcError::from(EngineStateError::PendingParameterEdits));
     assert_eq!(debug(&engine.frame_slots().unwrap_err()), pending);
     assert_eq!(
         debug(&engine.execute_slots(&slots, 2.0, &good).unwrap_err()),
         pending
     );
-    engine.resume().unwrap();
+    let _ = engine.resume().unwrap();
     assert_eq!(
         debug(&engine.execute_slots(&slots, 2.0, &good).unwrap_err()),
         stale
@@ -58,7 +58,7 @@ fn lifecycle_refusals_match_the_named_path_and_a_map_never_rebinds_to_a_new_inca
     // bytes, supersedes it.
     let slots = engine.frame_slots().unwrap();
     engine.halt().unwrap();
-    engine.resume().unwrap();
+    let _ = engine.resume().unwrap();
     assert_eq!(
         engine.execute_slots(&slots, 2.0, &good).unwrap().sequence(),
         2
@@ -69,7 +69,7 @@ fn lifecycle_refusals_match_the_named_path_and_a_map_never_rebinds_to_a_new_inca
         3
     );
     let before = engine.state_snapshot().unwrap();
-    engine.load_cxf(DELAY).unwrap();
+    let _ = engine.load_cxf(DELAY).unwrap();
     let reloaded = engine.state_snapshot().unwrap();
     assert_eq!(
         debug(&engine.execute_slots(&slots, 0.0, &good).unwrap_err()),

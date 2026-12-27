@@ -108,7 +108,10 @@ fn transpositions_keep_the_content_id_but_move_dense_execution_identity() {
         assert!(
             matches!(
                 target.restore_state(&snapshot),
-                Err(OcError::State(EngineStateError::ProgramMismatch { .. }))
+                Err(OcError::State {
+                    0: EngineStateError::ProgramMismatch { .. },
+                    ..
+                })
             ),
             "{axis}"
         );

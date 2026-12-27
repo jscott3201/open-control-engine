@@ -25,7 +25,7 @@ fn oversized_valid_document_refuses_without_parser_allocation() {
 
 fn assert_oversize(error: &OcError, actual: usize, limit: usize) {
     assert!(
-        matches!(error, OcError::CxfTooLarge { actual_bytes, limit_bytes }
+        matches!(error, OcError::CxfTooLarge { actual_bytes, limit_bytes, .. }
         if *actual_bytes == actual && *limit_bytes == limit),
         "{error:?}"
     );
@@ -63,7 +63,7 @@ fn inclusive_default_and_stricter_boundaries_preserve_legacy_acceptance() {
                     result.unwrap();
                     assert_eq!(engine.export_cxf().unwrap().bytes, {
                         let mut reference = Engine::new();
-                        reference.load_cxf(MODEL).unwrap();
+                        let _ = reference.load_cxf(MODEL).unwrap();
                         reference.export_cxf().unwrap().bytes
                     });
                 }
@@ -80,7 +80,7 @@ fn invalid_configuration_is_typed_and_never_silently_widens() {
     for actual in [LIMIT + 1, usize::MAX] {
         let error = engine.set_cxf_byte_limit(actual).unwrap_err();
         assert!(
-            matches!(error, OcError::CxfByteLimitTooLarge { actual_bytes, limit_bytes }
+            matches!(error, OcError::CxfByteLimitTooLarge { actual_bytes, limit_bytes, .. }
             if actual_bytes == actual && limit_bytes == LIMIT)
         );
         assert!(error.source().is_none());
@@ -89,7 +89,7 @@ fn invalid_configuration_is_typed_and_never_silently_widens() {
     }
     engine.set_cxf_byte_limit(0).unwrap();
     assert_oversize(&engine.load_cxf(b"x").unwrap_err(), 1, 0);
-    assert!(matches!(engine.load_cxf(b""), Err(OcError::Cxf(_))));
+    assert!(matches!(engine.load_cxf(b""), Err(OcError::Cxf { .. })));
 }
 
 #[test]
@@ -125,7 +125,7 @@ fn oversize_receipts_allocate_only_the_error_box_and_are_deterministic() {
     let allocations = measure(|| {
         assert!(matches!(
             oce_cxf::parse_document(&bytes[..40]),
-            Err(oce_cxf::CxfError::Json(_))
+            Err(oce_cxf::CxfError::Json { .. })
         ));
     });
     assert!(allocations.count_total > 0 && allocations.bytes_total > 0);
@@ -138,7 +138,13 @@ fn empty_and_hostile_corpus_below_cap_keep_json_errors_and_import_stage() {
     for input in std::iter::once("").chain(corpus.lines()) {
         let error = engine.load_cxf(input.as_bytes()).unwrap_err();
         assert!(
-            matches!(&error, OcError::Cxf(oce_cxf::CxfError::Json(_))),
+            matches!(
+                &error,
+                OcError::Cxf {
+                    0: oce_cxf::CxfError::Json { .. },
+                    ..
+                }
+            ),
             "{error:?}"
         );
         assert!(error.source().is_some());
@@ -146,7 +152,10 @@ fn empty_and_hostile_corpus_below_cap_keep_json_errors_and_import_stage() {
         assert_eq!(failure.stage(), DiagnosticStage::Import);
         assert!(matches!(
             failure.error(),
-            OcError::Cxf(oce_cxf::CxfError::Json(_))
+            OcError::Cxf {
+                0: oce_cxf::CxfError::Json { .. },
+                ..
+            }
         ));
         assert!(failure.diagnostics().records().is_empty());
     }

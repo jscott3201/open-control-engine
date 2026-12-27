@@ -104,7 +104,8 @@ fn named_slots_and_decoded_entry_keep_the_same_bits_state_refusals_and_allocatio
 #[test]
 fn engineering_refusal_preserves_slots_but_equal_id_replacement_invalidates_them() {
     let mut e = Engine::new();
-    e.load_cxf(&engineered("original", r#"{"hardwired":false}"#))
+    let _ = e
+        .load_cxf(&engineered("original", r#"{"hardwired":false}"#))
         .unwrap();
     let id = e.content_id().unwrap();
     let slots = e.frame_slots().unwrap();
@@ -129,7 +130,8 @@ fn engineering_refusal_preserves_slots_but_equal_id_replacement_invalidates_them
     };
     assert_eq!(label(&e), "original");
     e.execute_slots(&slots, 1., &values).unwrap();
-    e.load_cxf(&engineered("replacement", r#"{"physical":"sensor"}"#))
+    let _ = e
+        .load_cxf(&engineered("replacement", r#"{"physical":"sensor"}"#))
         .unwrap();
     assert_eq!(e.content_id().unwrap(), id);
     assert_eq!(label(&e), "replacement");
@@ -144,7 +146,7 @@ fn failed_reload_keeps_the_previous_edition_and_live_state() {
     let good = annotated(
         r#"[{"language":"Opaque","version":"1","format":"text/plain","payload":"kept"}]"#,
     );
-    e.load_cxf(&good).unwrap();
+    let _ = e.load_cxf(&good).unwrap();
     let slots = e.frame_slots().unwrap();
     e.execute_slots(&slots, 0., &[Value::Real(-0.)]).unwrap();
     let before = e.state_snapshot().unwrap();
@@ -179,7 +181,7 @@ fn loaded_writer_refuses_overlong_output_without_allocating_it() {
         let info = measure(|| {
             let error = oce_cxf::export(&graph).unwrap_err();
             assert!(
-                matches!(error,oce_cxf::CxfError::Validation(d) if d[0].code==DiagCode::ResourceLimitExceeded)
+                matches!(error,oce_cxf::CxfError::Validation { 0: d, .. } if d[0].code==DiagCode::ResourceLimitExceeded)
             );
         });
         assert!(info.bytes_max < 64 * 1024, "{info:?}");
@@ -196,7 +198,7 @@ fn dto_size_refusal_does_not_materialize_the_extension() {
         let info = measure(|| {
             let error = oce_cxf::write_document(doc).unwrap_err();
             assert!(
-                matches!(error,oce_cxf::CxfError::Validation(d) if d[0].code==DiagCode::ResourceLimitExceeded && d[0].message.contains("8 MiB"))
+                matches!(error,oce_cxf::CxfError::Validation { 0: d, .. } if d[0].code==DiagCode::ResourceLimitExceeded && d[0].message.contains("8 MiB"))
             );
         });
         assert!(info.bytes_total < 64 * 1024, "{info:?}");
@@ -241,7 +243,7 @@ fn dense_dto_extensions_cross_the_reader_budget_before_tree_allocation() {
     }
     let info = measure(|| {
         let err = oce_cxf::write_document(&doc).unwrap_err();
-        assert!(matches!(err,oce_cxf::CxfError::Validation(ref d)
+        assert!(matches!(err,oce_cxf::CxfError::Validation { 0: ref d, .. }
             if d[0].code==DiagCode::ResourceLimitExceeded && d[0].message.contains("values as plain JSON")));
     });
     // One compact source buffer for reader admission, not a map per object.

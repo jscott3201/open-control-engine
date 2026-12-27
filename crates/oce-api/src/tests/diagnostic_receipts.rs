@@ -11,6 +11,7 @@ const WARNING: &str = include_str!(
 const DISPLAY_WARNING: &str =
     include_str!("../../../oce-cxf/tests/fixtures/invalid/display_unit_divergence.jsonld");
 const LOOP: &[u8] = include_bytes!("fixtures/analog_warning_algebraic_loop.jsonld");
+const BLOCK_LOOP: &[u8] = include_bytes!("fixtures/extract_signal_block_loop.jsonld");
 
 fn keys(receipt: &DiagnosticReceipt) -> Vec<DiagnosticKey> {
     receipt
@@ -167,7 +168,7 @@ fn diagnostic_free_refusals_retain_stage_and_original_error_source() {
     assert!(failure.diagnostics().records().is_empty());
     assert!(matches!(
         failure.error(),
-        OcError::Cxf(oce_cxf::CxfError::Json(_))
+        OcError::Cxf(oce_cxf::CxfError::Json { .. })
     ));
     assert_eq!(failure.to_string(), failure.error().to_string());
     assert!(
@@ -277,7 +278,7 @@ fn successful_load_retains_import_and_unification_producers() {
 #[test]
 fn export_receipt_reports_identity_loss_without_partial_bytes() {
     let mut engine = Engine::new();
-    engine
+    let _ = engine
         .load_cxf(include_bytes!(
             "../../../oce-cxf/tests/fixtures/g36/multizone_vav_return_fan_airflow_tracking.jsonld"
         ))
@@ -338,6 +339,31 @@ fn legacy_and_receipt_loads_keep_identical_state_and_legacy_diagnostic_order() {
     );
 }
 
+/// The schedule's refusal of the loop in `document`, with the cycle replaced by `cycle`.
+fn loop_through(document: &[u8], cycle: Vec<oce_graph::ConnectorPath>) -> oce_graph::BuildError {
+    let refused = Engine::new().load_cxf(document).unwrap_err();
+    let mut cause: &(dyn std::error::Error + 'static) = &refused;
+    let mut error = loop {
+        if let Some(error) = cause.downcast_ref::<oce_graph::BuildError>() {
+            break error.clone();
+        }
+        cause = cause.source().expect("a build refusal");
+    };
+    match &mut error {
+        oce_graph::BuildError::AlgebraicLoop {
+            members,
+            event_inputs,
+            ..
+        } => {
+            *members = cycle;
+            event_inputs.clear();
+        }
+        oce_graph::BuildError::BlockAlgebraicLoop { members, .. } => *members = cycle,
+        other => panic!("a loop refusal, got {other:?}"),
+    }
+    error
+}
+
 fn members(paths: &[&str]) -> Vec<oce_graph::ConnectorPath> {
     paths
         .iter()
@@ -357,9 +383,7 @@ fn algebraic_loop_code_strings_never_change() {
 
 #[test]
 fn block_granularity_cycle_yields_one_bounded_record_per_member_block() {
-    let error = oce_graph::BuildError::BlockAlgebraicLoop {
-        members: members(&["urn:m#x", "urn:m#p"]),
-    };
+    let error = loop_through(BLOCK_LOOP, members(&["urn:m#x", "urn:m#p"]));
     let mut capture = DiagnosticCapture::new(true, DiagnosticStage::Schedule);
     let refused = capture.build_refusal(error.clone());
     assert!(matches!(refused, OcError::Build(_)));
@@ -409,9 +433,7 @@ fn block_granularity_cycle_yields_one_bounded_record_per_member_block() {
 
 #[test]
 fn one_member_cycle_names_itself_as_the_next_member() {
-    let error = oce_graph::BuildError::BlockAlgebraicLoop {
-        members: members(&["urn:m#solo"]),
-    };
+    let error = loop_through(BLOCK_LOOP, members(&["urn:m#solo"]));
     let mut capture = DiagnosticCapture::new(true, DiagnosticStage::Schedule);
     let _ = capture.build_refusal(error);
     let receipt = capture.finish();
@@ -461,10 +483,7 @@ fn only_connector_cycles_are_reported_as_cdl_violations() {
 
 #[test]
 fn loop_refusal_without_receipt_capture_keeps_no_evidence() {
-    let error = oce_graph::BuildError::AlgebraicLoop {
-        members: members(&["urn:m#a.y", "urn:m#a.u2"]),
-        event_inputs: Vec::new(),
-    };
+    let error = loop_through(LOOP, members(&["urn:m#a.y", "urn:m#a.u2"]));
     let mut capture = DiagnosticCapture::new(false, DiagnosticStage::Schedule);
     let refused = capture.build_refusal(error.clone());
     assert!(matches!(refused, OcError::Build(_)));
@@ -474,10 +493,7 @@ fn loop_refusal_without_receipt_capture_keeps_no_evidence() {
 
 #[test]
 fn connector_loop_records_sort_by_subject_not_by_cycle_order() {
-    let error = oce_graph::BuildError::AlgebraicLoop {
-        members: members(&["urn:m#a.y", "urn:m#a.u2"]),
-        event_inputs: Vec::new(),
-    };
+    let error = loop_through(LOOP, members(&["urn:m#a.y", "urn:m#a.u2"]));
     let mut capture = DiagnosticCapture::new(true, DiagnosticStage::Schedule);
     let refused = capture.build_refusal(error.clone());
     assert!(matches!(refused, OcError::Build(_)));
@@ -554,7 +570,7 @@ fn omitted_schedule_members_cost_no_further_text_allocations() {
         let members = (0..count)
             .map(|i| oce_graph::ConnectorPath(format!("{i:02}{}", "x".repeat(65536 - 2))))
             .collect();
-        let error = oce_graph::BuildError::BlockAlgebraicLoop { members };
+        let error = loop_through(BLOCK_LOOP, members);
         let mut failure = None;
         let cost = allocation_counter::measure(|| {
             let mut capture = DiagnosticCapture::new(true, DiagnosticStage::Schedule);
@@ -591,16 +607,8 @@ fn cycle_budget_keeps_a_prefix_before_machine_sort_and_the_complete_build_error(
         .map(|i| oce_graph::ConnectorPath(format!("{i}{}", "x".repeat(1024 * 1024 - 1))))
         .collect();
     for connector in [true, false] {
-        let error = if connector {
-            oce_graph::BuildError::AlgebraicLoop {
-                members: paths.clone(),
-                event_inputs: vec![],
-            }
-        } else {
-            oce_graph::BuildError::BlockAlgebraicLoop {
-                members: paths.clone(),
-            }
-        };
+        let document = if connector { LOOP } else { BLOCK_LOOP };
+        let error = loop_through(document, paths.clone());
         let mut capture = DiagnosticCapture::new(true, DiagnosticStage::Schedule);
         let source = capture.build_refusal(error);
         let failure = OperationFailure::new(source, capture);
@@ -608,7 +616,9 @@ fn cycle_budget_keeps_a_prefix_before_machine_sort_and_the_complete_build_error(
             OcError::Build(oce_graph::BuildError::AlgebraicLoop { members, .. }) if connector => {
                 assert_eq!(members, &paths)
             }
-            OcError::Build(oce_graph::BuildError::BlockAlgebraicLoop { members }) if !connector => {
+            OcError::Build(oce_graph::BuildError::BlockAlgebraicLoop { members, .. })
+                if !connector =>
+            {
                 assert_eq!(members, &paths)
             }
             _ => panic!("lost build error"),

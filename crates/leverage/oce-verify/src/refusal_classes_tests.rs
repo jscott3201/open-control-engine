@@ -1,11 +1,12 @@
 use oce_api::OcError;
-use oce_replay::{EngineRefusal, LimitError, ReplayError, SourceError};
+use oce_replay::{EngineRefusal, ReplayError, ReplayOptions, SourceError, TimeBase};
 
 use super::*;
+use crate::refused_replay::replay;
 
-/// Every `EngineRefusal`, in declaration (tag) order. The match in `tag_of` is exhaustive, so a
-/// new class does not compile until it is listed here, in `engine_refusal_class` and in
-/// `ENGINE_REFUSAL_CLASSES`.
+/// Every `EngineRefusal`, in declaration (tag) order. `oce-cli`'s `public_errors_and_reports` test
+/// holds that `engine_refusal_class` and `ENGINE_REFUSAL_CLASSES` name every class, so a new one
+/// fails there until it is in both, and here until it is in this list.
 const EVERY_REFUSAL: [EngineRefusal; 11] = [
     EngineRefusal::InputType,
     EngineRefusal::InputNonFinite,
@@ -20,28 +21,11 @@ const EVERY_REFUSAL: [EngineRefusal; 11] = [
     EngineRefusal::WarningStorage,
 ];
 
-fn tag_of(refusal: EngineRefusal) -> u8 {
-    match refusal {
-        EngineRefusal::InputType => 0,
-        EngineRefusal::InputNonFinite => 1,
-        EngineRefusal::InputDomain => 2,
-        EngineRefusal::NonFiniteTime => 3,
-        EngineRefusal::TimeOutOfRange => 4,
-        EngineRefusal::TimeRegression => 5,
-        EngineRefusal::NonFiniteTimeStep => 6,
-        EngineRefusal::ModelTimeUnrepresentable => 7,
-        EngineRefusal::Run => 8,
-        EngineRefusal::Numeric => 9,
-        EngineRefusal::WarningStorage => 10,
-    }
-}
-
 #[test]
 fn every_engine_refusal_has_its_class_in_tag_order() {
     assert_eq!(ENGINE_REFUSAL_CLASSES.len(), EVERY_REFUSAL.len());
     for (index, refusal) in EVERY_REFUSAL.into_iter().enumerate() {
-        assert_eq!(usize::from(tag_of(refusal)), index);
-        assert_eq!(refusal.tag(), tag_of(refusal), "replay's own tag agrees");
+        assert_eq!(usize::from(refusal.tag()), index);
         assert_eq!(engine_refusal_class(refusal), ENGINE_REFUSAL_CLASSES[index]);
     }
     assert_eq!(
@@ -53,62 +37,68 @@ fn every_engine_refusal_has_its_class_in_tag_order() {
 
 #[test]
 fn each_replay_error_has_the_cause_the_table_names() {
+    let rows = [[1.0, 1.0]; 3];
+    // At 1e17 s one unit in the last place is 16 s, so a grid of 1 s does not advance.
+    let late = 1e17;
+    let grid = |options: &mut ReplayOptions| {
+        options.time = TimeBase::Grid {
+            t0: late,
+            step: 1.0,
+        };
+    };
+    // `OutputSetChanged` is named too, but no input reaches it: the replay owns its engine, and the
+    // load fixed the outputs of that. `oce-cli`'s `public_errors_and_reports` test holds its arm.
     let named = [
-        (ReplayError::TraceTooLarge { limit: 1 }, "trace-too-large"),
         (
-            ReplayError::OutputSetChanged { frame: 3 },
-            "output-set-changed",
+            replay(0.0, &rows, |options| options.limits.max_trace_bytes = 1).unwrap_err(),
+            "trace-too-large",
         ),
         (
-            ReplayError::GridNotIncreasing { tick: 9 },
+            replay(late, &rows[..1], grid).unwrap_err(),
             "grid-not-increasing",
         ),
+        (SourceError::TooManyRows { limit: 2 }.into(), "source"),
         (
-            ReplayError::Source(SourceError::TooManyRows { limit: 2 }),
-            "source",
-        ),
-        (
-            ReplayError::Source(SourceError::BadStep {
+            SourceError::BadStep {
                 column: "u".to_owned(),
                 step: 0,
-            }),
+            }
+            .into(),
             "source",
         ),
     ];
+    assert!(matches!(named[0].0, ReplayError::TraceTooLarge { .. }));
+    assert!(matches!(named[1].0, ReplayError::GridNotIncreasing { .. }));
     for (error, cause) in &named {
         assert_eq!(replay_failure_cause(error), *cause, "{error:?}");
     }
     // Everything a replay refuses while being set up, and every error the table does not name,
     // is `engine-setup`.
     let setup = [
-        ReplayError::Limit(LimitError::AboveMaximum {
-            limit: "max_rows",
-            requested: 2,
-            maximum: 1,
-        }),
-        ReplayError::Engine(OcError::StalePreparedFrame),
+        replay(0.0, &rows, |options| options.limits.max_rows = u64::MAX).unwrap_err(),
+        replay(0.0, &rows, |options| options.limits.max_frames = 2).unwrap_err(),
+        replay(0.0, &rows, |_| {})
+            .unwrap()
+            .check_coverage(&[(1.0, 0.0)])
+            .unwrap_err(),
+        ReplayError::from(OcError::StalePreparedFrame),
         ReplayError::StaleMap,
         ReplayError::SourceNotBound,
         ReplayError::InvalidTimeBase,
         ReplayError::InvalidTraceOptions,
         ReplayError::OriginConflict,
-        ReplayError::TooManyFrames { limit: 4 },
-        ReplayError::UnsupportedOutputType {
-            path: "y".to_owned(),
-        },
-        ReplayError::UnsupportedInputType {
-            path: "u".to_owned(),
-        },
-        ReplayError::InvalidWindow { index: 0 },
         ReplayError::Failed,
     ];
+    assert!(matches!(setup[0], ReplayError::Limit { .. }));
+    assert!(matches!(setup[1], ReplayError::TooManyFrames { .. }));
+    assert!(matches!(setup[2], ReplayError::InvalidWindow { .. }));
     for error in &setup {
         assert_eq!(replay_failure_cause(error), "engine-setup", "{error:?}");
     }
     for cause in named
         .iter()
         .map(|(_, cause)| *cause)
-        .chain(["engine-setup"])
+        .chain(["engine-setup", "output-set-changed"])
     {
         assert!(crate::REPLAY_FAILURE_CAUSES.contains(&cause), "{cause}");
     }

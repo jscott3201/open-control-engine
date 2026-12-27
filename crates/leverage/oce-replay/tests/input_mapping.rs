@@ -2,9 +2,13 @@
 //! unmapped inputs, two columns on one input, type mismatches, policy overrides, and a stale map
 //! after a reload (design note, test plan: mapping; decision 4).
 
+#[path = "../../../../tests/expected_error.rs"]
+mod expected_error;
+expected_error::comparable!(oce_replay::MapError);
 #[path = "support/fixtures.rs"]
 mod fixtures;
 
+use expected_error::expected;
 use fixtures::{columnar, load, path_map, path_specs};
 use oce_api::{InputDefinition, Value, ValueType};
 use oce_replay::{
@@ -88,10 +92,10 @@ fn an_ambiguous_suffix_is_refused_with_every_candidate() {
     map.entries[0].1 = "TSup".to_owned();
     assert_eq!(
         resolve(&map).unwrap_err(),
-        MapError::AmbiguousTarget {
+        expected!(MapError::AmbiguousTarget {
             target: "TSup".to_owned(),
             candidates: vec!["plant.ahu1.TSup".to_owned(), "plant.ahu2.TSup".to_owned()],
-        }
+        })
     );
 }
 
@@ -101,10 +105,10 @@ fn a_suffix_matches_only_at_a_dot_boundary() {
     map.entries[1].1 = "Dam".to_owned(); // `uDam` ends with it, but not at a `.`
     assert_eq!(
         resolve(&map).unwrap_err(),
-        MapError::UnknownTarget {
+        expected!(MapError::UnknownTarget {
             column: "damper".to_owned(),
             target: "Dam".to_owned()
-        }
+        })
     );
 }
 
@@ -120,9 +124,9 @@ fn unknown_targets_columns_and_empty_targets_are_refused() {
     map.entries[3].0 = "no_such_column".to_owned();
     assert_eq!(
         resolve(&map).unwrap_err(),
-        MapError::UnknownColumn {
+        expected!(MapError::UnknownColumn {
             column: "no_such_column".to_owned()
-        }
+        })
     );
 }
 
@@ -132,9 +136,9 @@ fn an_engine_input_no_column_supplies_is_refused() {
     map.entries.remove(1);
     assert_eq!(
         resolve(&map).unwrap_err(),
-        MapError::UnmappedInput {
+        expected!(MapError::UnmappedInput {
             path: "plant.ahu1.uDam".to_owned()
-        }
+        })
     );
 }
 
@@ -145,11 +149,11 @@ fn two_columns_on_one_input_are_refused() {
         .push(("comment".to_owned(), "plant.ahu1.uDam".to_owned()));
     assert_eq!(
         resolve(&map).unwrap_err(),
-        MapError::TwoColumnsOneInput {
+        expected!(MapError::TwoColumnsOneInput {
             input: "plant.ahu1.uDam".to_owned(),
             first: "damper".to_owned(),
             second: "comment".to_owned(),
-        }
+        })
     );
     // The same column listed twice is the same refusal.
     let mut map = good_map();
@@ -166,10 +170,10 @@ fn a_column_whose_kind_cannot_carry_its_input_is_refused() {
     map.entries[3].0 = "comment".to_owned(); // Real column on the Integer input
     assert_eq!(
         resolve(&map).unwrap_err(),
-        MapError::TypeMismatch {
+        expected!(MapError::TypeMismatch {
             column: "comment".to_owned(),
             input: "plant.ahu2.uMode".to_owned()
-        }
+        })
     );
     for kind in [
         ColumnKind::Integer,
@@ -187,9 +191,9 @@ fn malformed_specs_and_engine_inputs_are_refused() {
     specs.push(spec("damper", ColumnKind::Real));
     assert_eq!(
         InputMap::resolve(&inputs(), &specs, &good_map(), &MissingPolicy::Refuse, &[]).unwrap_err(),
-        MapError::DuplicateColumn {
+        expected!(MapError::DuplicateColumn {
             column: "damper".to_owned()
-        }
+        })
     );
     let mut unsorted = inputs();
     unsorted.swap(0, 1);
@@ -219,9 +223,9 @@ fn malformed_specs_and_engine_inputs_are_refused() {
             &[]
         )
         .unwrap_err(),
-        MapError::UnsupportedInputType {
+        expected!(MapError::UnsupportedInputType {
             path: "plant.z".to_owned()
-        }
+        })
     );
 }
 
@@ -254,7 +258,7 @@ fn policies_resolve_per_input_with_typed_refusals() {
     for bad in [f64::NAN, -1.0, f64::INFINITY] {
         assert_eq!(
             resolve_with(&MissingPolicy::HoldLast { max_age: bad }, &[]).unwrap_err(),
-            MapError::InvalidMaxAge { input: None }
+            expected!(MapError::InvalidMaxAge { input: None })
         );
         assert_eq!(
             resolve_with(
@@ -262,9 +266,9 @@ fn policies_resolve_per_input_with_typed_refusals() {
                 &[("uMode", MissingPolicy::HoldLast { max_age: bad })]
             )
             .unwrap_err(),
-            MapError::InvalidMaxAge {
+            expected!(MapError::InvalidMaxAge {
                 input: Some("plant.ahu2.uMode".to_owned())
-            }
+            })
         );
     }
     assert!(resolve_with(&MissingPolicy::HoldLast { max_age: 0.0 }, &[]).is_ok());
@@ -277,9 +281,9 @@ fn policies_resolve_per_input_with_typed_refusals() {
             ]
         )
         .unwrap_err(),
-        MapError::OverrideTwice {
+        expected!(MapError::OverrideTwice {
             input: "plant.ahu1.uDam".to_owned()
-        }
+        })
     );
     assert!(matches!(
         resolve_with(
@@ -304,9 +308,9 @@ fn policies_resolve_per_input_with_typed_refusals() {
     };
     assert_eq!(
         fallback("uMode", Value::Real(1.0)).unwrap_err(),
-        MapError::FallbackType {
+        expected!(MapError::FallbackType {
             input: "plant.ahu2.uMode".to_owned()
-        }
+        })
     );
     assert!(fallback("uMode", Value::Integer(-7)).is_ok());
     assert!(fallback("uDam", Value::Real(0.0)).is_ok());
@@ -314,9 +318,9 @@ fn policies_resolve_per_input_with_typed_refusals() {
     for outside in [1.000_000_000_000_000_2, -0.1, f64::NAN, f64::INFINITY] {
         assert_eq!(
             fallback("uDam", Value::Real(outside)).unwrap_err(),
-            MapError::FallbackDomain {
+            expected!(MapError::FallbackDomain {
                 input: "plant.ahu1.uDam".to_owned()
-            }
+            })
         );
     }
     assert!(
@@ -325,9 +329,9 @@ fn policies_resolve_per_input_with_typed_refusals() {
     );
     assert_eq!(
         fallback("ahu1.TSup", Value::Real(f64::NAN)).unwrap_err(),
-        MapError::FallbackDomain {
+        expected!(MapError::FallbackDomain {
             input: "plant.ahu1.TSup".to_owned()
-        }
+        })
     );
 }
 
@@ -337,7 +341,7 @@ fn a_stale_map_after_reloading_another_model_is_refused() {
     let map = path_map(&engine, &MissingPolicy::Refuse);
     let frames = vec![(0.0, vec![Value::Real(295.0), Value::Real(293.0)])];
     // Reloading the same bytes keeps the map valid (same paths, types, bounds, order).
-    engine
+    let _ = engine
         .load_cxf(&fixtures::g36_bytes("generic_time_suppression"))
         .unwrap();
     let source = columnar(&map, &frames);
@@ -352,7 +356,7 @@ fn a_stale_map_after_reloading_another_model_is_refused() {
     );
     // Another model: refused.
     let mut engine = load("generic_time_suppression");
-    engine
+    let _ = engine
         .load_cxf(&fixtures::g36_bytes("thermal_zones_zone_states"))
         .unwrap();
     let source = columnar(&map, &frames);
@@ -374,7 +378,7 @@ fn a_stale_map_after_reloading_another_model_is_refused() {
             source,
             ReplayOptions::new(TimeBase::Recorded)
         ),
-        Err(ReplayError::Engine(_))
+        Err(ReplayError::Engine { .. })
     ));
 }
 

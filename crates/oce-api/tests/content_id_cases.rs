@@ -210,18 +210,27 @@ fn content_id_refuses_before_a_load_while_edits_are_pending_and_after_a_failed_l
     let mut engine = Engine::new();
     assert!(matches!(
         engine.content_id(),
-        Err(OcError::State(EngineStateError::NoLoadedModel))
+        Err(OcError::State {
+            0: EngineStateError::NoLoadedModel,
+            ..
+        })
     ));
     assert!(matches!(
         engine.canonical_content_bytes(),
-        Err(OcError::State(EngineStateError::NoLoadedModel))
+        Err(OcError::State {
+            0: EngineStateError::NoLoadedModel,
+            ..
+        })
     ));
     assert!(engine.load_cxf(b"{ not json").is_err());
     assert!(matches!(
         engine.content_id(),
-        Err(OcError::State(EngineStateError::NoLoadedModel))
+        Err(OcError::State {
+            0: EngineStateError::NoLoadedModel,
+            ..
+        })
     ));
-    engine.load_cxf(pass_through().as_bytes()).unwrap();
+    let _ = engine.load_cxf(pass_through().as_bytes()).unwrap();
     let loaded = engine.content_id().unwrap();
     // A failed reload keeps the loaded model, and so its id.
     assert!(engine.load_cxf(b"{ not json").is_err());
@@ -232,13 +241,19 @@ fn content_id_refuses_before_a_load_while_edits_are_pending_and_after_a_failed_l
         .unwrap();
     assert!(matches!(
         engine.content_id(),
-        Err(OcError::State(EngineStateError::PendingParameterEdits))
+        Err(OcError::State {
+            0: EngineStateError::PendingParameterEdits,
+            ..
+        })
     ));
     assert!(matches!(
         engine.compile_blob(),
-        Err(OcError::State(EngineStateError::PendingParameterEdits))
+        Err(OcError::State {
+            0: EngineStateError::PendingParameterEdits,
+            ..
+        })
     ));
-    engine.resume().unwrap();
+    let _ = engine.resume().unwrap();
     assert_ne!(engine.content_id().unwrap(), loaded);
 }
 

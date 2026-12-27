@@ -93,6 +93,7 @@ pub use unit_iri::{QUDT_SCHEMA_NAMESPACES, QUDT_UNIT_NAMESPACES, QUDT_UNITS, uni
 pub enum CxfError {
     /// The input was not valid JSON / JSON-LD.
     #[error("CXF JSON parse error: {0}")]
+    #[non_exhaustive]
     Json(#[from] serde_json::Error),
     /// Validation produced one or more diagnostics, at least one of them an error (the shared
     /// [`oce_diag`] vocabulary, so a host sees one diagnostic shape across resolve + validate).
@@ -110,6 +111,7 @@ pub enum CxfError {
     /// them. An export's list is held to the same bound, its deferral warnings included
     /// (issue #753).
     #[error("CXF validation failed with {} diagnostic(s)", .0.len())]
+    #[non_exhaustive]
     Validation(Vec<oce_diag::Diagnostic>),
 }
 
@@ -453,6 +455,7 @@ pub fn export(model: &ModelGraph) -> Result<Vec<u8>, CxfError> {
 /// // minimal_loop carries no enum, so no deferral warnings are emitted.
 /// assert!(report.warnings.is_empty());
 /// ```
+#[must_use = "the report can hold warnings about blocks that the document leaves out: read `warnings`"]
 #[derive(Debug)]
 #[non_exhaustive]
 pub struct ExportReport {

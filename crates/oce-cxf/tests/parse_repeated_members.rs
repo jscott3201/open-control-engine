@@ -55,14 +55,14 @@ fn on_node(id: &str, member: &str) -> Vec<u8> {
 /// The diagnostics `doc` is refused with by the parse, which `import_cxf` refuses it with too.
 fn refused(doc: &[u8]) -> Vec<Triple> {
     let parsed = match parse_document(doc) {
-        Err(CxfError::Validation(diagnostics)) => diagnostics,
+        Err(CxfError::Validation { 0: diagnostics, .. }) => diagnostics,
         other => panic!(
             "the parse refuses the repeat: {:?}",
             other.map(|_| ()).map_err(|e| e.to_string())
         ),
     };
     match import_cxf(doc, &ResolveOptions::default()) {
-        Err(CxfError::Validation(imported)) => assert_eq!(imported, parsed),
+        Err(CxfError::Validation { 0: imported, .. }) => assert_eq!(imported, parsed),
         other => panic!("the import refuses it alike: {:?}", other.map(|_| ())),
     }
     parsed.iter().map(triple).collect()
@@ -70,10 +70,11 @@ fn refused(doc: &[u8]) -> Vec<Triple> {
 
 /// The parse error `doc` is refused with, which `import_cxf` refuses it with too.
 fn parse_error(doc: &[u8]) -> String {
-    let Err(CxfError::Json(error)) = parse_document(doc) else {
+    let Err(CxfError::Json { 0: error, .. }) = parse_document(doc) else {
         panic!("a parse error");
     };
-    let Err(CxfError::Json(imported)) = import_cxf(doc, &ResolveOptions::default()) else {
+    let Err(CxfError::Json { 0: imported, .. }) = import_cxf(doc, &ResolveOptions::default())
+    else {
         panic!("the import refuses it alike");
     };
     assert_eq!(imported.to_string(), error.to_string());
@@ -201,7 +202,7 @@ fn a_term_bound_in_two_maps_of_a_context_list_is_no_repeat_and_the_import_refuse
         )]
     };
     let imported = |doc: &[u8]| match import_cxf(doc, &ResolveOptions::default()) {
-        Err(CxfError::Validation(diagnostics)) => {
+        Err(CxfError::Validation { 0: diagnostics, .. }) => {
             diagnostics.iter().map(triple).collect::<Vec<_>>()
         }
         other => panic!("the import refuses the rebinding: {:?}", other.map(|_| ())),

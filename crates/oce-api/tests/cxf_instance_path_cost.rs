@@ -60,13 +60,13 @@ fn undeclared_parameters(iri_bytes: usize, count: usize) -> Vec<u8> {
 fn read(document: &[u8]) -> AllocationInfo {
     let mut result = None;
     let info = measure(|| result = Some(import_cxf(document, &ResolveOptions::default())));
-    result.expect("ran").expect("the reader admits the names");
+    let _ = result.expect("ran").expect("the reader admits the names");
     info
 }
 
 /// Warm the reader's one-time allocations up, so the first measured read is not charged them.
 fn warm_up() {
-    import_cxf(MODEL.as_bytes(), &ResolveOptions::default()).expect("reads");
+    let _ = import_cxf(MODEL.as_bytes(), &ResolveOptions::default()).expect("reads");
 }
 
 #[test]
@@ -121,7 +121,7 @@ fn a_loaded_model_holds_its_parameters_at_a_fixed_size_whatever_its_blocks_iri()
     // further instance is a few copies of its IRI for the block and its three ports, not one for
     // each parameter. [measured: 21,420 / 37,804 / 70,572 bytes an instance, 4.3 bytes an IRI
     // byte at 16 KiB; before, about 37 bytes an IRI byte, 33 of them the parameter table's]
-    Engine::new().load_cxf(MODEL.as_bytes()).expect("loads");
+    let _ = Engine::new().load_cxf(MODEL.as_bytes()).expect("loads");
     for iri in [4_096_u64, 8_192, 16_384] {
         let held: Vec<i64> = [4, 8]
             .into_iter()
@@ -129,7 +129,7 @@ fn a_loaded_model_holds_its_parameters_at_a_fixed_size_whatever_its_blocks_iri()
                 let document = pid_instances(count, iri as usize, true);
                 let mut engine = Engine::new();
                 let info = measure(|| {
-                    engine.load_cxf(&document).expect("the instances load");
+                    let _ = engine.load_cxf(&document).expect("the instances load");
                 });
                 drop(engine);
                 info.bytes_current
@@ -181,7 +181,7 @@ fn listings_past_the_instance_path_budget_are_refused_at_a_fixed_cost_each() {
         let document = prefixed_leaf_listing(count);
         let mut result = None;
         let info = measure(|| result = Some(import_cxf(&document, &ResolveOptions::default())));
-        let Err(oce_cxf::CxfError::Validation(diagnostics)) = result.expect("ran") else {
+        let Err(oce_cxf::CxfError::Validation { 0: diagnostics, .. }) = result.expect("ran") else {
             panic!("{count}: the listings past the budget are refused");
         };
         let refused = diagnostics

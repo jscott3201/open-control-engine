@@ -17,6 +17,7 @@ use crate::io::{IoInventory, IoSummary};
 /// diagnostics (the load succeeded; these are advisory), the model identity, the IO summary the host
 /// needs immediately, and the model size signals. `#[non_exhaustive]`, `Clone` (a PyO3 binder owns
 /// it), `Default` (the pre-load empty report).
+#[must_use = "the report can hold warnings about the loaded model: read `warnings`"]
 #[derive(Clone, Debug, Default)]
 #[non_exhaustive]
 pub struct LoadReport {

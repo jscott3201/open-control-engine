@@ -196,7 +196,7 @@ fn import_ok(src: &str) -> ModelGraph {
 /// Import a rejected-corpus document and return the full, finalize-sorted rejection vector.
 fn reject(src: &str) -> Vec<Diagnostic> {
     match import_cxf(src.as_bytes(), &ResolveOptions::default()) {
-        Err(CxfError::Validation(diags)) => diags,
+        Err(CxfError::Validation { 0: diags, .. }) => diags,
         other => panic!("expected a validation rejection, got {other:?}"),
     }
 }

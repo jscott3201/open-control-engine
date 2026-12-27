@@ -12,9 +12,10 @@
 //! id it has without the key.
 
 use oce_api::Engine;
-use oce_author::{ImportErrorKind, ImportOptions, import_cxf};
+use oce_author::{ImportError, ImportErrorKind, ImportOptions, import_cxf};
 use serde_json::{Value as Json, json};
 
+use crate::expected_error::expected;
 use crate::support::cxf::identity;
 use crate::support::fixture;
 
@@ -58,10 +59,10 @@ fn with(mut doc: Json, id: &str, key: &str, value: Json) -> Json {
 }
 
 /// The importer's refusal of `doc`: its subject and kind.
-fn refusal(doc: &Json) -> (String, ImportErrorKind) {
+fn refusal(doc: &Json) -> ImportError {
     let bytes = serde_json::to_vec(doc).expect("serialize");
     match import_cxf(&bytes, &ImportOptions::new()) {
-        Err(error) => (error.subject, error.kind),
+        Err(error) => error,
         Ok(_) => panic!("expected a refusal, but it imported"),
     }
 }
@@ -69,7 +70,7 @@ fn refusal(doc: &Json) -> (String, ImportErrorKind) {
 /// The content id the engine loads `doc` to; it must load.
 fn engine_identity(doc: &Json) -> String {
     let mut engine = Engine::new();
-    engine
+    let _ = engine
         .load_cxf(&serde_json::to_vec(doc).expect("serialize"))
         .unwrap_or_else(|error| panic!("the engine loads it: {error}"));
     identity(&engine)
@@ -79,7 +80,7 @@ fn engine_identity(doc: &Json) -> String {
 fn the_golden_under_the_upstream_context_imports() {
     for schema in [QUDT_HASH, QUDT_SLASH] {
         let bytes = serde_json::to_vec(&document(schema)).expect("serialize");
-        import_cxf(&bytes, &ImportOptions::new()).expect("the golden imports");
+        let _ = import_cxf(&bytes, &ImportOptions::new()).expect("the golden imports");
     }
 }
 
@@ -99,12 +100,12 @@ fn every_unit_spelling_on_the_root_or_a_block_node_is_an_unknown_key_naming_it()
                     let doc = with(document(schema), node, key, value.clone());
                     assert_eq!(
                         refusal(&doc),
-                        (
-                            node.to_owned(),
-                            ImportErrorKind::UnknownKey {
+                        expected!(ImportError {
+                            subject: node.to_owned(),
+                            kind: expected!(ImportErrorKind::UnknownKey {
                                 key: key.to_owned()
-                            }
-                        ),
+                            })
+                        }),
                         "{schema} {node} {key} {value}"
                     );
                     // The engine reads no unit on such a node: it loads, and to the content id
@@ -133,12 +134,12 @@ fn two_unit_spellings_on_a_block_node_are_refused_by_both_readers() {
         );
         assert_eq!(
             refusal(&doc),
-            (
-                node.to_owned(),
-                ImportErrorKind::UnknownKey {
+            expected!(ImportError {
+                subject: node.to_owned(),
+                kind: expected!(ImportErrorKind::UnknownKey {
                     key: "S231:hasUnit".to_owned()
-                }
-            ),
+                })
+            }),
             "{node}"
         );
         let mut engine = Engine::new();

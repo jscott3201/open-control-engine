@@ -213,7 +213,7 @@ fn reset_pid_trigger_feedback_with_an_integrator_is_an_algebraic_loop_naming_pre
 #[test]
 fn reset_pid_trigger_feedback_through_pre_loads() {
     for member in ["PI", "PID"] {
-        Engine::new()
+        let _ = Engine::new()
             .load_cxf(&reset_pid_trigger_document(member, true, true))
             .unwrap_or_else(|err| panic!("{member} with Pre must load: {err:?}"));
     }
@@ -222,14 +222,14 @@ fn reset_pid_trigger_feedback_through_pre_loads() {
 #[test]
 fn reset_pid_trigger_feedback_loads_without_an_integrator_only_when_stateful() {
     // PD: stateful (derivative filter), no integrator, `trigger` dormant and read by nothing.
-    Engine::new()
+    let _ = Engine::new()
         .load_cxf(&reset_pid_trigger("PD", true))
         .unwrap_or_else(|err| panic!("PD must load: {err:?}"));
 }
 
 #[test]
 fn proportional_reset_pid_without_the_feedback_loads() {
-    Engine::new()
+    let _ = Engine::new()
         .load_cxf(&reset_pid_trigger("P", false))
         .unwrap_or_else(|err| panic!("P without feedback must load: {err:?}"));
 }

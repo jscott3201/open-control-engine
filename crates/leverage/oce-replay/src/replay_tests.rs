@@ -1,7 +1,7 @@
 //! Engine refusals about the run, not the frame, stop the run whatever `OnRefusal` says; and the
 //! classification of facade errors.
 
-use oce_api::{Engine, OcError, Value};
+use oce_api::{Engine, NonFiniteInputPolicy, OcError, Value, ValueType};
 
 use super::*;
 use crate::{ColumnKind, ColumnMap, ColumnSpec, ColumnarSource, MissingPolicy, TimeColumn};
@@ -12,7 +12,7 @@ fn engine() -> Engine {
         "/../../oce-cxf/tests/fixtures/g36/generic_time_suppression.jsonld"
     );
     let mut engine = Engine::new();
-    engine.load_cxf(&std::fs::read(path).unwrap()).unwrap();
+    let _ = engine.load_cxf(&std::fs::read(path).unwrap()).unwrap();
     engine
 }
 
@@ -66,23 +66,46 @@ fn a_run_refusal_stops_the_run_even_under_record_and_continue() {
 
 #[test]
 fn facade_errors_classify_into_frame_and_run_refusals() {
-    let frame = [
-        (OcError::InputType("p".into()), EngineRefusal::InputType),
-        (
-            OcError::InputNonFinite("p".into()),
-            EngineRefusal::InputNonFinite,
-        ),
-        (OcError::InputDomain("p".into()), EngineRefusal::InputDomain),
-    ];
-    for (error, refusal) in frame {
-        assert_eq!(EngineRefusal::of(&error), refusal);
+    // Each error is one the engine gives: a fixture with a bounded input refuses the frame.
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../oce-cxf/tests/fixtures/g36/multizone_vav_economizer_modulations_reliefs.jsonld"
+    );
+    let mut engine = Engine::new();
+    let _ = engine.load_cxf(&std::fs::read(path).unwrap()).unwrap();
+    engine.set_non_finite_input_policy(NonFiniteInputPolicy::Refuse);
+    let slots = engine.frame_slots().unwrap();
+    let bounded = slots
+        .inputs()
+        .iter()
+        .position(|input| matches!(input.max, Some(Value::Real(_))))
+        .expect("a bounded input");
+    let good: Vec<Value> = slots
+        .inputs()
+        .iter()
+        .map(|input| match input.value_type {
+            ValueType::Real => input.min.clone().unwrap_or(Value::Real(0.0)),
+            ValueType::Integer => input.min.clone().unwrap_or(Value::Integer(1)),
+            _ => Value::Boolean(false),
+        })
+        .collect();
+    let mut refuse = |values: &[Value]| engine.execute_slots(&slots, 0.0, values).unwrap_err();
+    for (value, refusal) in [
+        (Value::String("p".into()), EngineRefusal::InputType),
+        (Value::Real(f64::INFINITY), EngineRefusal::InputNonFinite),
+        (Value::Real(1e300), EngineRefusal::InputDomain),
+    ] {
+        let mut values = good.clone();
+        values[bounded] = value;
+        assert_eq!(EngineRefusal::of(&refuse(&values)), refusal);
     }
+    let missing = refuse(&good[1..]);
+    assert!(matches!(missing, OcError::FrameMissingInput { .. }));
     for error in [
         OcError::FrameSequenceExhausted,
         OcError::StalePreparedFrame,
-        OcError::FrameMissingInput("p".into()),
+        missing,
     ] {
         assert_eq!(EngineRefusal::of(&error), EngineRefusal::Run, "{error}");
     }
-    let _ = Value::Real(0.0);
 }

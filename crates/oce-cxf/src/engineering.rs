@@ -12,6 +12,8 @@ pub(crate) fn diagnostic(id: &str, e: IoError) -> Diagnostic {
             Fault::Value => DiagCode::IoValue,
             Fault::Conflict => DiagCode::IoConflict,
             Fault::Limit => DiagCode::IoLimit,
+            // `oce-cli`'s `public_errors_and_reports` test holds that every fault is named above.
+            _ => DiagCode::IoValue,
         },
         e.to_string(),
     )
@@ -22,23 +24,10 @@ pub(crate) fn invalid(id: &str, e: IoError) -> CxfError {
 }
 pub(crate) fn text(id: &str, v: &JsonText) -> Result<String, CxfError> {
     if v.is_string() && v.as_str().len() > MAX_SUBJECT + 2 {
-        return Err(invalid(
-            id,
-            IoError {
-                kind: Fault::Limit,
-                field: "bytes",
-            },
-        ));
+        return Err(invalid(id, IoError::new(Fault::Limit, "bytes")));
     }
-    v.as_string().ok_or_else(|| {
-        invalid(
-            id,
-            IoError {
-                kind: Fault::Shape,
-                field: PROPERTY,
-            },
-        )
-    })
+    v.as_string()
+        .ok_or_else(|| invalid(id, IoError::new(Fault::Shape, PROPERTY)))
 }
 
 /// The resolver has already validated placement and direction. Retain the

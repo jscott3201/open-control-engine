@@ -7,7 +7,10 @@
 //! fixture's cases with a reference of at most 41 points). The comparison is byte for byte and
 //! nothing here writes those files: the bless switch does not touch them.
 
+#[path = "../../../../tests/expected_error.rs"]
+mod expected_error;
 mod support;
+expected_error::comparable!(oce_verify::CompareError);
 
 use std::collections::BTreeSet;
 
@@ -16,6 +19,7 @@ use oce_verify::{
     Tolerances, aligned_grid, funnel,
 };
 
+use expected_error::expected;
 use support::fixture;
 use support::funnel_cases::{Case, cases, curve_bits, optional_bits};
 
@@ -315,11 +319,11 @@ fn malformed_input_is_refused_as_the_funnel_refuses_it() {
                 ..zero
             }
         ),
-        Err(CompareError::InvalidTolerance { name: "ltolx" })
+        expected!(CompareError::InvalidTolerance { name: "ltolx" })
     );
     assert_eq!(
         compare(&[], &line, zero),
-        Err(CompareError::EmptySeries {
+        expected!(CompareError::EmptySeries {
             series: SeriesRole::Reference
         })
     );
@@ -330,7 +334,7 @@ fn malformed_input_is_refused_as_the_funnel_refuses_it() {
             &zero,
             &CompareLimits::default()
         ),
-        Err(CompareError::LengthMismatch {
+        expected!(CompareError::LengthMismatch {
             series: SeriesRole::Reference,
             x_len: 1,
             y_len: 2
@@ -338,7 +342,7 @@ fn malformed_input_is_refused_as_the_funnel_refuses_it() {
     );
     assert_eq!(
         compare(&[(0.0, 0.0), (f64::INFINITY, 1.0)], &line, zero),
-        Err(CompareError::NonFiniteSample {
+        expected!(CompareError::NonFiniteSample {
             series: SeriesRole::Reference,
             axis: Axis::X,
             index: 1
@@ -346,7 +350,7 @@ fn malformed_input_is_refused_as_the_funnel_refuses_it() {
     );
     assert_eq!(
         compare(&line, &[(1.0, 0.0), (0.0, 1.0)], zero),
-        Err(CompareError::XNotNonDecreasing {
+        expected!(CompareError::XNotNonDecreasing {
             series: SeriesRole::Test,
             index: 1
         })
@@ -382,7 +386,7 @@ fn the_point_cap_accepts_its_limit_and_refuses_one_more_for_each_series() {
     assert!(compare_under(&ramp, &ramp, Tolerances::ZERO, &limits(9)).is_ok());
     assert_eq!(
         compare_under(&ramp, &ends, Tolerances::ZERO, &limits(8)),
-        Err(CompareError::TooManyPoints {
+        expected!(CompareError::TooManyPoints {
             series: SeriesRole::Reference,
             points: 9,
             limit: 8
@@ -390,7 +394,7 @@ fn the_point_cap_accepts_its_limit_and_refuses_one_more_for_each_series() {
     );
     assert_eq!(
         compare_under(&ends, &ramp, Tolerances::ZERO, &limits(8)),
-        Err(CompareError::TooManyPoints {
+        expected!(CompareError::TooManyPoints {
             series: SeriesRole::Test,
             points: 9,
             limit: 8
@@ -445,7 +449,7 @@ fn the_documented_maximum_of_32_768_points_is_accepted_and_one_more_refused() {
                 &tolerances,
                 &limits
             ),
-            Err(CompareError::TooManyPoints {
+            expected!(CompareError::TooManyPoints {
                 series: SeriesRole::Test,
                 points: count + 1,
                 limit: count

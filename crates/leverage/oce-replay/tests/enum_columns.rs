@@ -5,9 +5,13 @@
 //! constructor, so the class identity is taken from an Enum *parameter* of a loaded fixture and
 //! the input definitions are synthetic; the engine is not driven.
 
+#[path = "../../../../tests/expected_error.rs"]
+mod expected_error;
+expected_error::comparable!(oce_replay::MapError);
 #[path = "support/fixtures.rs"]
 mod fixtures;
 
+use expected_error::expected;
 use oce_api::{InputDefinition, Value, ValueType};
 use oce_replay::{
     Column, ColumnKind, ColumnMap, ColumnSpec, ColumnarSource, CsvFormat, CsvSource, FrameSource,
@@ -215,14 +219,14 @@ fn an_enum_column_cannot_carry_another_kind_and_fallbacks_check_the_class() {
     assert!(fallback(3).is_ok());
     assert_eq!(
         fallback(4).unwrap_err(),
-        MapError::FallbackDomain {
+        expected!(MapError::FallbackDomain {
             input: "m.mode".to_owned()
-        }
+        })
     );
     assert_eq!(
         fallback(0).unwrap_err(),
-        MapError::FallbackDomain {
+        expected!(MapError::FallbackDomain {
             input: "m.mode".to_owned()
-        }
+        })
     );
 }

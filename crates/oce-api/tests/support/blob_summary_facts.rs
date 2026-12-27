@@ -326,7 +326,7 @@ pub(crate) fn summarise_with_refusal(
     let core = inspect(bytes).map(|summary| (Facts::of_core(&summary), summary.decode_refusal));
     let facade = match inspect_blob(bytes) {
         Ok(summary) => Ok((Facts::of_summary(&summary), summary.decode_refusal)),
-        Err(OcError::Blob(error)) => Err(error),
+        Err(OcError::Blob { 0: error, .. }) => Err(error),
         Err(other) => panic!("a refusal that is not OcError::Blob: {other:?}"),
     };
     assert_eq!(core, facade, "the facade's summary is not the core's");

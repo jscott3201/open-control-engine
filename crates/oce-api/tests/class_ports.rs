@@ -8,6 +8,7 @@
 //! vendored Modelica sources. The per-class values are pinned by `oce-blocks`'
 //! `tests/fixtures/class_ports.golden.txt`.
 
+use crate::expected_error::expected;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
@@ -51,23 +52,6 @@ fn borrowed(params: &[(String, Value)]) -> Vec<(&str, Value)> {
         .iter()
         .map(|(name, value)| (name.as_str(), value.clone()))
         .collect()
-}
-
-#[test]
-fn collision_messages_bound_and_escape_identifiers_without_changing_the_fields() {
-    let name = format!("u\t{}", "x".repeat(600));
-    let error = ClassPortsError::NameCollision {
-        class_path: "CDL.Bad\u{200b}Name",
-        name: name.clone(),
-    };
-    assert_eq!(
-        error.to_string(),
-        format!(
-            "`CDL.Bad\\u{{200B}}Name`: colliding local name `u\\u{{0009}}{}…`",
-            "x".repeat(507)
-        )
-    );
-    assert!(matches!(error, ClassPortsError::NameCollision { name: raw, .. } if raw == name));
 }
 
 #[test]
@@ -245,6 +229,7 @@ fn every_registered_class_resolves_its_default_table_or_names_what_it_needs() {
             Err(ClassPortsError::InvalidParameters {
                 class_path,
                 diagnostics,
+                ..
             }) => {
                 assert_eq!(class_path, entry.class_path);
                 assert!(!diagnostics.is_empty());
@@ -375,7 +360,7 @@ fn hostile_tables_are_typed_refusals() {
     ] {
         assert_eq!(
             class_ports(class, &[]),
-            Err(ClassPortsError::UnknownClass {
+            expected!(ClassPortsError::UnknownClass {
                 class_path: class.to_owned()
             })
         );

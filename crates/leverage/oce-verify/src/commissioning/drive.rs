@@ -10,7 +10,9 @@
 //!   trend log's gap: it is counted in `frames.refused` and the run goes on;
 //! - the first row whose cause is the engine ends the run with no receipt: `run-refused` for a
 //!   run-class refusal, `frame-refused` for any other, carrying the class as its cause and the
-//!   row, its time and the engine's message cut to 256 bytes.
+//!   row, its time and the engine's message cut to 256 bytes;
+//! - a row whose cause has no name here, which only a later `oce-replay` can write, ends the run as
+//!   `replay-failed`, so it is never counted as a gap.
 //!
 //! A chunk may run past an engine refusal before it is read; the error is the same whatever the
 //! chunk size, since the first engine row is the same row.
@@ -28,6 +30,7 @@ use oce_replay::{
 
 use super::trend_types::TrendInputs;
 use crate::refusal_classes::{engine_refusal_class, replay_failure_cause};
+use crate::run::cause_without_a_name;
 use crate::verify_error::{VerifyError, VerifyErrorKind as Kind};
 
 /// The most bytes of the engine's message a `frame-refused` refusal carries.
@@ -120,16 +123,20 @@ pub(crate) fn drive(
             .map_err(|error| replay_failed(subject, &error))?;
         let trace = replay.trace();
         for row in &trace.refusals()[read..] {
-            if let RefusalCause::Engine {
-                refusal, message, ..
-            } = &row.cause
-            {
-                let time = usize::try_from(row.frame)
-                    .ok()
-                    .and_then(|frame| trace.times().get(frame))
-                    .copied()
-                    .unwrap_or(f64::NAN);
-                return Err(engine_refused(subject, row.frame, time, *refusal, message));
+            match &row.cause {
+                RefusalCause::Engine {
+                    refusal, message, ..
+                } => {
+                    let time = usize::try_from(row.frame)
+                        .ok()
+                        .and_then(|frame| trace.times().get(frame))
+                        .copied()
+                        .unwrap_or(f64::NAN);
+                    return Err(engine_refused(subject, row.frame, time, *refusal, message));
+                }
+                // The trend log's gap: the frame is counted and the run goes on.
+                RefusalCause::MissingInput { .. } => {}
+                other => return Err(cause_without_a_name(subject, row.frame, other)),
             }
         }
         read = trace.refusals().len();

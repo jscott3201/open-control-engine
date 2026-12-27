@@ -238,7 +238,7 @@ fn corpus_declared_outputs_export_their_authored_attrs_key_by_key() {
                 .any(|(_, v)| matches!(v, oce_model::Value::Enum { .. }))
         }) {
             assert!(
-                matches!(export(&graph),Err(CxfError::Validation(d)) if d[0].code==oce_diag::DiagCode::IoIdentityLoss)
+                matches!(export(&graph),Err(CxfError::Validation { 0: d, .. }) if d[0].code==oce_diag::DiagCode::IoIdentityLoss)
             );
             // Continue comparing the original survivor attributes for flat graphs.
             graph.interface = None;
@@ -449,7 +449,7 @@ fn export_emits_declared_output_attrs_on_both_fill_sites() {
 #[test]
 fn declared_attr_on_a_boolean_output_is_refused() {
     match import_cxf(BOOLEAN_OUTPUT_ATTR.as_bytes(), &ResolveOptions::default()) {
-        Err(CxfError::Validation(diags)) => assert_eq!(
+        Err(CxfError::Validation { 0: diags, .. }) => assert_eq!(
             diags,
             vec![
                 Diagnostic::error(
@@ -473,7 +473,7 @@ fn declared_attr_on_a_boolean_output_is_refused() {
 #[test]
 fn expression_bound_on_a_declared_real_output_is_refused() {
     match import_cxf(EXPRESSION_BOUND.as_bytes(), &ResolveOptions::default()) {
-        Err(CxfError::Validation(diags)) => assert_eq!(
+        Err(CxfError::Validation { 0: diags, .. }) => assert_eq!(
             diags,
             vec![
                 Diagnostic::error(
@@ -497,7 +497,7 @@ fn expression_bound_on_a_declared_real_output_is_refused() {
 #[test]
 fn numeric_attr_literal_on_a_declared_output_is_refused() {
     match import_cxf(NUMERIC_UNIT_LITERAL.as_bytes(), &ResolveOptions::default()) {
-        Err(CxfError::Validation(diags)) => assert_eq!(
+        Err(CxfError::Validation { 0: diags, .. }) => assert_eq!(
             diags,
             vec![
                 Diagnostic::error(
@@ -522,7 +522,7 @@ fn non_numeric_bound_on_a_declared_real_output_is_refused() {
         NON_NUMERIC_REAL_BOUND.as_bytes(),
         &ResolveOptions::default(),
     ) {
-        Err(CxfError::Validation(diags)) => assert_eq!(
+        Err(CxfError::Validation { 0: diags, .. }) => assert_eq!(
             diags,
             vec![
                 Diagnostic::error(
@@ -548,7 +548,7 @@ fn expression_bound_on_a_declared_integer_output_is_refused() {
         INTEGER_EXPRESSION_BOUND.as_bytes(),
         &ResolveOptions::default(),
     ) {
-        Err(CxfError::Validation(diags)) => assert_eq!(
+        Err(CxfError::Validation { 0: diags, .. }) => assert_eq!(
             diags,
             vec![
                 Diagnostic::error(
@@ -575,7 +575,7 @@ fn fractional_bound_on_a_declared_integer_output_is_refused() {
         INTEGER_FRACTIONAL_BOUND.as_bytes(),
         &ResolveOptions::default(),
     ) {
-        Err(CxfError::Validation(diags)) => assert_eq!(
+        Err(CxfError::Validation { 0: diags, .. }) => assert_eq!(
             diags,
             vec![
                 Diagnostic::error(
@@ -628,7 +628,7 @@ fn host_constructed_attr_tag_mismatch_is_refused_at_export() {
         }],
     };
     match export(&graph) {
-        Err(CxfError::Validation(diags)) => {
+        Err(CxfError::Validation { 0: diags, .. }) => {
             assert!(
                 diags.iter().any(|d| {
                     d.code == DiagCode::ExportUnsupported
@@ -673,7 +673,7 @@ fn host_constructed_empty_boundary_output_iri_is_refused_at_export() {
     };
 
     match export(&graph) {
-        Err(CxfError::Validation(diags)) => assert_eq!(
+        Err(CxfError::Validation { 0: diags, .. }) => assert_eq!(
             diags,
             vec![
                 Diagnostic::error(

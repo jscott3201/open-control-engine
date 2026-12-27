@@ -15,7 +15,7 @@ const BODY_LENGTH: usize = 22;
 
 fn engine() -> Engine {
     let mut engine = Engine::new();
-    engine.load_cxf(MINIMAL_LOOP).unwrap();
+    let _ = engine.load_cxf(MINIMAL_LOOP).unwrap();
     engine
 }
 
@@ -88,7 +88,7 @@ fn an_export_needs_a_loaded_model_with_no_edit_waiting() {
         engine.program_manifest(),
         Err(OcError::State(EngineStateError::PendingParameterEdits))
     ));
-    engine.resume().unwrap();
+    let _ = engine.resume().unwrap();
     let after = engine.program_manifest().unwrap();
     assert_ne!(after.identity(), before.identity());
     match before.compare(&after) {

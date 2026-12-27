@@ -97,7 +97,7 @@ fn tables(cells: &[&str]) -> Vec<Leaf> {
 fn import(leaves: &[Leaf]) -> Result<ModelGraph, Vec<Diagnostic>> {
     match import_cxf(&document(leaves), &ResolveOptions::default()) {
         Ok((graph, _)) => Ok(graph),
-        Err(CxfError::Validation(diags)) => Err(diags),
+        Err(CxfError::Validation { 0: diags, .. }) => Err(diags),
         Err(other) => panic!("expected a validation outcome, got {other:?}"),
     }
 }

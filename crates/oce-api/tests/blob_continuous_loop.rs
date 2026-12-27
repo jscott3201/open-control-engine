@@ -10,6 +10,7 @@
 // Shared helpers, declared once for this binary in its root `facade.rs`.
 use crate::blob_image;
 use crate::blob_models;
+use crate::expected_error::expected;
 
 use blob_image::Val;
 use blob_models::{integrator_loop, integrator_loop_cut_by, refusal, wide_extract_signal};
@@ -19,18 +20,21 @@ use oce_graph::blob::{BlobError, ScheduleFault, decode, inspect};
 #[test]
 fn a_loop_through_an_integrator_alone_is_refused_and_through_a_delay_decodes() {
     let looped = integrator_loop(false);
-    assert_eq!(refusal(&looped), BlobError::ContinuousLoop { block: 0 });
+    assert_eq!(
+        refusal(&looped),
+        expected!(BlobError::ContinuousLoop { block: 0 })
+    );
     let bytes = looped.to_bytes();
     // The summary carries the decoder's own refusal, through the core reader and the facade.
     assert_eq!(
         inspect(&bytes).unwrap().decode_refusal,
-        Some(BlobError::ContinuousLoop { block: 0 })
+        expected!(BlobError::ContinuousLoop { block: 0 })
     );
     assert_eq!(
         oce_api::inspect_blob(&bytes).unwrap().decode_refusal,
-        Some(oce_api::BlobError::ContinuousLoop { block: 0 })
+        expected!(oce_api::BlobError::ContinuousLoop { block: 0 })
     );
-    let display = BlobError::ContinuousLoop { block: 0 }.to_string();
+    let display = refusal(&looped).to_string();
     assert!(
         display.contains("closes through the state of continuous block 0"),
         "{display}"
@@ -56,7 +60,10 @@ fn the_refusal_names_the_integrator_by_its_block_id_not_its_schedule_position() 
     image.inputs[1].targets = vec![3];
     image.outputs[0].source = 5;
     image.schedule = vec![1, 0];
-    assert_eq!(refusal(&image), BlobError::ContinuousLoop { block: 1 });
+    assert_eq!(
+        refusal(&image),
+        expected!(BlobError::ContinuousLoop { block: 1 })
+    );
 }
 
 #[test]
@@ -67,27 +74,27 @@ fn a_schedule_fault_is_reported_before_the_loop_and_the_loop_before_the_state() 
     unscheduled.schedule = vec![1, 0];
     assert_eq!(
         refusal(&unscheduled),
-        BlobError::InvalidSchedule {
+        expected!(BlobError::InvalidSchedule {
             position: 0,
             fault: ScheduleFault::EmitBefore,
-        }
+        })
     );
     // The initial-state CRC is checked after: a wrong one does not hide the loop.
     let mut wrong_state = integrator_loop(false);
     wrong_state.instances[0].state_crc ^= 1;
     assert_eq!(
         refusal(&wrong_state),
-        BlobError::ContinuousLoop { block: 0 }
+        expected!(BlobError::ContinuousLoop { block: 0 })
     );
     // A non-finite parameter is checked before both.
     let mut non_finite = integrator_loop(false);
     non_finite.instances[1].params[0].1 = Val::from_value(&Value::Real(f64::NAN));
     assert_eq!(
         refusal(&non_finite),
-        BlobError::NonFiniteParameter {
+        expected!(BlobError::NonFiniteParameter {
             block: 1,
             parameter: 0
-        }
+        })
     );
 }
 
@@ -107,10 +114,10 @@ fn the_loop_cut_by_a_discrete_block_that_feeds_through_decodes() {
     unscheduled.schedule = vec![1, 2, 0];
     assert_eq!(
         refusal(&unscheduled),
-        BlobError::InvalidSchedule {
+        expected!(BlobError::InvalidSchedule {
             position: 0,
             fault: ScheduleFault::EmitBefore,
-        }
+        })
     );
 }
 
@@ -126,10 +133,10 @@ fn a_hostile_wide_routing_block_is_decoded_and_summarised_without_a_pairwise_sea
     let looped = wide_extract_signal(WIDTH, true).to_bytes();
     assert!(matches!(
         decode(&looped),
-        Err(BlobError::ContinuousLoop { block: 0 })
+        Err(BlobError::ContinuousLoop { block: 0, .. })
     ));
     assert_eq!(
         oce_api::inspect_blob(&looped).unwrap().decode_refusal,
-        Some(oce_api::BlobError::ContinuousLoop { block: 0 })
+        expected!(oce_api::BlobError::ContinuousLoop { block: 0 })
     );
 }

@@ -1,5 +1,6 @@
 //! `MAX_SEMANTIC_FIELD_BYTES` pinned at its boundary for connector atoms: 256 bytes accepted, 257 refused as `invalid-semantic-point`.
 
+use crate::expected_error::expected;
 use crate::support;
 
 use oce_author::{MAX_SEMANTIC_FIELD_BYTES, Sequence, validate};
@@ -62,7 +63,10 @@ fn canonical_text_payload_limit_names_the_record_and_source_string() {
     assert_eq!((fault.ordinal, fault.field), (1, "payload"));
     let mut s = parse_text(&text.replace(&r"\t".repeat(683), "small")).unwrap();
     s.outputs[0].records[1].payload = "\t".repeat(683);
-    assert_eq!(print_text(&s).unwrap_err(), PrintError::Record(fault));
+    assert_eq!(
+        print_text(&s).unwrap_err(),
+        expected!(PrintError::Record { 0: fault })
+    );
 }
 
 #[test]
@@ -116,20 +120,20 @@ fn canonical_payload_expansion_reports_only_the_original_opening_quote() {
     let error = from_wire_str(&source).unwrap_err();
     assert_eq!(
         error,
-        WireError::StringTooLong {
+        expected!(WireError::StringTooLong {
             at: Some(Location::new(1, column)),
             limit: 4096
-        }
+        })
     );
     assert_eq!(error.location(), Some(Location::new(1, column)));
     s.inputs[1].records[1].payload = payload;
     let error = to_wire_string(&s).unwrap_err();
     assert_eq!(
         error,
-        WireError::StringTooLong {
+        expected!(WireError::StringTooLong {
             at: None,
             limit: 4096
-        }
+        })
     );
     assert_eq!(error.location(), None);
     assert!(!error.to_string().contains("line "));
@@ -162,7 +166,10 @@ fn projection_failure_points_to_the_original_wire_payload_after_key_decoding() {
     let wire = doc
         .to_string()
         .replace("\"payload\":", "\"p\\u0061yload\":\n    ");
-    let WireError::Record { fault, path, at } = from_wire_str(&wire).unwrap_err() else {
+    let WireError::Record {
+        fault, path, at, ..
+    } = from_wire_str(&wire).unwrap_err()
+    else {
         panic!("expected a record error");
     };
     assert_eq!(fault.kind, oce_api::semantic::Fault::Duplicate);

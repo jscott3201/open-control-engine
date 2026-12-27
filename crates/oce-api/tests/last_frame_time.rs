@@ -24,7 +24,7 @@ const MODES: [ExecutionMode; 2] = [ExecutionMode::Checked, ExecutionMode::Refere
 
 fn loaded(mode: ExecutionMode) -> Engine {
     let mut engine = Engine::with_execution_mode(mode);
-    engine.load_cxf(MODEL).unwrap();
+    let _ = engine.load_cxf(MODEL).unwrap();
     engine
 }
 
@@ -213,7 +213,10 @@ fn a_refused_restore_leaves_the_last_time() {
         run(&mut engine, Entry::Named, 5.0);
         assert!(matches!(
             engine.restore_state(&snapshot),
-            Err(OcError::State(EngineStateError::DurableTargetAdvanced))
+            Err(OcError::State {
+                0: EngineStateError::DurableTargetAdvanced,
+                ..
+            })
         ));
         assert_last(&engine, Some(5.0));
         let other_model = divide_stage::loaded(mode).checkpoint().unwrap();
@@ -236,7 +239,7 @@ fn a_reload_clears_the_last_time_only_when_it_succeeds() {
             submit(&mut engine, Entry::Slots, 4.0, Value::Real(1.0)),
             Err(OcError::TimeRegression { .. })
         ));
-        engine.load_cxf(MODEL).unwrap();
+        let _ = engine.load_cxf(MODEL).unwrap();
         assert_last(&engine, None);
         run(&mut engine, Entry::Slots, 4.0);
         assert_last(&engine, Some(4.0));
@@ -249,18 +252,18 @@ fn a_resume_clears_the_last_time_only_when_it_applies_edits() {
         let mut engine = loaded(mode);
         run(&mut engine, Entry::Slots, 5.0);
         engine.halt().unwrap();
-        engine.resume().unwrap();
+        let _ = engine.resume().unwrap();
         assert_last(&engine, Some(5.0));
         engine.halt().unwrap();
         engine.set_param(GAIN, Value::Real(3.0)).unwrap();
         assert_last(&engine, Some(5.0));
-        engine.resume().unwrap();
+        let _ = engine.resume().unwrap();
         assert_last(&engine, None);
         // An edit to the value the parameter already has is an edit.
         run(&mut engine, Entry::Slots, 6.0);
         engine.halt().unwrap();
         engine.set_param(GAIN, Value::Real(3.0)).unwrap();
-        engine.resume().unwrap();
+        let _ = engine.resume().unwrap();
         assert_last(&engine, None);
     }
 }

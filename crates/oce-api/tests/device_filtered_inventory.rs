@@ -5,7 +5,7 @@ use oce_api::{Engine, OcError, Value};
 #[test]
 fn unrequested_list_is_empty_without_engine_mutation() {
     let mut engine = Engine::new();
-    engine
+    let _ = engine
         .load_cxf(include_bytes!("fixtures/assertion_model.jsonld"))
         .unwrap();
     let prepared = engine
@@ -34,7 +34,7 @@ fn unrequested_list_is_empty_without_engine_mutation() {
         );
     }
     assert!(
-        matches!(engine.prepare_frame(1.0, &[]), Err(OcError::TimeRegression { now, prev })
+        matches!(engine.prepare_frame(1.0, &[]), Err(OcError::TimeRegression { now, prev, .. })
         if now.to_bits() == 1.0_f64.to_bits() && prev.to_bits() == 2.0_f64.to_bits())
     );
 }

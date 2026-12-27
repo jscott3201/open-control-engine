@@ -35,6 +35,9 @@ pub use oce_blocks::{PARAM_COL_PLACEHOLDER, PARAM_INDEX_PLACEHOLDER, PARAM_ROW_P
 #[cfg(test)]
 #[path = "class_ports_budget_tests.rs"]
 mod budget_tests;
+#[cfg(test)]
+#[path = "class_ports_tests.rs"]
+mod tests;
 
 /// One resolved port of a configured block: its contract name and signal kind.
 ///
@@ -89,6 +92,7 @@ pub struct ClassPorts {
 pub enum ClassPortsError {
     /// The class path is not a registered class.
     #[error("unknown block class `{class_path}`")]
+    #[non_exhaustive]
     UnknownClass {
         /// The path as given.
         class_path: String,
@@ -100,6 +104,7 @@ pub enum ClassPortsError {
     /// (`missing-required-parameter`, …) is the stable key; the offending parameter's name is in
     /// the human-readable `message`, and every subject names the block `block#0`.
     #[error("parameters of `{class_path}` are refused by its rules ({} diagnostic(s))", .diagnostics.len())]
+    #[non_exhaustive]
     InvalidParameters {
         /// Canonical class path.
         class_path: &'static str,
@@ -108,6 +113,7 @@ pub enum ClassPortsError {
     },
     /// A port would share its local name with another port or parameter of the same class.
     #[error("`{}`: colliding local name `{}`", oce_diag::quoted_identifier(.class_path), oce_diag::quoted_identifier(.name))]
+    #[non_exhaustive]
     NameCollision {
         /// Canonical path of the class whose declarations collide.
         class_path: &'static str,
@@ -117,6 +123,7 @@ pub enum ClassPortsError {
     /// The configured block's ports could not be named. Unreachable for a table the rules
     /// accept (every registered class is tested); reported rather than guessed.
     #[error("ports of `{class_path}` cannot be named: {detail}")]
+    #[non_exhaustive]
     Unresolvable {
         /// Canonical class path.
         class_path: &'static str,
@@ -125,6 +132,7 @@ pub enum ClassPortsError {
     },
     /// This probe would exceed the sequence's construction allowance (64-bit words).
     #[error("constructed blocks require {attempted} words through this block (limit {limit})")]
+    #[non_exhaustive]
     ConstructedWordsExceeded {
         /// Cumulative words including this probe, saturated on overflow.
         attempted: u64,
@@ -135,6 +143,7 @@ pub enum ClassPortsError {
     #[error(
         "resolved inputs and outputs total {attempted} scalar ports through this block (limit {limit})"
     )]
+    #[non_exhaustive]
     ScalarPortsExceeded {
         /// Cumulative scalar ports including this probe, saturated on overflow.
         attempted: usize,
@@ -268,7 +277,7 @@ fn probe(
         budget.ports = attempted;
     }
     oce_blocks::ports_for_signature(&signature, table).map_err(|error| match error {
-        oce_blocks::ResolvedPortsError::NameCollision { owner, name } => {
+        oce_blocks::ResolvedPortsError::NameCollision { owner, name, .. } => {
             ClassPortsError::NameCollision {
                 class_path: owner,
                 name,

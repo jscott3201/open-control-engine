@@ -336,7 +336,7 @@ fn a_value_that_a_load_refuses_does_not_hide_that_another_change_needs_a_reload(
     let document =
         include_bytes!("../../../oce-cxf/tests/fixtures/g36/cooling_only_controller.jsonld");
     let mut engine = Engine::with_execution_mode(ExecutionMode::Checked);
-    engine.load_cxf(document).unwrap();
+    let _ = engine.load_cxf(document).unwrap();
     engine.halt().unwrap();
     let of = |name: &str| {
         let ending = format!(".conLoo.conCoo.{name}");

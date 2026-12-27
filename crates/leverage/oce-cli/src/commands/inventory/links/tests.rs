@@ -136,6 +136,17 @@ fn envelope(command: &'static str) -> Report {
     r
 }
 
+/// The budget's own refusal of one word more than it holds. Each of the 32 wide blocks takes
+/// 131,072 words for its port kinds and is refused for its ports, which gives no word back.
+fn words_exceeded() -> ClassPortsError {
+    let mut budget = ClassPortsBudget::default();
+    let mut max = |nin| budget.resolve("CDL.Reals.MultiMax", &[("nin", Value::Integer(nin))]);
+    for _ in 0..32 {
+        max(1_048_576).unwrap_err();
+    }
+    max(1).unwrap_err()
+}
+
 #[test]
 fn denied_probes_and_impossible_joins_replace_the_whole_product() {
     let mut engine = oce_api::Engine::new();
@@ -149,10 +160,7 @@ fn denied_probes_and_impossible_joins_replace_the_whole_product() {
             let result = match cause {
                 "constructed-words-exceeded" => {
                     Links::with_probe(engine.topology(), source, &dto, View::Doc, |_, _| {
-                        Err(ClassPortsError::ConstructedWordsExceeded {
-                            attempted: 4194305,
-                            limit: 4194304,
-                        })
+                        Err(words_exceeded())
                     })
                 }
                 _ => {
@@ -305,10 +313,7 @@ fn owners_share_probes_only_within_one_doc_and_first_failure_is_path_ordered() {
             |class, _| {
                 calls += 1;
                 assert_eq!(class, owners.first().unwrap().as_ref());
-                Err(ClassPortsError::ConstructedWordsExceeded {
-                    attempted: 4194305,
-                    limit: 4194304,
-                })
+                Err(words_exceeded())
             },
         );
         assert_eq!(calls, 1);
@@ -403,10 +408,7 @@ fn word_excess_precedes_port_excess_on_the_first_distinct_miss() {
     let mut spent = 0;
     let mut probe = |_: &str, _: &[(&str, Value)]| {
         if spent == 4_194_304 {
-            return Err(ClassPortsError::ConstructedWordsExceeded {
-                attempted: spent + 1,
-                limit: 4_194_304,
-            });
+            return Err(words_exceeded());
         }
         spent += 4_194_304;
         oce_api::class_ports("CDL.Reals.Abs", &[])

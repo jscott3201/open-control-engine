@@ -50,11 +50,14 @@ pub fn exact_real(integer: i64) -> Option<f64> {
 
 /// Why a bound value is not one its parameter's catalog type admits.
 ///
-/// Deliberately exhaustive (#367): each kind fault needs a validation diagnostic.
+/// Each fault needs a validation diagnostic of its own. A test of `oce-cli` holds that the check in
+/// `oce-validate` names every one (issue #1379).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ParameterKindFault {
     /// The value is of another kind than the catalog type: a Real, Boolean or String on an
     /// Integer parameter, an Integer on a Boolean one, an enumeration value of another class.
+    #[non_exhaustive]
     WrongKind {
         /// The type the catalog gives the parameter.
         declared: ValueType,
@@ -63,6 +66,7 @@ pub enum ParameterKindFault {
     /// general, so it is refused rather than rounded.
     InexactInteger,
     /// An enumeration value of the parameter's own enumeration whose ordinal names no member.
+    #[non_exhaustive]
     UnknownMember {
         /// The enumeration the catalog gives the parameter.
         declared: EnumClassId,

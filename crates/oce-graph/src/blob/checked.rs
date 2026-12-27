@@ -8,8 +8,10 @@ use crate::frame::{Candidate, CheckedFrameError, CheckedLoadError, NumericFault}
 #[non_exhaustive]
 pub enum CheckedBlobError {
     /// Refused by the regular blob decoder.
+    #[non_exhaustive]
     Decode(BlobError),
     /// Refused while constructing checked execution.
+    #[non_exhaustive]
     Checked(CheckedLoadError),
 }
 
@@ -18,8 +20,10 @@ pub enum CheckedBlobError {
 #[non_exhaustive]
 pub enum CheckedStateWordsError {
     /// Word-layout or state-contract refusal.
+    #[non_exhaustive]
     Structural(StateWordsRefusal),
     /// Non-finite live continuation state.
+    #[non_exhaustive]
     Numeric(NumericFault),
 }
 

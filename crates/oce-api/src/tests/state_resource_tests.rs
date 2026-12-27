@@ -45,7 +45,7 @@ fn engine_with_message(message: Arc<str>) -> Engine {
     engine
         .set_param("urn:test:assert.message", Value::String(message))
         .unwrap();
-    engine.resume().unwrap();
+    let _ = engine.resume().unwrap();
     engine
 }
 

@@ -374,9 +374,9 @@ fn frame(engine: &mut Engine, time: f64, u: f64) -> (i64, i64) {
 /// equal frame by frame to one loaded by `load_cxf_with_receipt`.
 fn run(bytes: &[u8], u: &[f64]) -> (Vec<i64>, Vec<i64>) {
     let mut plain = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
-    plain.load_cxf(bytes).expect("loads");
+    let _ = plain.load_cxf(bytes).expect("loads");
     let mut receipted = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
-    receipted.load_cxf_with_receipt(bytes).expect("loads");
+    let _ = receipted.load_cxf_with_receipt(bytes).expect("loads");
     u.iter()
         .enumerate()
         .map(|(k, value)| {

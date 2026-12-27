@@ -21,6 +21,8 @@ pub(crate) fn diagnostic(id: &str, e: RecordError) -> Diagnostic {
             Fault::Duplicate => DiagCode::SemanticDuplicate,
             Fault::Shape => DiagCode::SemanticShape,
             Fault::Encoding => DiagCode::SemanticEncoding,
+            // `oce-cli`'s `public_errors_and_reports` test holds that every fault is named above.
+            _ => DiagCode::SemanticShape,
         },
         e.to_string(),
     )
@@ -35,11 +37,7 @@ pub(crate) fn read(
     if v.is_string() && v.as_str().len() > MAX_ARRAY + 2 {
         return Err(CxfError::Validation(vec![diagnostic(
             id,
-            RecordError {
-                kind: Fault::Limit,
-                ordinal: 0,
-                field: "array",
-            },
+            RecordError::new(Fault::Limit, 0, "array"),
         )]));
     }
     let text = v.as_string().ok_or_else(|| {
@@ -252,8 +250,9 @@ pub(crate) fn write(doc: &CxfDocument) -> Result<Vec<u8>, CxfError> {
         return Ok(bytes);
     }
     // The resolver owns first refusal: it expands subjects and visits inputs,
-    // then outputs, in IRI order. Never diagnose records in DTO storage order.
-    crate::import_cxf(&bytes, &crate::ResolveOptions::default())?;
+    // then outputs, in IRI order. Never diagnose records in DTO storage order. Its warnings are
+    // the caller's to ask for, by importing the document.
+    let _ = crate::import_cxf(&bytes, &crate::ResolveOptions::default())?;
     drop(bytes);
     let mut canonical = doc.clone();
     let mut budget = IoBudget::default();

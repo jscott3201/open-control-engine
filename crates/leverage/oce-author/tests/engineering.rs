@@ -142,6 +142,7 @@ fn omitted_settings_round_trip_but_explicit_null_is_not_absence() {
             fault,
             path: actual,
             at: Some(_),
+            ..
         } = from_wire_str(&doc.to_string()).unwrap_err()
         else {
             panic!("expected typed shape refusal at {path}")
@@ -181,7 +182,7 @@ fn original_tokens_and_decoded_duplicates_reach_the_same_codec() {
             &ImportOptions::new(),
         )
         .unwrap_err();
-        let ImportErrorKind::Io(fault) = error.kind else {
+        let ImportErrorKind::Io { 0: fault, .. } = error.kind else {
             panic!("{error}")
         };
         assert_eq!(fault.subject, "urn:plant:Floor.fan.reading");
@@ -204,7 +205,7 @@ fn aliases_nested_properties_and_competing_requests_cannot_be_ignored() {
         let error =
             import_cxf(&serde_json::to_vec(&doc).unwrap(), &ImportOptions::new()).unwrap_err();
         assert!(
-            matches!(error.kind,ImportErrorKind::Io(ref e) if e.kind==IoFaultKind::Placement),
+            matches!(error.kind,ImportErrorKind::Io { 0: ref e, .. } if e.kind==IoFaultKind::Placement),
             "{error}"
         );
     }
@@ -217,7 +218,9 @@ fn aliases_nested_properties_and_competing_requests_cannot_be_ignored() {
         .unwrap();
     leaf[KEY] = json!(r#"{"generatePointlist":true}"#);
     let error = import_cxf(&serde_json::to_vec(&doc).unwrap(), &ImportOptions::new()).unwrap_err();
-    assert!(matches!(error.kind,ImportErrorKind::Io(e) if e.kind==IoFaultKind::Placement));
+    assert!(
+        matches!(error.kind,ImportErrorKind::Io { 0: e, .. } if e.kind==IoFaultKind::Placement)
+    );
 }
 
 #[test]
@@ -228,7 +231,7 @@ fn repeated_settings_and_invalid_models_refuse_before_output() {
         .io(settings.clone())
         .unwrap();
     assert!(
-        matches!(builder.io(settings),Err(BuildError::Io(e)) if e.kind==IoFaultKind::Duplicate)
+        matches!(builder.io(settings),Err(BuildError::Io { 0: e, .. }) if e.kind==IoFaultKind::Duplicate)
     );
     let error = parse_text(
         r#"sequence fan @io("{\"generatePointlist\":false}") @io("{}")
@@ -243,8 +246,11 @@ derived_from none
         to_wire_string(&s),
         Err(WireError::Io { at: None, .. })
     ));
-    assert!(matches!(print_text(&s), Err(oce_author::PrintError::Io(_))));
-    let oce_author::EmitError::Invalid(findings) =
+    assert!(matches!(
+        print_text(&s),
+        Err(oce_author::PrintError::Io { .. })
+    ));
+    let oce_author::EmitError::Invalid { 0: findings, .. } =
         emit(&s, &EmitOptions::new().with_namespace("urn:plant:")).unwrap_err()
     else {
         panic!()
@@ -274,7 +280,7 @@ fn outer_escapes_are_charged_before_unquoting() {
             assert!(read.is_ok() && parsed.is_ok());
         } else {
             assert!(
-                matches!(read.unwrap_err().kind,ImportErrorKind::Io(e) if e.kind==IoFaultKind::Limit)
+                matches!(read.unwrap_err().kind,ImportErrorKind::Io { 0: e, .. } if e.kind==IoFaultKind::Limit)
             );
             assert_eq!(parsed.unwrap_err().io.unwrap().kind, IoFaultKind::Limit);
         }
@@ -352,7 +358,8 @@ fn validation_preserves_the_writer_fault_when_ascii_escaping_exceeds_the_io_budg
         s.inputs.push(b);
     }
     assert!(oce_author::validate_author_side(&s).is_empty());
-    let oce_author::EmitError::Invalid(expected) = emit(&s, &EmitOptions::new()).unwrap_err()
+    let oce_author::EmitError::Invalid { 0: expected, .. } =
+        emit(&s, &EmitOptions::new()).unwrap_err()
     else {
         panic!("expected a subject-specific writer refusal");
     };
@@ -377,7 +384,7 @@ fn validation_preserves_the_writer_fault_when_ascii_escaping_exceeds_the_io_budg
     placed.span = Some(oce_author::Location::new(line, 4));
     assert_eq!(oce_author::validate_text(&text).unwrap(), [placed]);
 
-    let oce_author::EmitError::Invalid(custom) =
+    let oce_author::EmitError::Invalid { 0: custom, .. } =
         emit(&s, &EmitOptions::new().with_namespace("urn:plant:")).unwrap_err()
     else {
         panic!("expected a subject-specific writer refusal");
@@ -393,7 +400,7 @@ fn validation_preserves_the_writer_fault_when_ascii_escaping_exceeds_the_io_budg
 fn invalid_root_settings_keep_the_sequence_path_and_selected_namespace() {
     let mut s = model();
     s.io = Some(RootSettings::default());
-    let oce_author::EmitError::Invalid(findings) =
+    let oce_author::EmitError::Invalid { 0: findings, .. } =
         emit(&s, &EmitOptions::new().with_namespace("urn:plant:")).unwrap_err()
     else {
         panic!("expected invalid root settings");

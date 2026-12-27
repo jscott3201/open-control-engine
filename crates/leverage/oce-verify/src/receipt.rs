@@ -374,7 +374,7 @@ pub enum Failure {
     FrameRefused {
         /// The refused tick's time, seconds.
         t: f64,
-        /// The closed class of the engine's refusal ([`crate::engine_refusal_class`]).
+        /// The class of the engine's refusal ([`crate::engine_refusal_class`]).
         refusal: EngineRefusal,
     },
 }
@@ -600,6 +600,7 @@ pub enum ReceiptBody {
 }
 
 /// One receipt: the shared header and the body (decision 21).
+#[must_use = "the receipt can hold failures and warnings: read `body`"]
 #[non_exhaustive]
 #[derive(Clone, Debug)]
 pub struct Receipt {

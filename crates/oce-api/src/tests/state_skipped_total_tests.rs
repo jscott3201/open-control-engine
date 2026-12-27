@@ -16,7 +16,7 @@ const OTHER_TOTALS: [f64; 6] = [-0.0, 900.0, f64::MIN_POSITIVE, 5e-324, -0.25, f
 
 fn loaded(mode: ExecutionMode) -> Engine {
     let mut engine = Engine::with_execution_mode(mode);
-    engine.load_cxf(DELAY).unwrap();
+    let _ = engine.load_cxf(DELAY).unwrap();
     engine
 }
 

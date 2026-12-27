@@ -245,6 +245,8 @@
 #[cfg(test)]
 extern crate self as oce_verify;
 #[cfg(test)]
+mod refused_replay;
+#[cfg(test)]
 mod reuse_tests;
 
 mod aligned_grid;

@@ -111,20 +111,23 @@ pub enum NonFiniteInputPolicy {
 /// its identity (the facade to the canonical input path, a target to its own I/O table).
 ///
 /// Variants are listed in the driver's refusal order (see the [module documentation](self)).
-/// Times are the supplied and previous model seconds with their exact bits. The set is closed on
-/// purpose: a new refusal changes the HostTick v1 profile, so callers match it exhaustively.
-///
-/// Deliberately exhaustive (#367): each frame refusal needs an explicit host error mapping.
+/// Times are the supplied and previous model seconds with their exact bits. A new refusal changes
+/// the HostTick v1 profile. A target needs a last arm for one that it does not know, and treats
+/// the frame as refused there too. A test of `oce-cli` holds that the facade names every refusal
+/// (issue #1379).
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub enum FrameRefusal {
     /// A previous frame unwound during commit. Its partially written run state cannot advance.
     FrameTainted,
     /// The frame time is NaN or infinite (CDL §7.16 time is a finite real).
+    #[non_exhaustive]
     NonFiniteTime {
         /// The supplied time.
         now: f64,
     },
     /// The frame time is finite but its magnitude exceeds [`MAX_FRAME_TIME_MAGNITUDE`].
+    #[non_exhaustive]
     TimeOutOfRange {
         /// The supplied time.
         now: f64,
@@ -132,6 +135,7 @@ pub enum FrameRefusal {
         limit: f64,
     },
     /// The frame time is before the previous accepted frame's time (CDL §7.16 monotonic time).
+    #[non_exhaustive]
     TimeRegression {
         /// The supplied time.
         now: f64,
@@ -141,6 +145,7 @@ pub enum FrameRefusal {
     /// Both times are finite and nondecreasing, but `now - prev` overflows. Defensive: accepted
     /// clocks stay within [`MAX_FRAME_TIME_MAGNITUDE`], so only a clock set from elsewhere (the
     /// facade's restore refuses one beyond the limit) could reach it.
+    #[non_exhaustive]
     NonFiniteTimeStep {
         /// The supplied time.
         now: f64,
@@ -149,12 +154,14 @@ pub enum FrameRefusal {
     },
     /// A sampled clock cannot represent this finite time, or adding a positive Stage
     /// hold leaves it unchanged. Even an idle Stage refuses the entire frame.
+    #[non_exhaustive]
     ModelTimeUnrepresentable {
         /// The supplied time.
         now: f64,
     },
     /// The caller supplied a different number of values than the executable has input slots.
     /// The facade cannot produce it: its plan always carries one value per input definition.
+    #[non_exhaustive]
     InputCount {
         /// The executable's input slot count.
         expected: usize,
@@ -162,16 +169,19 @@ pub enum FrameRefusal {
         found: usize,
     },
     /// The value's type is not exactly every fan-out target's type (no coercion).
+    #[non_exhaustive]
     InputType {
         /// The input slot.
         slot: usize,
     },
     /// A NaN or infinite Real under [`NonFiniteInputPolicy::Refuse`].
+    #[non_exhaustive]
     InputNonFinite {
         /// The input slot.
         slot: usize,
     },
     /// The value is outside the slot's inclusive acceptance domain.
+    #[non_exhaustive]
     InputDomain {
         /// The input slot.
         slot: usize,

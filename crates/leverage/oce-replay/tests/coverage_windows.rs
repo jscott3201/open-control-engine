@@ -17,7 +17,7 @@ fn windows_need_an_executed_tick_and_a_tick_on_a_bound_counts() {
     // Before any frame, nothing is covered.
     assert!(matches!(
         replay.check_coverage(&[(0.0, 1.0)]),
-        Err(ReplayError::Uncovered { index: 0 })
+        Err(ReplayError::Uncovered { index: 0, .. })
     ));
     assert!(replay.check_coverage(&[]).is_ok());
     replay.advance(100).unwrap();
@@ -43,7 +43,7 @@ fn windows_need_an_executed_tick_and_a_tick_on_a_bound_counts() {
         assert!(
             matches!(
                 replay.check_coverage(&[window]),
-                Err(ReplayError::Uncovered { index: 0 })
+                Err(ReplayError::Uncovered { index: 0, .. })
             ),
             "{window:?}"
         );
@@ -51,7 +51,7 @@ fn windows_need_an_executed_tick_and_a_tick_on_a_bound_counts() {
     // The first uncovered window is named, after every window is validated.
     assert!(matches!(
         replay.check_coverage(&[(0.0, 1.0), (0.25, 0.75), (10.0, 10.0)]),
-        Err(ReplayError::Uncovered { index: 1 })
+        Err(ReplayError::Uncovered { index: 1, .. })
     ));
     for (index, bad) in [(f64::NAN, 1.0), (0.0, f64::INFINITY), (2.0, 1.0)]
         .iter()
@@ -61,7 +61,7 @@ fn windows_need_an_executed_tick_and_a_tick_on_a_bound_counts() {
         assert!(
             matches!(
                 replay.check_coverage(&windows),
-                Err(ReplayError::InvalidWindow { index: 2 })
+                Err(ReplayError::InvalidWindow { index: 2, .. })
             ),
             "{index}"
         );

@@ -266,7 +266,7 @@ fn a_real_edit_is_accepted_on_a_real_parameter_written_as_an_integer() {
     engine
         .set_param(Y_START, Value::Real(-0.5))
         .expect("a Real edit of a Real parameter");
-    engine.resume().expect("resume");
+    let _ = engine.resume().expect("resume");
     assert!(
         engine
             .get_param(Y_START)
@@ -294,10 +294,10 @@ fn an_integer_edit_of_a_real_parameter_is_a_type_refusal_and_changes_nothing() {
     ] {
         assert!(matches!(
             engine.set_param(Y_START, value),
-            Err(OcError::ParamType { path }) if path == Y_START
+            Err(OcError::ParamType { path, .. }) if path == Y_START
         ));
     }
-    engine.resume().expect("resume");
+    let _ = engine.resume().expect("resume");
     assert_eq!(engine.content_id().expect("a content id"), before);
 }
 
@@ -337,7 +337,7 @@ fn a_bounded_real_parameter_written_as_an_integer_keeps_its_bound_on_edits() {
     for integer in [Value::Integer(-1), Value::Integer(0), Value::Integer(2)] {
         assert!(matches!(
             engine.set_param(SAMPLE_PERIOD, integer),
-            Err(OcError::ParamType { path }) if path == SAMPLE_PERIOD
+            Err(OcError::ParamType { path, .. }) if path == SAMPLE_PERIOD
         ));
     }
     engine
@@ -346,7 +346,7 @@ fn a_bounded_real_parameter_written_as_an_integer_keeps_its_bound_on_edits() {
     engine
         .set_param(SAMPLE_PERIOD, Value::Real(2.0))
         .expect("an edit inside the bound");
-    engine.resume().expect("resume");
+    let _ = engine.resume().expect("resume");
 }
 
 #[test]
@@ -361,7 +361,7 @@ fn an_integer_past_two_to_the_fifty_third_on_a_real_parameter_refuses_the_load()
         let error = engine
             .load_cxf(with_value(PASS_THROUGH, KEEP_K, literal).as_bytes())
             .expect_err("an inexact Integer on a Real parameter");
-        assert!(matches!(error, OcError::Cxf(_)), "{literal}: {error:?}");
+        assert!(matches!(error, OcError::Cxf { .. }), "{literal}: {error:?}");
         let diagnostics: Vec<_> = error.all_diagnostics().collect();
         assert_eq!(diagnostics.len(), 1, "{literal}: {diagnostics:?}");
         assert_eq!(diagnostics[0].code.as_str(), "parameter-out-of-range");

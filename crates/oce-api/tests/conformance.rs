@@ -165,7 +165,7 @@ fn malformed_parameter_bound_is_rejected_end_to_end() {
     let written =
         r#""S231:max": { "@value": "30", "@type": "http://www.w3.org/2001/XMLSchema#double" },"#;
     assert_eq!(RELIEF_DAMPER.matches(written).count(), 1);
-    load(RELIEF_DAMPER).expect("the fixture as written loads");
+    let _ = load(RELIEF_DAMPER).expect("the fixture as written loads");
     let listed = RELIEF_DAMPER.replacen(
         written,
         r#""S231:max": ["30", "http://www.w3.org/2001/XMLSchema#double"],"#,
@@ -202,7 +202,8 @@ fn one_sided_unit_propagates_to_peer() {
     // the peer INHERITS "K". Observed through the IO inventory (path-independent: an input now carries
     // the propagated unit, which no fixture input declared directly).
     let mut eng = Engine::new();
-    eng.load_cxf(ONE_SIDED.as_bytes())
+    let _ = eng
+        .load_cxf(ONE_SIDED.as_bytes())
         .expect("one-sided unit is R13.2 propagation, never an error");
     let propagated = eng
         .io()
@@ -784,7 +785,7 @@ fn full_pipeline_trace_is_bit_deterministic() {
     // bit-identical output trace (complements resolve_golden's resolver-only render compare).
     let run = || {
         let mut eng = Engine::new();
-        eng.load_cxf(MINIMAL_LOOP.as_bytes()).expect("loads");
+        let _ = eng.load_cxf(MINIMAL_LOOP.as_bytes()).expect("loads");
         let mut frames = Vec::new();
         for k in 0..6 {
             let prepared = eng

@@ -1,6 +1,7 @@
 //! The CXF importer refuses hostile and out-of-subset input with a typed error whose kind names
 //! the refusal, never a panic, and reads every emitted golden back to the same bytes.
 
+use crate::expected_error::expected;
 use crate::support;
 
 use oce_api::MAX_CXF_BYTES;
@@ -54,7 +55,7 @@ fn the_size_bound_is_checked_before_parsing() {
     let over = vec![b' '; MAX_CXF_BYTES + 1];
     assert_eq!(
         import(&over).map(|_| ()).map_err(|e| e.kind),
-        Err(ImportErrorKind::TooLarge {
+        expected!(ImportErrorKind::TooLarge {
             bytes: MAX_CXF_BYTES + 1,
             limit: MAX_CXF_BYTES
         })
@@ -128,9 +129,9 @@ fn context_and_top_level_keys_outside_the_dialect_are_refused() {
         let error = import(&edited(from, to)).map(|_| ()).expect_err("refused");
         assert_eq!(
             error.kind,
-            ImportErrorKind::UnknownKey {
+            expected!(ImportErrorKind::UnknownKey {
                 key: key.to_owned()
-            }
+            })
         );
         assert_eq!(error.subject, "document");
     }
@@ -316,14 +317,12 @@ fn a_dangling_reference_is_unresolved() {
         ))
         .map(|_| ())
         .expect_err("refused");
+        assert_eq!(error.subject, "urn:oce:author:econ_enable.sub.y");
         assert_eq!(
-            (error.subject.as_str(), error.kind),
-            (
-                "urn:oce:author:econ_enable.sub.y",
-                ImportErrorKind::Unresolved {
-                    reference: target.to_owned()
-                }
-            )
+            error.kind,
+            expected!(ImportErrorKind::Unresolved {
+                reference: target.to_owned()
+            })
         );
     }
 }

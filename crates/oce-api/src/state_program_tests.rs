@@ -19,7 +19,7 @@ const MODES: [ExecutionMode; 2] = [ExecutionMode::Reference, ExecutionMode::Chec
 
 fn load(mode: ExecutionMode, bytes: &[u8]) -> Engine {
     let mut engine = Engine::with_execution_mode(mode);
-    engine.load_cxf(bytes).unwrap();
+    let _ = engine.load_cxf(bytes).unwrap();
     engine
 }
 
@@ -45,7 +45,7 @@ fn a_load_its_seed_and_its_children_share_the_record_of_the_live_program() {
             Err(EngineStateError::NoLoadedModel)
         ));
         for bytes in [LOOP, CONTROLLER] {
-            engine.load_cxf(bytes).unwrap();
+            let _ = engine.load_cxf(bytes).unwrap();
             assert_current(&engine, "a load and a reload");
         }
         let loaded = Arc::clone(engine.program().unwrap());
@@ -75,13 +75,13 @@ fn a_resume_replaces_the_record_only_with_edits_and_only_for_its_own_engine() {
         let shared = Arc::clone(sibling.program().unwrap());
 
         edited.halt().unwrap();
-        edited.resume().unwrap();
+        let _ = edited.resume().unwrap();
         assert!(Arc::ptr_eq(edited.program().unwrap(), &shared), "no edit");
 
         for value in [3.0, 4.0] {
             edited.halt().unwrap();
             edited.set_param(GAIN, Value::Real(value)).unwrap();
-            edited.resume().unwrap();
+            let _ = edited.resume().unwrap();
             assert_current(&edited, "a resume with edits");
             assert!(**edited.program().unwrap() != *shared, "{value}");
         }
@@ -107,7 +107,7 @@ fn a_refused_resume_keeps_a_true_record_and_the_corrected_one_replaces_it() {
         assert_current(&engine, "after a refused resume");
     }
     engine.set_param(GAIN, Value::Real(3.0)).unwrap();
-    engine.resume().unwrap();
+    let _ = engine.resume().unwrap();
     assert!(!Arc::ptr_eq(engine.program().unwrap(), &loaded));
     assert_current(&engine, "after the corrected resume");
 }
@@ -134,7 +134,7 @@ fn a_resume_the_record_refuses_puts_the_parameters_back() {
         assert!(Arc::ptr_eq(engine.program().unwrap(), &loaded));
         assert_current(&engine, "after the refusal");
         engine.set_param(PID, authored).unwrap();
-        engine.resume().unwrap();
+        let _ = engine.resume().unwrap();
         assert_current(&engine, "with the authored value back");
         assert!(**engine.program().unwrap() == *loaded, "the same program");
     }

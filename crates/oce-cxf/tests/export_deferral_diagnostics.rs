@@ -82,7 +82,7 @@ fn real_param(k: f64) -> Vec<(Arc<str>, Value)> {
 fn export_report(g: &ModelGraph) -> ExportReport {
     match export_with_report(g) {
         Ok(report) => report,
-        Err(CxfError::Validation(diags)) => {
+        Err(CxfError::Validation { 0: diags, .. }) => {
             panic!("expected a deferring export to succeed, but it rejected: {diags:?}")
         }
         Err(other) => panic!("unexpected error shape: {other:?}"),
@@ -93,7 +93,7 @@ fn export_report(g: &ModelGraph) -> ExportReport {
 /// rejection can ride alongside the `ExportDeferred` warnings for blocks that did defer.
 fn export_rejection(g: &ModelGraph) -> Vec<Diagnostic> {
     match export_with_report(g) {
-        Err(CxfError::Validation(diags)) => {
+        Err(CxfError::Validation { 0: diags, .. }) => {
             assert!(
                 has_errors(&diags),
                 "a rejection must carry at least one error-severity diagnostic: {diags:?}"

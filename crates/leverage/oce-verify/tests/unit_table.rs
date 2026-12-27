@@ -10,8 +10,12 @@
 //! - **The behaviour around the arithmetic**: the table is closed and one-way, spellings are
 //!   compared byte for byte, every pair is monotone, and the same call gives the same bits.
 
+#[path = "../../../../tests/expected_error.rs"]
+mod expected_error;
+
 use std::collections::BTreeSet;
 
+use expected_error::expected;
 use oce_verify::{UNIT_ERROR_CODES, UNITS_TABLE, UnitError, convert_unit};
 
 const GOLDEN: &str = include_str!("fixtures/units/units_v1.txt");
@@ -342,7 +346,7 @@ fn the_table_is_closed_and_runs_one_way() {
             } else {
                 assert_eq!(
                     got,
-                    Err(UnitError::UnknownPair {
+                    expected!(UnitError::UnknownPair {
                         from: (*from).to_owned(),
                         to: (*to).to_owned(),
                     }),
@@ -431,7 +435,7 @@ fn a_spelling_in_another_case_is_not_the_same_unit() {
     for (from, to) in cases {
         assert_eq!(
             convert_unit(from, to, 72.5),
-            Err(UnitError::UnknownPair {
+            expected!(UnitError::UnknownPair {
                 from: from.to_owned(),
                 to: to.to_owned(),
             }),

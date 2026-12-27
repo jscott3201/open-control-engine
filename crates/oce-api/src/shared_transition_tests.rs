@@ -60,7 +60,7 @@ impl Block for CountedBlock {
 #[test]
 fn accepted_frames_enter_the_shared_core_once_and_refusals_never_enter() {
     let mut engine = Engine::new();
-    engine
+    let _ = engine
         .load_cxf(include_bytes!("../tests/fixtures/frame_pre.jsonld"))
         .unwrap();
     let emits = Arc::new(AtomicUsize::new(0));

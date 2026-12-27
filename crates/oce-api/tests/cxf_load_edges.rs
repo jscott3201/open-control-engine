@@ -10,7 +10,7 @@ use crate::cxf_minted_array_cost::{MODEL, rooted_gain};
 /// Hold the projection live through hashing. Fixture construction and the
 /// independent counts on the returned tables are outside the measured peak.
 fn load(engine: &mut Engine, doc: &[u8], ceiling: u64) -> Result<LoadedModel, OcError> {
-    Engine::new().load_cxf(MODEL.as_bytes()).expect("warm-up");
+    let _ = Engine::new().load_cxf(MODEL.as_bytes()).expect("warm-up");
     let mut result = None;
     let info = measure(|| {
         result = Some(engine.load_cxf(doc).map(|(_, loaded)| {

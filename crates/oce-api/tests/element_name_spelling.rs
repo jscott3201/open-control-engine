@@ -105,7 +105,10 @@ fn assert_spelling_refused(document: &str, name: &str) {
         .err()
         .unwrap_or_else(|| panic!("{name}: a non-canonical element name must refuse the load"));
     assert!(
-        matches!(error, OcError::Validate(_) | OcError::LoadContext(_)),
+        matches!(
+            error,
+            OcError::Validate { .. } | OcError::LoadContext { .. }
+        ),
         "{name}: {error:?}"
     );
     let codes: Vec<DiagCode> = error.all_diagnostics().map(|d| d.code).collect();
@@ -146,7 +149,7 @@ fn canonical_spellings_load_and_have_a_content_id() {
     ] {
         assert_eq!(refusal(&document), None, "{document}");
         let mut engine = Engine::new();
-        engine.load_cxf(document.as_bytes()).unwrap();
+        let _ = engine.load_cxf(document.as_bytes()).unwrap();
         engine.content_id().unwrap();
     }
 }

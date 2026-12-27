@@ -24,6 +24,7 @@ use oce_author::{
 };
 use serde_json::{Value as Json, json};
 
+use crate::expected_error::{Expected, expected};
 use crate::support::cxf::{identity, load_clean};
 use crate::support::fixture;
 
@@ -94,29 +95,29 @@ fn imported(doc: &Json) -> Imported {
 }
 
 /// The importer's refusal of `doc`: its subject and kind.
-fn refusal(doc: &Json) -> (String, ImportErrorKind) {
+fn refusal(doc: &Json) -> ImportError {
     match import(doc) {
-        Err(error) => (error.subject, error.kind),
+        Err(error) => error,
         Ok(_) => panic!("expected a refusal, but it imported"),
     }
 }
 
-fn wrong_shape(subject: &str, key: &str) -> (String, ImportErrorKind) {
-    (
-        subject.to_owned(),
-        ImportErrorKind::WrongShape {
+fn wrong_shape(subject: &str, key: &str) -> Expected<ImportError> {
+    expected!(ImportError {
+        subject: subject.to_owned(),
+        kind: expected!(ImportErrorKind::WrongShape {
             key: key.to_owned(),
-        },
-    )
+        })
+    })
 }
 
-fn unknown_key(subject: &str, key: &str) -> (String, ImportErrorKind) {
-    (
-        subject.to_owned(),
-        ImportErrorKind::UnknownKey {
+fn unknown_key(subject: &str, key: &str) -> Expected<ImportError> {
+    expected!(ImportError {
+        subject: subject.to_owned(),
+        kind: expected!(ImportErrorKind::UnknownKey {
             key: key.replace('\t', "\\u{0009}"),
-        },
-    )
+        })
+    })
 }
 
 /// The engine's verdict on `doc`: `Ok` when it loads, else the `(code, subject)` of every error.
@@ -344,11 +345,7 @@ fn assert_unit_refused(id: &str, nodes: &[&str], code: DiagCode) {
         for &node in nodes {
             let doc = with(upstream(), node, key, json!({ "@id": id }));
             let error = import(&doc).map(|_| ()).expect_err("the importer refuses");
-            assert_eq!(
-                (error.subject.clone(), error.kind.clone()),
-                wrong_shape(node, key),
-                "{quoted} {key} {node}"
-            );
+            assert_eq!(error, wrong_shape(node, key), "{quoted} {key} {node}");
             // The refusal names the key, never the megabyte.
             assert!(error.to_string().len() < 200, "{}", error.to_string().len());
             assert_eq!(
@@ -510,7 +507,7 @@ fn a_typed_literal_unit_is_the_one_shape_the_engine_reads_and_a_boundary_here_do
         }
         for parameter in PARAMETERS {
             let doc = with(upstream(), parameter, key, typed.clone());
-            imported(&doc);
+            let _ = imported(&doc);
             engine(&doc).unwrap_or_else(|e| panic!("{key} {parameter}: {e:?}"));
         }
     }
@@ -572,12 +569,12 @@ fn every_spelling_on_a_block_port_is_a_port_attribute() {
             let doc = with(upstream(), PORT, key, value.clone());
             assert_eq!(
                 refusal(&doc),
-                (
-                    PORT.to_owned(),
-                    ImportErrorKind::PortAttribute {
+                expected!(ImportError {
+                    subject: PORT.to_owned(),
+                    kind: expected!(ImportErrorKind::PortAttribute {
                         attribute: key.to_owned()
-                    }
-                ),
+                    })
+                }),
                 "{key} {value}"
             );
         }
@@ -593,10 +590,10 @@ fn every_spelling_on_a_block_port_is_a_port_attribute() {
         json!("degC"),
     );
     assert_eq!(
-        refusal(&both).1,
-        ImportErrorKind::PortAttribute {
+        refusal(&both).kind,
+        expected!(ImportErrorKind::PortAttribute {
             attribute: "S231:hasDisplayUnit".to_owned()
-        }
+        })
     );
 }
 
@@ -630,14 +627,14 @@ fn two_spellings_of_one_property_are_refused_by_both_readers_even_when_they_agre
                 );
                 assert_eq!(
                     refusal(&doc),
-                    (
-                        node.to_owned(),
-                        ImportErrorKind::TwoSpellings {
+                    expected!(ImportError {
+                        subject: node.to_owned(),
+                        kind: expected!(ImportErrorKind::TwoSpellings {
                             property,
                             first: first.to_owned(),
                             second: second.to_owned(),
-                        }
-                    ),
+                        })
+                    }),
                     "{node} {first} {second}"
                 );
                 assert_eq!(

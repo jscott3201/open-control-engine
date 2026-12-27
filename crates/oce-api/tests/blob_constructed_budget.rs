@@ -15,6 +15,7 @@
 use crate::blob_image;
 use crate::blob_models;
 use crate::blob_summary_facts;
+use crate::expected_error::{Expected, expected};
 
 use blob_image::{Image, Val};
 use blob_models::{
@@ -40,10 +41,12 @@ fn within_the_budget() -> Image {
 }
 
 /// The refusal of [`one_block_past_the_budget`].
-const CROSSED_AT_BLOCK_4: BlobError = BlobError::ConstructedTooLarge {
-    block: 4,
-    requested: MAX_CONSTRUCTED_WORDS as u64 + 4,
-};
+fn crossed_at_block_4() -> Expected<BlobError> {
+    expected!(BlobError::ConstructedTooLarge {
+        block: 4,
+        requested: MAX_CONSTRUCTED_WORDS as u64 + 4,
+    })
+}
 
 fn refusal(image: &Image) -> Option<BlobError> {
     decode(&image.to_bytes()).err()
@@ -61,10 +64,7 @@ fn the_fixture_is_one_block_past_a_blob_that_decodes() {
     assert_eq!(held, MAX_CONSTRUCTED_WORDS as u64);
     assert_eq!(time_table_words(1), 4);
     assert_eq!(refusal(&sums_then_table(&AT_BUDGET_SUMS, false)), None);
-    assert_eq!(
-        refusal(&one_block_past_the_budget()),
-        Some(CROSSED_AT_BLOCK_4)
-    );
+    assert_eq!(refusal(&one_block_past_the_budget()), crossed_at_block_4());
 }
 
 #[test]
@@ -94,7 +94,7 @@ fn the_constructed_refusal_wins_over_every_fault_of_the_crossing_block_checked_a
     for (what, fault) in faults {
         let mut image = one_block_past_the_budget();
         fault(&mut image);
-        assert_eq!(refusal(&image), Some(CROSSED_AT_BLOCK_4), "{what}");
+        assert_eq!(refusal(&image), crossed_at_block_4(), "{what}");
 
         // The same fault in a blob within the budget is the refusal that fault names.
         let mut within = within_the_budget();
@@ -115,17 +115,17 @@ fn the_constructed_refusal_wins_over_every_later_block_and_step() {
     // The connector ids a fault names are past the image's own count, whichever image it is.
     let past = |image: &Image, by: u32| image.connectors + by;
     let within_connectors = within_the_budget().connectors;
-    let faults: [(&str, Fault<'_>, BlobError); 7] = [
+    let faults: [(&str, Fault<'_>, Expected<BlobError>); 7] = [
         (
             "a later block with the wrong arity",
             &|image| {
                 image.instances.push(image.instances[4].clone());
                 image.instances[5].outputs.clear();
             },
-            BlobError::InstanceMismatch {
+            expected!(BlobError::InstanceMismatch {
                 block: 5,
                 field: InstanceField::OutputArity,
-            },
+            }),
         ),
         (
             "a class no instance uses",
@@ -135,58 +135,58 @@ fn the_constructed_refusal_wins_over_every_later_block_and_step() {
                     instance.class += 1;
                 }
             },
-            BlobError::UnusedClass { class: 0 },
+            expected!(BlobError::UnusedClass { class: 0 }),
         ),
         (
             "a connector no block claims",
             &|image| image.connectors += 1,
-            BlobError::InvalidConnector {
+            expected!(BlobError::InvalidConnector {
                 connector: within_connectors,
                 fault: ConnectorFault::Missing,
-            },
+            }),
         ),
         (
             "a boundary output read from a connector that does not exist",
             &|image| image.outputs = vec![blob_models::out("urn:test:y", past(image, 77))],
-            BlobError::InvalidOutput {
+            expected!(BlobError::InvalidOutput {
                 output: 0,
                 fault: oce_graph::blob::OutputFault::SourceOutOfRange,
-            },
+            }),
         ),
         (
             "a connection between connectors that do not exist",
             &|image| image.connections = vec![(past(image, 70), past(image, 71))],
-            BlobError::InvalidConnection {
+            expected!(BlobError::InvalidConnection {
                 connection: 0,
                 fault: oce_graph::blob::ConnectionFault::OutOfRange,
-            },
+            }),
         ),
         (
             "an empty schedule",
             &|image| image.schedule.clear(),
-            BlobError::InvalidSchedule {
+            expected!(BlobError::InvalidSchedule {
                 position: 0,
                 fault: oce_graph::blob::ScheduleFault::CountMismatch,
-            },
+            }),
         ),
         (
             "a schedule naming one block twice",
             &|image| image.schedule[1] = 0,
-            BlobError::InvalidSchedule {
+            expected!(BlobError::InvalidSchedule {
                 position: 1,
                 fault: oce_graph::blob::ScheduleFault::Duplicate,
-            },
+            }),
         ),
     ];
     for (what, fault, named) in faults {
         let mut image = one_block_past_the_budget();
         fault(&mut image);
-        assert_eq!(refusal(&image), Some(CROSSED_AT_BLOCK_4), "{what}");
+        assert_eq!(refusal(&image), crossed_at_block_4(), "{what}");
 
         // The same fault in a blob within the budget is the refusal that fault names.
         let mut within = within_the_budget();
         fault(&mut within);
-        assert_eq!(refusal(&within), Some(named), "{what}");
+        assert_eq!(refusal(&within), named, "{what}");
     }
 }
 
@@ -221,17 +221,17 @@ fn blocks_after_a_state_region_past_its_budget(mut image: Image) -> Image {
 fn the_constructed_refusal_wins_over_the_state_budget_even_for_an_earlier_block() {
     // The state budget is the last step: a stateful block declared first, one word past the
     // state budget, is reported only when the constructed blocks fit.
-    let state_refusal = BlobError::StateTooLarge {
+    let state_refusal = expected!(BlobError::StateTooLarge {
         block: 0,
         requested: MAX_STATE_WORDS as u64 + 1,
-    };
+    });
     let within = blocks_after_a_state_region_past_its_budget(within_the_budget());
-    assert_eq!(refusal(&within), Some(state_refusal));
+    assert_eq!(refusal(&within), state_refusal);
 
     let past = blocks_after_a_state_region_past_its_budget(one_block_past_the_budget());
     assert_eq!(
         refusal(&past),
-        Some(BlobError::ConstructedTooLarge {
+        expected!(BlobError::ConstructedTooLarge {
             block: 5,
             requested: MAX_CONSTRUCTED_WORDS as u64 + 4,
         })
@@ -240,38 +240,38 @@ fn the_constructed_refusal_wins_over_the_state_budget_even_for_an_earlier_block(
 
 #[test]
 fn a_fault_met_before_the_crossing_block_is_constructed_wins_over_the_constructed_refusal() {
-    let faults: [(&str, Fault<'_>, BlobError); 9] = [
+    let faults: [(&str, Fault<'_>, Expected<BlobError>); 9] = [
         (
             "reserved flags",
             &|image| image.flags = 1,
-            BlobError::NonzeroFlags { flags: 1 },
+            expected!(BlobError::NonzeroFlags { flags: 1 }),
         ),
         (
             "a class hash that is not this build's",
             &|image| image.classes[0].1 ^= 1,
-            BlobError::ClassSignatureMismatch {
+            expected!(BlobError::ClassSignatureMismatch {
                 class: 0,
                 expected: class(REAL_MULTI_SUM).1,
                 found: class(REAL_MULTI_SUM).1 ^ 1,
-            },
+            }),
         ),
         (
             "an earlier block with the wrong arity",
             &|image| {
                 image.instances[1].outputs.clear();
             },
-            BlobError::InstanceMismatch {
+            expected!(BlobError::InstanceMismatch {
                 block: 1,
                 field: InstanceField::OutputArity,
-            },
+            }),
         ),
         (
             "an earlier block claiming a connector twice",
             &|image| image.instances[2].outputs = vec![0],
-            BlobError::InvalidConnector {
+            expected!(BlobError::InvalidConnector {
                 connector: 0,
                 fault: ConnectorFault::Duplicated,
-            },
+            }),
         ),
         (
             "a repeated parameter name in the crossing block",
@@ -279,10 +279,10 @@ fn a_fault_met_before_the_crossing_block_is_constructed_wins_over_the_constructe
                 let again = image.instances[4].params[0].clone();
                 image.instances[4].params.push(again);
             },
-            BlobError::DuplicateParameter {
+            expected!(BlobError::DuplicateParameter {
                 block: 4,
                 parameter: 2,
-            },
+            }),
         ),
         (
             "a table cell outside the crossing block's shape (issue #772)",
@@ -291,18 +291,18 @@ fn a_fault_met_before_the_crossing_block_is_constructed_wins_over_the_constructe
                     .params
                     .push((b"table_2_2".to_vec(), Val::real(9.0)));
             },
-            BlobError::ElementOutsideShape {
+            expected!(BlobError::ElementOutsideShape {
                 block: 4,
                 parameter: 2,
-            },
+            }),
         ),
         (
             "a non-finite parameter in the crossing block",
             &|image| image.instances[4].params[0].1 = Val::real(f64::NAN),
-            BlobError::NonFiniteParameter {
+            expected!(BlobError::NonFiniteParameter {
                 block: 4,
                 parameter: 0,
-            },
+            }),
         ),
         (
             "an enum ordinal of zero in the crossing block",
@@ -310,36 +310,22 @@ fn a_fault_met_before_the_crossing_block_is_constructed_wins_over_the_constructe
                 image.instances[4].params[0].1 =
                     Val::Enum(b"CDL.Types.SimpleController".to_vec(), 0);
             },
-            BlobError::EnumOrdinalOutOfRange {
-                offset: 0,
-                ordinal: 0,
-            },
+            // An offset depends on the layout, so neither this case nor the next names one.
+            expected!(BlobError::EnumOrdinalOutOfRange { ordinal: 0 }),
         ),
         (
             "a tag outside its table in the crossing block",
             &|image| image.instances[4].params[0].1 = Val::Tag(9),
-            BlobError::Malformed {
-                offset: 0,
+            expected!(BlobError::Malformed {
                 fault: MalformedFault::InvalidTag,
-            },
+            }),
         ),
     ];
     for (what, fault, named) in faults {
         let mut image = one_block_past_the_budget();
         fault(&mut image);
         let found = refusal(&image).unwrap_or_else(|| panic!("{what}: decodes"));
-        // Offsets depend on the layout; the variant and its other fields are what is pinned.
-        let same = match (found, named) {
-            (
-                BlobError::EnumOrdinalOutOfRange { ordinal: a, .. },
-                BlobError::EnumOrdinalOutOfRange { ordinal: b, .. },
-            ) => a == b,
-            (BlobError::Malformed { fault: a, .. }, BlobError::Malformed { fault: b, .. }) => {
-                a == b
-            }
-            (found, named) => found == named,
-        };
-        assert!(same, "{what}: {found:?}");
+        assert_eq!(found, named, "{what}");
     }
 
     // A class index outside the table is found before the block is constructed, too.
@@ -347,7 +333,7 @@ fn a_fault_met_before_the_crossing_block_is_constructed_wins_over_the_constructe
     image.instances[4].class = 3;
     assert_eq!(
         refusal(&image),
-        Some(BlobError::InstanceMismatch {
+        expected!(BlobError::InstanceMismatch {
             block: 4,
             field: InstanceField::ClassIndex
         })
@@ -358,22 +344,19 @@ fn a_fault_met_before_the_crossing_block_is_constructed_wins_over_the_constructe
 fn every_reader_of_a_blob_reports_the_decoders_constructed_refusal() {
     let image = one_block_past_the_budget();
     let bytes = image.to_bytes();
-    assert_eq!(decode(&bytes).err(), Some(CROSSED_AT_BLOCK_4));
+    assert_eq!(decode(&bytes).err(), crossed_at_block_4());
 
     // The core and the facade summary: the blob as written, with the decoder's refusal beside
     // it (`summarise_with_refusal` holds both readers to `decode` and to each other).
     let (facts, verdict) = summarise_with_refusal(&bytes).unwrap();
-    assert_eq!(verdict, Some(CROSSED_AT_BLOCK_4));
+    assert_eq!(verdict, crossed_at_block_4());
     assert_eq!(facts, Facts::of_image(&image));
     let summary = inspect_blob(&bytes).expect("the blob has a summary");
-    assert_eq!(summary.decode_refusal, Some(CROSSED_AT_BLOCK_4));
+    assert_eq!(summary.decode_refusal, crossed_at_block_4());
     assert_eq!(summary.instances.len(), 5, "every block as written");
 
     // The execution entry refuses with the same error and no executable.
-    assert_eq!(
-        Executable::from_blob(&bytes).err(),
-        Some(CROSSED_AT_BLOCK_4)
-    );
+    assert_eq!(Executable::from_blob(&bytes).err(), crossed_at_block_4());
 
     // At the budget every reader accepts.
     let at_budget = sums_then_table(&AT_BUDGET_SUMS, false).to_bytes();
@@ -385,14 +368,18 @@ fn every_reader_of_a_blob_reports_the_decoders_constructed_refusal() {
 
 #[test]
 fn the_refusal_is_a_typed_value_with_a_message_naming_the_block_and_the_words() {
+    let error = refusal(&one_block_past_the_budget()).unwrap();
     assert_eq!(
-        CROSSED_AT_BLOCK_4.to_string(),
+        error.to_string(),
         "constructed blocks hold 4194308 words through block 4, over the supported maximum"
     );
-    let wrapped = OcError::from(CROSSED_AT_BLOCK_4);
+    let wrapped = OcError::from(error);
     assert!(matches!(
         wrapped,
-        OcError::Blob(BlobError::ConstructedTooLarge { block: 4, .. })
+        OcError::Blob {
+            0: BlobError::ConstructedTooLarge { block: 4, .. },
+            ..
+        }
     ));
     assert!(wrapped.to_string().contains("4194308 words"), "{wrapped}");
 }

@@ -5,6 +5,7 @@
 //! refused unless it ends in `#`, `/` or `:` and is printable ASCII without IRI-reserved
 //! characters (its scheme: `emit_namespaces.rs`).
 
+use crate::expected_error::expected;
 use crate::support;
 
 use oce_api::MAX_CXF_BYTES;
@@ -109,7 +110,7 @@ fn one_byte_over_the_limit_is_refused_before_load() {
     let s = sized(MAX_CXF_BYTES + 1);
     assert_eq!(
         emit(&s, &EmitOptions::new()),
-        Err(EmitError::TooLarge {
+        expected!(EmitError::TooLarge {
             bytes: MAX_CXF_BYTES + 1,
             limit: MAX_CXF_BYTES
         })
@@ -126,7 +127,7 @@ fn one_byte_over_the_limit_is_refused_before_load() {
     assert!(validated.findings.is_empty(), "{:?}", validated.findings);
     assert!(validated.bytes.len() < MAX_CXF_BYTES);
     assert_eq!(validated.bytes, emit(&s, &shorter).expect("the same bytes"));
-    load(&validated.bytes).expect("loads");
+    let _ = load(&validated.bytes).expect("loads");
 }
 
 #[test]
@@ -181,7 +182,7 @@ fn a_stage_one_error_is_refused_with_every_finding() {
     let mut s = econ_enable();
     s.blocks[0].class_path = "CDL.Reals.Nope".to_owned();
     match emit(&s, &EmitOptions::new()) {
-        Err(EmitError::Invalid(findings)) => {
+        Err(EmitError::Invalid { 0: findings, .. }) => {
             assert_eq!(findings, oce_author::validate_author_side(&s));
         }
         other => panic!("{other:?}"),

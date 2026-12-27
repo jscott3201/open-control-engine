@@ -100,7 +100,7 @@ const DELAY_SNAPSHOT: &str =
 /// The fixture's model, loaded by this build.
 fn reals() -> Engine {
     let mut engine = Engine::new();
-    engine.load_cxf(MODEL).expect("the Reals model loads");
+    let _ = engine.load_cxf(MODEL).expect("the Reals model loads");
     engine
 }
 

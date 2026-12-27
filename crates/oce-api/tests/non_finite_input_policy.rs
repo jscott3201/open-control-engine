@@ -34,14 +34,14 @@ const NON_FINITE: [u64; 6] = [
 
 fn loaded() -> Engine {
     let mut engine = Engine::new();
-    engine.load_cxf(MODEL).expect("fixture loads");
+    let _ = engine.load_cxf(MODEL).expect("fixture loads");
     engine
 }
 
 /// These cases need a non-finite frame to reach the blocks or survive preparation as a plan.
 fn admitting() -> Engine {
     let mut engine = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
-    engine.load_cxf(MODEL).unwrap();
+    let _ = engine.load_cxf(MODEL).unwrap();
     engine.set_non_finite_input_policy(NonFiniteInputPolicy::Admit);
     engine
 }
@@ -123,7 +123,7 @@ fn admit_keeps_declared_bounds_refusing_with_input_domain() {
         assert!(
             matches!(
                 engine.prepare_frame(0.0, &entries(1.0, f64::from_bits(bits), false, 2)),
-                Err(OcError::InputDomain(path)) if path == RESET
+                Err(OcError::InputDomain { 0: path, .. }) if path == RESET
             ),
             "{bits:#018x}"
         );
@@ -163,7 +163,7 @@ fn switching_policy_between_frames_governs_only_later_frames() {
     let before = snapshot(&engine);
     assert!(matches!(
         engine.prepare_frame(1.0, &nan),
-        Err(OcError::InputNonFinite(path)) if path == U
+        Err(OcError::InputNonFinite { 0: path, .. }) if path == U
     ));
     assert_eq!(snapshot(&engine), before);
     // A finite frame is still accepted, and the refusal consumed no sequence number.
@@ -194,7 +194,7 @@ fn a_plan_prepared_under_admit_cannot_execute_a_non_finite_value_under_refuse() 
         engine.set_non_finite_input_policy(NonFiniteInputPolicy::Refuse);
         let error = engine.execute_frame(plan).unwrap_err();
         assert!(
-            matches!(&error, OcError::InputNonFinite(path) if path == U),
+            matches!(&error, OcError::InputNonFinite { 0: path, .. } if path == U),
             "{bits:#018x}: {error:?}"
         );
         assert_eq!(snapshot(&engine), before, "{bits:#018x}");
@@ -282,7 +282,7 @@ fn snapshots_do_not_carry_the_policy_and_restore_keeps_the_host_choice() {
     let captured = admit.state_snapshot().unwrap();
     let mut target = Engine::new();
     target.set_non_finite_input_policy(NonFiniteInputPolicy::Refuse);
-    target.load_cxf(MODEL).unwrap();
+    let _ = target.load_cxf(MODEL).unwrap();
     target.restore_state(&captured).unwrap();
     assert_eq!(
         target.non_finite_input_policy(),
@@ -290,7 +290,7 @@ fn snapshots_do_not_carry_the_policy_and_restore_keeps_the_host_choice() {
     );
     assert!(matches!(
         target.prepare_frame(2.0, &entries(f64::NAN, 0.0, false, 1)),
-        Err(OcError::InputNonFinite(path)) if path == U
+        Err(OcError::InputNonFinite { 0: path, .. }) if path == U
     ));
     let checkpoint = refuse.checkpoint().unwrap();
     admit.restore_checkpoint(&checkpoint).unwrap();
@@ -317,14 +317,14 @@ fn reference_replay_of_a_record_with_a_non_finite_input_requires_admit() {
     let replay_target = |policy| {
         let mut engine = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
         engine.set_non_finite_input_policy(policy);
-        engine.load_cxf(MODEL).unwrap();
+        let _ = engine.load_cxf(MODEL).unwrap();
         run(&mut engine, 0.0, &entries(1.0, 0.0, false, 1));
         engine
     };
     let strict = replay_target(NonFiniteInputPolicy::Refuse);
     assert!(matches!(
         strict.prepare_frame(record.time(), &inputs),
-        Err(OcError::InputNonFinite(path)) if path == U
+        Err(OcError::InputNonFinite { 0: path, .. }) if path == U
     ));
     let mut lenient = replay_target(NonFiniteInputPolicy::Admit);
     let plan = lenient.prepare_frame(record.time(), &inputs).unwrap();
@@ -357,7 +357,7 @@ fn integer_boolean_and_time_refusals_are_independent_of_the_policy() {
         typed[3] = (N, Value::Real(f64::NAN));
         assert!(matches!(
             engine.prepare_frame(2.0, &typed),
-            Err(OcError::InputType(path)) if path == N
+            Err(OcError::InputType { 0: path, .. }) if path == N
         ));
     }
 }
@@ -365,7 +365,7 @@ fn integer_boolean_and_time_refusals_are_independent_of_the_policy() {
 #[test]
 fn execution_recheck_names_the_first_canonical_non_finite_input() {
     let mut probe = Engine::new();
-    probe.load_cxf(TWO_INPUTS).unwrap();
+    let _ = probe.load_cxf(TWO_INPUTS).unwrap();
     let schema: Vec<_> = probe
         .input_definitions()
         .unwrap()
@@ -396,20 +396,20 @@ fn execution_recheck_names_the_first_canonical_non_finite_input() {
                 entries.reverse();
             }
             let mut engine = Engine::new();
-            engine.load_cxf(TWO_INPUTS).unwrap();
+            let _ = engine.load_cxf(TWO_INPUTS).unwrap();
             // Prepare the non-finite plan before testing its execution under Refuse.
             engine.set_non_finite_input_policy(NonFiniteInputPolicy::Admit);
             let plan = engine.prepare_frame(0.0, &entries).expect("Admit prepares");
             engine.set_non_finite_input_policy(NonFiniteInputPolicy::Refuse);
             let error = engine.execute_frame(plan).unwrap_err();
             assert!(
-                matches!(&error, OcError::InputNonFinite(path) if path == named),
+                matches!(&error, OcError::InputNonFinite { 0: path, .. } if path == named),
                 "u1={u1} u2={u2}: {error:?}"
             );
             // Preparation under Refuse names the same input.
             assert!(matches!(
                 engine.prepare_frame(0.0, &entries),
-                Err(OcError::InputNonFinite(path)) if path == named
+                Err(OcError::InputNonFinite { 0: path, .. }) if path == named
             ));
         }
     }
@@ -421,7 +421,7 @@ fn incarnation_and_time_refusals_precede_the_execution_recheck() {
     // Stale: a successful reload supersedes the plan's incarnation.
     let mut engine = admitting();
     let plan = engine.prepare_frame(0.0, &nan_frame).unwrap();
-    engine.load_cxf(MODEL).unwrap();
+    let _ = engine.load_cxf(MODEL).unwrap();
     engine.set_non_finite_input_policy(NonFiniteInputPolicy::Refuse);
     assert!(matches!(
         engine.execute_frame(plan),
@@ -442,7 +442,7 @@ fn incarnation_and_time_refusals_precede_the_execution_recheck() {
     let before = snapshot(&engine);
     assert!(matches!(
         engine.execute_frame(early),
-        Err(OcError::TimeRegression { now, prev }) if now == 1.0 && prev == 2.0
+        Err(OcError::TimeRegression { now, prev, .. }) if now == 1.0 && prev == 2.0
     ));
     assert_eq!(snapshot(&engine), before);
 }

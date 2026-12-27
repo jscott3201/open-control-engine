@@ -14,7 +14,7 @@ fn edit(engine: &mut Engine, window: i64) {
     engine
         .set_param("http://example.org#M.mean0.n", Value::Integer(window - 1))
         .unwrap();
-    engine.resume().unwrap();
+    let _ = engine.resume().unwrap();
 }
 
 #[allow(
@@ -25,7 +25,7 @@ fn census(mode: ExecutionMode, windows: &[i64]) -> (i64, u64) {
     let document = moving_mean_document(windows);
     let load_engine = || {
         let mut engine = Engine::with_execution_mode(mode);
-        engine.load_cxf(&document).unwrap();
+        let _ = engine.load_cxf(&document).unwrap();
         engine
     };
     // Warm process-wide initialization, then measure a rebuild without detachment.

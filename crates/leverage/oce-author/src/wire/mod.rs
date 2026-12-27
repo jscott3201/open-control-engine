@@ -55,6 +55,7 @@ pub const MAX_WIRE_STRING_BYTES: usize = 4_096;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WireError {
     /// The bytes are not UTF-8; carries the offset of the first bad byte.
+    #[non_exhaustive]
     NotUtf8 {
         /// Byte offset.
         offset: usize,
@@ -62,6 +63,7 @@ pub enum WireError {
     /// The document starts with a byte-order mark.
     ByteOrderMark,
     /// The document is larger than [`MAX_WIRE_BYTES`].
+    #[non_exhaustive]
     TooLarge {
         /// The document size in bytes.
         bytes: usize,
@@ -69,6 +71,7 @@ pub enum WireError {
         limit: usize,
     },
     /// Objects and arrays nest deeper than [`MAX_WIRE_DEPTH`].
+    #[non_exhaustive]
     TooDeep {
         /// Where the refused level opens.
         at: Location,
@@ -76,6 +79,7 @@ pub enum WireError {
         limit: usize,
     },
     /// A list is longer than [`MAX_WIRE_LIST_LEN`].
+    #[non_exhaustive]
     ListTooLong {
         /// Where the list opens.
         at: Location,
@@ -83,6 +87,7 @@ pub enum WireError {
         limit: usize,
     },
     /// A string is longer than [`MAX_WIRE_STRING_BYTES`].
+    #[non_exhaustive]
     StringTooLong {
         /// Where the source string opens; absent when writing a model.
         at: Option<Location>,
@@ -90,6 +95,7 @@ pub enum WireError {
         limit: usize,
     },
     /// An object repeats a key.
+    #[non_exhaustive]
     DuplicateKey {
         /// A bounded, escaped excerpt of the repeated key.
         key: String,
@@ -97,11 +103,13 @@ pub enum WireError {
         at: Location,
     },
     /// `NaN` or `Infinity` spelled as a number, or a real that overflows binary64.
+    #[non_exhaustive]
     NonFiniteNumber {
         /// Where the number is.
         at: Location,
     },
     /// An integer token (no fraction or exponent) outside the `i64` range.
+    #[non_exhaustive]
     IntegerOutOfRange {
         /// Where the number is.
         at: Location,
@@ -109,11 +117,13 @@ pub enum WireError {
     /// A string carries a control character, raw or escaped: anything in C0, DEL or C1. The one
     /// exception is a line feed written as the escape `\n`; a raw line feed inside a string is
     /// refused like the rest. `\u000A` is the equivalent Unicode escape.
+    #[non_exhaustive]
     ControlCharacter {
         /// Where it is.
         at: Location,
     },
     /// An object carries a key its schema does not define.
+    #[non_exhaustive]
     UnknownKey {
         /// A bounded, escaped excerpt of the key.
         key: String,
@@ -121,6 +131,7 @@ pub enum WireError {
         at: Location,
     },
     /// An object lacks a required key.
+    #[non_exhaustive]
     MissingKey {
         /// The key.
         key: String,
@@ -130,6 +141,7 @@ pub enum WireError {
     /// A value has the wrong JSON type or an unknown enumerator: a list, a string, a number, a
     /// boolean or `null` where an object belongs, an object or a list where a scalar belongs, or a
     /// scalar or an object where a list belongs.
+    #[non_exhaustive]
     WrongType {
         /// A bounded, escaped excerpt of what the parser found and expected.
         detail: String,
@@ -141,6 +153,7 @@ pub enum WireError {
         at: Location,
     },
     /// The document is not JSON.
+    #[non_exhaustive]
     Syntax {
         /// A bounded, escaped excerpt of what the parser found.
         detail: String,
@@ -149,11 +162,13 @@ pub enum WireError {
     },
     /// A boundary's `min` or `max` list has a second item; a bound list holds at most one number
     /// (issue #492).
+    #[non_exhaustive]
     BoundListTooLong {
         /// Where the parse stopped.
         at: Location,
     },
     /// A connection string does not have exactly one `->`.
+    #[non_exhaustive]
     MalformedConnection {
         /// The connection's index in `connections`.
         index: usize,
@@ -161,6 +176,7 @@ pub enum WireError {
         text: String,
     },
     /// A boundary record failed the shared codec.
+    #[non_exhaustive]
     Record {
         /// Shared codec coordinates.
         fault: crate::RecordFault,
@@ -170,6 +186,7 @@ pub enum WireError {
         at: Option<Location>,
     },
     /// Engineering settings failed the shared codec.
+    #[non_exhaustive]
     Io {
         /// Bounded subject, category and field.
         fault: crate::IoFault,

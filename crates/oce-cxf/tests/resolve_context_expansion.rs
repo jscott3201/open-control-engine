@@ -15,7 +15,7 @@ fn import_value(value: &Value) -> Result<(), Vec<Diagnostic>> {
     let bytes = serde_json::to_vec(value).expect("serialize test document");
     match import_cxf(&bytes, &ResolveOptions::default()) {
         Ok(_) => Ok(()),
-        Err(CxfError::Validation(diags)) => Err(diags),
+        Err(CxfError::Validation { 0: diags, .. }) => Err(diags),
         Err(other) => panic!("expected validation diagnostics, got {other:?}"),
     }
 }

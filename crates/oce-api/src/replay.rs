@@ -73,7 +73,7 @@ impl fmt::Display for ReplayContentId {
 ///         | UnknownPlacement { .. } | UnknownValue { .. } | UnknownSeverity { .. }
 ///         | UnknownWarningCode { .. } | Utf8 { .. } | Noncanonical { .. }
 ///         | MalformedDescriptor | EnumDomain { .. } | NonFiniteTime
-///         | DescriptorMismatch(..) | TargetMismatch | TimeMismatch
+///         | DescriptorMismatch { .. } | TargetMismatch | TimeMismatch
 ///         | InputMismatch { .. } | OutputMismatch { .. }
 ///         | DiagnosticMismatch { .. } => (),
 ///     }
@@ -89,7 +89,7 @@ impl fmt::Display for ReplayContentId {
 ///         | UnknownPlacement { .. } | UnknownValue { .. } | UnknownSeverity { .. }
 ///         | UnknownWarningCode { .. } | Utf8 { .. } | Noncanonical { .. }
 ///         | MalformedDescriptor | EnumDomain { .. } | NonFiniteTime
-///         | DescriptorMismatch(..) | TargetMismatch | TimeMismatch
+///         | DescriptorMismatch { .. } | TargetMismatch | TimeMismatch
 ///         | InputMismatch { .. } | OutputMismatch { .. }
 ///         | DiagnosticMismatch { .. } => (),
 ///         _ => (),
@@ -102,6 +102,7 @@ pub enum ReplayError {
     // Adding a variant: add it to the `compile_fail` pin above and its compiling counterpart.
     /// Supplied or encoded bytes exceed the inclusive public bound.
     #[error("replay record exceeds the byte limit")]
+    #[non_exhaustive]
     TooLarge {
         /// Supplied or attempted encoded byte count.
         actual_bytes: usize,
@@ -113,12 +114,14 @@ pub enum ReplayError {
     Header,
     /// Unknown wire revision; no fallback or migration is attempted.
     #[error("unsupported replay format {revision}")]
+    #[non_exhaustive]
     UnsupportedFormat {
         /// Carried wire revision.
         revision: u32,
     },
     /// Declared total/body/field length or count cannot fit the supplied bytes.
     #[error("inconsistent replay length at {offset}")]
+    #[non_exhaustive]
     Length {
         /// Byte offset in the complete record.
         offset: usize,
@@ -131,42 +134,49 @@ pub enum ReplayError {
     WorkspaceLimit,
     /// Unknown exactness tag; tolerance acceptance is never inferred.
     #[error("unsupported replay exactness {tag}")]
+    #[non_exhaustive]
     UnsupportedExactness {
         /// Carried tag.
         tag: u8,
     },
     /// Unknown placement tag.
     #[error("unknown replay placement {tag}")]
+    #[non_exhaustive]
     UnknownPlacement {
         /// Carried tag.
         tag: u8,
     },
     /// Unknown native value discriminant.
     #[error("unknown replay value {tag}")]
+    #[non_exhaustive]
     UnknownValue {
         /// Carried tag.
         tag: u8,
     },
     /// Unknown warning severity; there is no Error escalation.
     #[error("unknown replay severity {tag}")]
+    #[non_exhaustive]
     UnknownSeverity {
         /// Carried tag.
         tag: u8,
     },
     /// Unrecognized canonical runtime warning code.
     #[error("unknown replay warning code at {offset}")]
+    #[non_exhaustive]
     UnknownWarningCode {
         /// Start of the length-prefixed spelling.
         offset: usize,
     },
     /// A length-delimited string is not UTF-8.
     #[error("invalid replay UTF-8 at {offset}")]
+    #[non_exhaustive]
     Utf8 {
         /// Start of the string bytes.
         offset: usize,
     },
     /// Duplicate/unordered/empty key, noncanonical Boolean/target label, or trailing bytes.
     #[error("noncanonical replay encoding at {offset}")]
+    #[non_exhaustive]
     Noncanonical {
         /// Start of the offending field or unconsumed suffix.
         offset: usize,
@@ -176,6 +186,7 @@ pub enum ReplayError {
     MalformedDescriptor,
     /// Unknown/noncanonical enum class path or ordinal outside its declared domain.
     #[error("invalid replay enum at {offset}")]
+    #[non_exhaustive]
     EnumDomain {
         /// Start of the enum class field (zero for an unencodable in-memory value).
         offset: usize,
@@ -185,6 +196,7 @@ pub enum ReplayError {
     NonFiniteTime,
     /// Public descriptor facts disagree; this is not unique-build qualification.
     #[error("replay descriptor: {0}")]
+    #[non_exhaustive]
     DescriptorMismatch(CompatibilityMismatch),
     /// Foreign architecture/OS, or recorded placement differs from the completed receipt.
     #[error("replay target placement mismatch")]
@@ -194,18 +206,21 @@ pub enum ReplayError {
     TimeMismatch,
     /// First differing accepted input row or count boundary.
     #[error("replay input mismatch at {index}")]
+    #[non_exhaustive]
     InputMismatch {
         /// Canonical row index, or common length when counts differ.
         index: usize,
     },
     /// First differing completed output row or count boundary.
     #[error("replay output mismatch at {index}")]
+    #[non_exhaustive]
     OutputMismatch {
         /// Canonical row index, or common length when counts differ.
         index: usize,
     },
     /// First differing diagnostic (source, message, time bits, severity) or count boundary.
     #[error("replay diagnostic mismatch at {index}")]
+    #[non_exhaustive]
     DiagnosticMismatch {
         /// Emission-order index, or common length when counts differ.
         index: usize,

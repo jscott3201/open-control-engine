@@ -15,7 +15,7 @@ fn import(doc: &Json) -> Result<ModelGraph, Vec<Diagnostic>> {
     let bytes = serde_json::to_vec(doc).expect("serialize doc");
     match import_cxf(&bytes, &ResolveOptions::default()) {
         Ok((graph, _)) => Ok(graph),
-        Err(CxfError::Validation(diags)) => Err(diags),
+        Err(CxfError::Validation { 0: diags, .. }) => Err(diags),
         Err(other) => panic!("expected a validation outcome, got {other:?}"),
     }
 }

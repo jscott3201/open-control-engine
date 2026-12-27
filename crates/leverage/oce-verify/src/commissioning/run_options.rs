@@ -109,6 +109,7 @@ pub struct OutputCurves {
 }
 
 /// What a commissioning run produced.
+#[must_use = "the receipt can hold failed outputs and warnings: read `receipt`"]
 #[non_exhaustive]
 #[derive(Debug)]
 pub struct CommissionRun {

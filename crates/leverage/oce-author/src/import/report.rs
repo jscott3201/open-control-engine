@@ -38,6 +38,7 @@ impl ImportOptions {
 }
 
 /// A successful import: the sequence in the source's own order, and the report.
+#[must_use = "the report beside the sequence can hold warnings about what the import changed or left out: read `report`"]
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct Imported {
@@ -48,6 +49,7 @@ pub struct Imported {
 }
 
 /// What an import read and did not carry, in reading order.
+#[must_use = "the report can hold warnings about what the import changed or left out: read `dropped`, `normalised` and `truncated`"]
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ImportReport {
@@ -63,7 +65,6 @@ pub struct ImportReport {
 
 impl ImportReport {
     /// An empty report for `source`.
-    #[must_use]
     pub fn new(source: SourceForm) -> Self {
         Self {
             source,

@@ -147,7 +147,7 @@ fn a_reset_changes_only_its_own_frame_at_any_frame_period_past_the_way_back() {
     for mode in MODES {
         for dt in PERIODS {
             let mut engine = Engine::with_execution_mode(mode);
-            engine
+            let _ = engine
                 .load_cxf(&default_pi_with_reset().bytes())
                 .expect("loads");
             let (us, um, reset) = (iri("us"), iri("um"), iri("reset"));

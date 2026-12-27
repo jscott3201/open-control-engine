@@ -3,6 +3,7 @@
 //! bounds pinned at the limit and one past it, duplicate keys, unknown and missing keys, a type
 //! other than the three, a string, `null`, object or list value, and a malformed connection.
 
+use crate::expected_error::expected;
 use oce_author::{
     ImportError, ImportErrorKind, ImportOptions, Imported, Limit, Literal, MAX_WIRE_BYTES,
     MAX_WIRE_DEPTH, MAX_WIRE_LIST_LEN, MAX_WIRE_STRING_BYTES, ParamValue, SourceForm, StrictJson,
@@ -80,9 +81,9 @@ fn a_parameter_value_that_is_not_a_number_or_a_boolean_is_refused() {
     for value in ["null", "{}", "[1]", "{\"member\": \"SimpleController.PI\"}"] {
         assert_eq!(
             kind(&document(value)),
-            ImportErrorKind::WrongShape {
+            expected!(ImportErrorKind::WrongShape {
                 key: "value".to_owned()
-            },
+            }),
             "{value}"
         );
     }
@@ -102,9 +103,9 @@ fn a_type_other_than_bool_real_and_int_is_refused() {
     let text = document("2").replacen("\"type\": \"real\"", "\"type\": 1", 1);
     assert_eq!(
         kind(&text),
-        ImportErrorKind::WrongShape {
+        expected!(ImportErrorKind::WrongShape {
             key: "type".to_owned()
-        }
+        })
     );
 }
 
@@ -163,19 +164,16 @@ fn unknown_and_missing_keys_are_refused_where_they_sit() {
             .map(|_| ())
             .expect_err("refused");
         let expected = if *code == "unknown-key" {
-            ImportErrorKind::UnknownKey {
+            expected!(ImportErrorKind::UnknownKey {
                 key: (*key).to_owned(),
-            }
+            })
         } else {
-            ImportErrorKind::MissingKey {
+            expected!(ImportErrorKind::MissingKey {
                 key: (*key).to_owned(),
-            }
+            })
         };
-        assert_eq!(
-            (error.kind, error.subject.as_str()),
-            (expected, *subject),
-            "{to}"
-        );
+        assert_eq!(error.kind, expected, "{to}");
+        assert_eq!(error.subject, *subject, "{to}");
     }
 }
 
@@ -209,17 +207,17 @@ fn a_value_of_the_wrong_json_shape_is_refused() {
         };
         assert_eq!(
             kind(&text),
-            ImportErrorKind::WrongShape {
+            expected!(ImportErrorKind::WrongShape {
                 key: key.to_owned()
-            },
+            }),
             "{to}"
         );
     }
     assert_eq!(
         kind("[]"),
-        ImportErrorKind::WrongShape {
+        expected!(ImportErrorKind::WrongShape {
             key: "document".to_owned()
-        }
+        })
     );
 }
 
@@ -241,14 +239,18 @@ fn the_strict_reader_refuses_what_serde_json_would_resolve() {
         document("2").replacen("\"name\": \"s\"", "\"name\": \"s\", \"name\": \"t\"", 1);
     assert_eq!(
         kind(&duplicate),
-        ImportErrorKind::NotStrictJson(StrictJson::DuplicateKey {
-            key: "name".to_owned()
+        expected!(ImportErrorKind::NotStrictJson {
+            0: expected!(StrictJson::DuplicateKey {
+                key: "name".to_owned()
+            })
         })
     );
     assert_eq!(
         kind(&document("9223372036854775808")),
-        ImportErrorKind::NotStrictJson(StrictJson::IntegerOutOfRange {
-            token: "9223372036854775808".to_owned()
+        expected!(ImportErrorKind::NotStrictJson {
+            0: expected!(StrictJson::IntegerOutOfRange {
+                token: "9223372036854775808".to_owned()
+            })
         })
     );
     for text in [
@@ -260,7 +262,10 @@ fn the_strict_reader_refuses_what_serde_json_would_resolve() {
         assert!(
             matches!(
                 kind(&text),
-                ImportErrorKind::NotStrictJson(StrictJson::Syntax { .. })
+                ImportErrorKind::NotStrictJson {
+                    0: StrictJson::Syntax { .. },
+                    ..
+                }
             ),
             "{text}"
         );
@@ -269,7 +274,9 @@ fn the_strict_reader_refuses_what_serde_json_would_resolve() {
     bytes[10] = 0xff;
     assert_eq!(
         import(&bytes).map(|_| ()).expect_err("refused").kind,
-        ImportErrorKind::NotStrictJson(StrictJson::NotUtf8 { offset: 10 })
+        expected!(ImportErrorKind::NotStrictJson {
+            0: expected!(StrictJson::NotUtf8 { offset: 10 })
+        })
     );
 }
 
@@ -278,17 +285,17 @@ fn the_size_bound_is_checked_before_parsing() {
     let over = vec![b' '; MAX_WIRE_BYTES + 1];
     assert_eq!(
         import(&over).map(|_| ()).expect_err("refused").kind,
-        ImportErrorKind::TooLarge {
+        expected!(ImportErrorKind::TooLarge {
             bytes: MAX_WIRE_BYTES + 1,
             limit: MAX_WIRE_BYTES
-        }
+        })
     );
     assert!(matches!(
         import(&vec![b' '; MAX_WIRE_BYTES])
             .map(|_| ())
             .expect_err("refused")
             .kind,
-        ImportErrorKind::NotStrictJson(_)
+        ImportErrorKind::NotStrictJson { .. }
     ));
 }
 
@@ -299,15 +306,17 @@ fn nesting_is_bounded_at_the_wire_depth() {
     let at_limit = document(&nested(MAX_WIRE_DEPTH - 5));
     assert_eq!(
         kind(&at_limit),
-        ImportErrorKind::WrongShape {
+        expected!(ImportErrorKind::WrongShape {
             key: "value".to_owned()
-        }
+        })
     );
     for k in [MAX_WIRE_DEPTH - 4, 200, 100_000] {
         assert_eq!(
             kind(&document(&nested(k))),
-            ImportErrorKind::LimitExceeded(Limit::Depth {
-                limit: MAX_WIRE_DEPTH
+            expected!(ImportErrorKind::LimitExceeded {
+                0: expected!(Limit::Depth {
+                    limit: MAX_WIRE_DEPTH
+                })
             }),
             "{k}"
         );
@@ -327,8 +336,10 @@ fn a_list_is_bounded_at_the_wire_list_length() {
     assert_eq!(read.sequence.blocks.len(), MAX_WIRE_LIST_LEN);
     assert_eq!(
         kind(&blocks(MAX_WIRE_LIST_LEN)),
-        ImportErrorKind::LimitExceeded(Limit::ListLength {
-            limit: MAX_WIRE_LIST_LEN
+        expected!(ImportErrorKind::LimitExceeded {
+            0: expected!(Limit::ListLength {
+                limit: MAX_WIRE_LIST_LEN
+            })
         })
     );
 }
@@ -345,8 +356,10 @@ fn a_string_is_bounded_at_the_wire_string_length() {
     assert!(import(with(MAX_WIRE_STRING_BYTES).as_bytes()).is_ok());
     assert_eq!(
         kind(&with(MAX_WIRE_STRING_BYTES + 1)),
-        ImportErrorKind::LimitExceeded(Limit::StringLength {
-            limit: MAX_WIRE_STRING_BYTES
+        expected!(ImportErrorKind::LimitExceeded {
+            0: expected!(Limit::StringLength {
+                limit: MAX_WIRE_STRING_BYTES
+            })
         })
     );
     // Measured after unescaping: 4,096 escaped bytes are 2,048 decoded ones.
@@ -364,8 +377,10 @@ fn a_string_is_bounded_at_the_wire_string_length() {
     );
     assert_eq!(
         kind(&long_key),
-        ImportErrorKind::LimitExceeded(Limit::StringLength {
-            limit: MAX_WIRE_STRING_BYTES
+        expected!(ImportErrorKind::LimitExceeded {
+            0: expected!(Limit::StringLength {
+                limit: MAX_WIRE_STRING_BYTES
+            })
         })
     );
 }

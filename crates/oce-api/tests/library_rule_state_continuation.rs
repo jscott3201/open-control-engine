@@ -528,7 +528,10 @@ fn restore_guards_refuse_advanced_and_foreign_targets_without_mutation() {
     let before = advanced.state_snapshot().unwrap().into_bytes();
     assert!(matches!(
         advanced.restore_state(&snapshot),
-        Err(OcError::State(EngineStateError::DurableTargetAdvanced))
+        Err(OcError::State {
+            0: EngineStateError::DurableTargetAdvanced,
+            ..
+        })
     ));
     assert_eq!(advanced.state_snapshot().unwrap().as_bytes(), before);
 
@@ -537,7 +540,10 @@ fn restore_guards_refuse_advanced_and_foreign_targets_without_mutation() {
     let before = foreign.state_snapshot().unwrap().into_bytes();
     assert!(matches!(
         foreign.restore_state(&snapshot),
-        Err(OcError::State(EngineStateError::ProgramMismatch { .. }))
+        Err(OcError::State {
+            0: EngineStateError::ProgramMismatch { .. },
+            ..
+        })
     ));
     let exported = advanced.program_manifest().unwrap();
     match exported.compare(&foreign.program_manifest().unwrap()) {

@@ -2,11 +2,11 @@
 //! decision 25 and "Error codes"): the class of an engine-refused frame, the cause of a replay
 //! that ended in an error, and the class of a refused parameter edit.
 //!
-//! Each table is a function with an exhaustive match where the source type allows one
-//! ([`oce_replay::EngineRefusal`] is a closed enum, so a new class does not build until it has a
-//! spelling here), and a pinned list constant; the facade's and replay's error types are
-//! `#[non_exhaustive]`, so their mappings end in the one documented catch-all. No spelling is a
-//! Rust variant name, and none moves when a variant is renamed.
+//! Each table is a function and a pinned list constant. The source types are
+//! `#[non_exhaustive]`, so every match has a last arm for a case this version does not name, and
+//! `oce-cli`'s `public_errors_and_reports` test holds that each case of `oce-replay` is named, in
+//! the match or in that test's list of the cases that share the last arm. No spelling is a Rust
+//! variant name, and none moves when a variant is renamed.
 
 use oce_api::ParamRefusalCause;
 use oce_replay::{EngineRefusal, ReplayError};
@@ -33,8 +33,9 @@ pub const REFERENCE_ENGINE_REFUSAL_CLASSES: &[&str] = ENGINE_REFUSAL_CLASSES
     .split_at(EngineRefusal::Numeric.tag() as usize)
     .0;
 
-/// The kebab-case class of an engine refusal (decision 25). Exhaustive: `EngineRefusal` is a
-/// closed enum, so this table is complete by construction.
+/// The kebab-case class of an engine refusal (decision 25), from [`ENGINE_REFUSAL_CLASSES`]. A
+/// class that a later `oce-replay` adds is `unclassified`; the one this version is built with has
+/// none.
 #[must_use]
 pub const fn engine_refusal_class(refusal: EngineRefusal) -> &'static str {
     match refusal {
@@ -49,6 +50,7 @@ pub const fn engine_refusal_class(refusal: EngineRefusal) -> &'static str {
         EngineRefusal::Run => "run",
         EngineRefusal::Numeric => "numeric",
         EngineRefusal::WarningStorage => "warning-storage",
+        _ => "unclassified",
     }
 }
 
@@ -59,7 +61,7 @@ pub(crate) fn replay_failure_cause(error: &ReplayError) -> &'static str {
         ReplayError::TraceTooLarge { .. } => "trace-too-large",
         ReplayError::OutputSetChanged { .. } => "output-set-changed",
         ReplayError::GridNotIncreasing { .. } => "grid-not-increasing",
-        ReplayError::Source(_) => "source",
+        ReplayError::Source { .. } => "source",
         // Everything `Replay::new` refuses, a facade setup call refused (`Engine`), and every
         // error the table does not name: the run could not be set up or continued.
         _ => "engine-setup",

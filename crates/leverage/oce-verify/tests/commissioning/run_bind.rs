@@ -46,7 +46,7 @@ fn explicit_quantities_bind_both_directions_before_and_after_normalization() {
             }
             let bytes = serde_json::to_vec(&source).unwrap();
             let mut engine = oce_api::Engine::new();
-            engine.load_cxf(&bytes).unwrap();
+            let _ = engine.load_cxf(&bytes).unwrap();
             let export = engine.export_cxf().unwrap();
             export.complete().unwrap();
             for doc in [bytes, export.bytes] {
@@ -504,7 +504,7 @@ fn qudt_readings_and_differences_bind_before_and_after_cxf_export() {
         .replace("\"S231:quantity\": \"TemperatureDifference\"",r#""http://qudt.org/schema/qudt/hasQuantityKind": {"@id":"http://qudt.org/vocab/quantitykind/TemperatureDifference"}"#);
     assert_eq!(source.matches("hasQuantityKind").count(), 3);
     let mut engine = oce_api::Engine::new();
-    engine.load_cxf(source.as_bytes()).unwrap();
+    let _ = engine.load_cxf(source.as_bytes()).unwrap();
     for doc in [source.into_bytes(), engine.export_cxf().unwrap().bytes] {
         for (reading, delta) in [("degC", "degC_delta"), ("degF", "degF_delta"), ("K", "K")] {
             let inputs = |absolute: &str, difference: &str| {

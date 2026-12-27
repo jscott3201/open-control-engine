@@ -1,6 +1,7 @@
 //! The typed builder: every refusal it can make without the catalog, and array element naming
 //! through `oce_api::param_element_name` (decision 15).
 
+use crate::expected_error::expected;
 use crate::support;
 
 use oce_author::{
@@ -26,14 +27,24 @@ fn the_builder_reproduces_the_worked_example() {
 fn builder_accepts_128_bytes_and_refuses_129_for_every_name_entry_point() {
     for length in [128, 129] {
         let name = "x".repeat(length);
-        let expected = (length == 129).then(|| BuildError::InvalidName {
-            name: name.clone(),
-            error: IdentifierError::TooLong(129),
-        });
         let input = Boundary::new(Identifier::unchecked(&name), SignalType::Real);
-        assert_eq!(SequenceBuilder::new(&name).err(), expected);
-        assert_eq!(builder().input(input).err(), expected);
-        assert_eq!(builder().block(&name, "CDL.Reals.Abs").err(), expected);
+        for error in [
+            SequenceBuilder::new(&name).err(),
+            builder().input(input).err(),
+            builder().block(&name, "CDL.Reals.Abs").err(),
+        ] {
+            if length == 128 {
+                assert_eq!(error, None);
+                continue;
+            }
+            assert_eq!(
+                error,
+                expected!(BuildError::InvalidName {
+                    name: name.clone(),
+                    error: expected!(IdentifierError::TooLong { 0: 129 }),
+                })
+            );
+        }
     }
 }
 
@@ -41,7 +52,7 @@ fn builder_accepts_128_bytes_and_refuses_129_for_every_name_entry_point() {
 fn malformed_and_duplicate_names_are_refused() {
     assert_eq!(
         SequenceBuilder::new("in").err(),
-        Some(BuildError::InvalidName {
+        expected!(BuildError::InvalidName {
             name: "in".to_owned(),
             error: IdentifierError::ReservedWord
         })
@@ -51,7 +62,7 @@ fn malformed_and_duplicate_names_are_refused() {
         b.clone()
             .parameter("a", SignalType::Real, Literal::Real(1.0))
             .err(),
-        Some(BuildError::DuplicateName {
+        expected!(BuildError::DuplicateName {
             name: "a".to_owned()
         })
     );
@@ -59,7 +70,7 @@ fn malformed_and_duplicate_names_are_refused() {
         b.clone()
             .input(Boundary::new(Identifier::unchecked("a"), SignalType::Real))
             .err(),
-        Some(BuildError::DuplicateName {
+        expected!(BuildError::DuplicateName {
             name: "a".to_owned()
         })
     );
@@ -70,14 +81,14 @@ fn malformed_and_duplicate_names_are_refused() {
                 SignalType::Real
             ))
             .err(),
-        Some(BuildError::InvalidName {
+        expected!(BuildError::InvalidName {
             name: "x.y".to_owned(),
-            error: IdentifierError::BadCharacter(1)
+            error: expected!(IdentifierError::BadCharacter { 0: 1 })
         })
     );
     assert_eq!(
         b.block("2b", "CDL.Reals.Abs").err(),
-        Some(BuildError::InvalidName {
+        expected!(BuildError::InvalidName {
             name: "2b".to_owned(),
             error: IdentifierError::BadStart
         })
@@ -88,7 +99,7 @@ fn malformed_and_duplicate_names_are_refused() {
 fn a_malformed_provenance_id_is_refused() {
     assert_eq!(
         builder().derived_from("none").err(),
-        Some(BuildError::InvalidProvenanceId {
+        expected!(BuildError::InvalidProvenanceId {
             id: "none".to_owned(),
             error: ProvenanceIdError::BadPrefix
         })
@@ -147,8 +158,8 @@ fn a_guarded_block_and_its_sparse_bounds_match_the_authored_declarations() {
     let port = PortBounds::new(support::id("y"), None, Some(Bound::Integer(2)));
     assert_eq!(
         builder().port_bounds("abs", port.clone()).err(),
-        Some(BuildError::UnknownBlock {
-            block: "abs".into()
+        expected!(BuildError::UnknownBlock {
+            block: "abs".to_owned()
         })
     );
     let model = builder()
@@ -178,7 +189,7 @@ fn neither_the_provenance_keyword_nor_the_cdl_extends_is_a_declared_name() {
     ] {
         assert_eq!(
             SequenceBuilder::new(name).err(),
-            Some(BuildError::InvalidName {
+            expected!(BuildError::InvalidName {
                 name: name.to_owned(),
                 error
             }),
@@ -186,7 +197,7 @@ fn neither_the_provenance_keyword_nor_the_cdl_extends_is_a_declared_name() {
         );
         assert_eq!(
             builder().block(name, "CDL.Reals.Abs").err(),
-            Some(BuildError::InvalidName {
+            expected!(BuildError::InvalidName {
                 name: name.to_owned(),
                 error
             }),
@@ -212,7 +223,7 @@ fn a_malformed_semantic_field_is_refused() {
     boundary.unit = Some(String::new());
     let error = builder().input(boundary).expect_err("refused");
     assert!(
-        matches!(error, BuildError::InvalidSemanticPoint { ref name, ref problem } if name == "u" && problem.starts_with("`unit`")),
+        matches!(error, BuildError::InvalidSemanticPoint { ref name, ref problem, .. } if name == "u" && problem.starts_with("`unit`")),
         "{error}"
     );
 }
@@ -221,7 +232,7 @@ fn a_malformed_semantic_field_is_refused() {
 fn assignments_need_a_declared_block_and_references_a_declared_parameter() {
     assert_eq!(
         builder().assign("nope", "k", Literal::Real(1.0)).err(),
-        Some(BuildError::UnknownBlock {
+        expected!(BuildError::UnknownBlock {
             block: "nope".to_owned()
         })
     );
@@ -230,15 +241,15 @@ fn assignments_need_a_declared_block_and_references_a_declared_parameter() {
         .expect("block");
     assert_eq!(
         b.clone().assign_ref("c", "k", "p").err(),
-        Some(BuildError::UnknownReference {
+        expected!(BuildError::UnknownReference {
             name: "p".to_owned()
         })
     );
     assert_eq!(
         b.clone().assign("c", "k.x", Literal::Real(1.0)).err(),
-        Some(BuildError::InvalidParameterName {
+        expected!(BuildError::InvalidParameterName {
             name: "k.x".to_owned(),
-            error: IdentifierError::BadCharacter(1)
+            error: expected!(IdentifierError::BadCharacter { 0: 1 })
         })
     );
     let b = b
@@ -285,7 +296,7 @@ fn array_elements_are_named_by_the_facade_template() {
                 .block("b", "CDL.Reals.MultiSum")
                 .and_then(|b| b.assign_element("b", template, indices, Literal::Real(1.0)))
                 .err(),
-            Some(BuildError::InvalidElementIndex {
+            expected!(BuildError::InvalidElementIndex {
                 template: template.to_owned(),
                 indices: indices.to_vec()
             })

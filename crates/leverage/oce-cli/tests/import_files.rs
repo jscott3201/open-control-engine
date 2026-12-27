@@ -50,7 +50,7 @@ fn refusal(run: &Run) -> Value {
 /// The oracle: the id the facade mints for `cxf` in a fresh engine.
 fn engine_id(cxf: &[u8]) -> String {
     let mut engine = Engine::new();
-    engine.load_cxf(cxf).expect("the document loads");
+    let _ = engine.load_cxf(cxf).expect("the document loads");
     engine
         .content_id()
         .expect("a loaded model has an id")

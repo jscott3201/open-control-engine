@@ -40,7 +40,12 @@
 //! peak per document byte. The comparison counter of `src/counted.rs` covers scans for stage 1,
 //! not for the importer.
 
+#[path = "../../../../tests/expected_error.rs"]
+mod expected_error;
+expected_error::comparable!(oce_author::ImportErrorKind);
+
 use allocation_counter::AllocationInfo;
+use expected_error::expected;
 use oce_api::MAX_CXF_BYTES;
 use oce_author::{ImportError, ImportErrorKind, ImportOptions, SourceForm, import_cxf};
 
@@ -151,15 +156,15 @@ fn a_giant_reference_list_is_refused_within_the_three_allocations_per_reference_
         assert!(document.len() <= MAX_CXF_BYTES, "{} bytes", document.len());
         let (info, refusal) = measured(&document);
         // Refused at the first reference, whatever follows it.
+        let refusal = refusal.expect("a refusal");
         assert_eq!(
-            refusal,
-            Some(ImportError::new(
-                SourceForm::Cxf,
-                ROOT,
-                ImportErrorKind::Unresolved {
-                    reference: format!("{ROOT}.p0"),
-                },
-            )),
+            (refusal.source, refusal.subject.as_str()),
+            (SourceForm::Cxf, ROOT)
+        );
+        let first = format!("{ROOT}.p0");
+        assert_eq!(
+            refusal.kind,
+            expected!(ImportErrorKind::Unresolved { reference: first }),
             "{count} references"
         );
         // Three per reference is the parse of its object: the one-entry map, its key and its

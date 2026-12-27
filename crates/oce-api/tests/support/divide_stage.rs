@@ -11,7 +11,7 @@ pub(crate) const PATHS: [&str; 3] = [
 
 pub(crate) fn loaded(mode: ExecutionMode) -> Engine {
     let mut engine = Engine::with_execution_mode(mode);
-    engine.load_cxf(MODEL).unwrap();
+    let _ = engine.load_cxf(MODEL).unwrap();
     engine
 }
 

@@ -30,7 +30,7 @@ const NON_FINITE: [u64; 6] = [
 
 fn loaded() -> Engine {
     let mut engine = Engine::new();
-    engine.load_cxf(MODEL).expect("fixture loads");
+    let _ = engine.load_cxf(MODEL).expect("fixture loads");
     assert_eq!(
         engine.non_finite_input_policy(),
         NonFiniteInputPolicy::Refuse
@@ -98,7 +98,7 @@ fn every_non_finite_real_is_refused_on_unbounded_bounded_and_fanned_out_inputs()
             for time in [0.0, 1.0, 1.0e9] {
                 let error = engine.prepare_frame(time, &frame).unwrap_err();
                 assert!(
-                    matches!(&error, OcError::InputNonFinite(path) if path == expected),
+                    matches!(&error, OcError::InputNonFinite { 0: path, .. } if path == expected),
                     "{bits:#018x} on {expected}: {error:?}"
                 );
                 assert_eq!(
@@ -130,26 +130,30 @@ fn refusal_names_the_first_canonical_non_finite_input_and_keeps_type_and_domain_
         both.rotate_left(1);
         assert!(matches!(
             engine.prepare_frame(1.0, &both),
-            Err(OcError::InputNonFinite(path)) if path == RESET
+            Err(OcError::InputNonFinite { 0: path, .. }) if path == RESET
         ));
     }
     // A type error on an earlier canonical input wins over a later non-finite value...
     let mut typed = entries(f64::NAN, 0.0, false, 2);
     typed[3] = (N, Value::Real(2.0));
-    assert!(matches!(engine.prepare_frame(1.0, &typed), Err(OcError::InputType(p)) if p == N));
+    assert!(
+        matches!(engine.prepare_frame(1.0, &typed), Err(OcError::InputType { 0: p, .. }) if p == N)
+    );
     // ...and on the same input the type check runs first (a non-Real carries no float).
     let mut same = entries(1.0, 0.0, false, 2);
     same[0] = (U, Value::Boolean(true));
-    assert!(matches!(engine.prepare_frame(1.0, &same), Err(OcError::InputType(p)) if p == U));
+    assert!(
+        matches!(engine.prepare_frame(1.0, &same), Err(OcError::InputType { 0: p, .. }) if p == U)
+    );
     // Non-finite precedes the domain check on a bounded input: -inf is also below its min.
     assert!(matches!(
         engine.prepare_frame(1.0, &entries(1.0, f64::NEG_INFINITY, false, 2)),
-        Err(OcError::InputNonFinite(p)) if p == RESET
+        Err(OcError::InputNonFinite { 0: p, .. }) if p == RESET
     ));
     // A finite out-of-domain value on an earlier input wins over a later non-finite one.
     assert!(matches!(
         engine.prepare_frame(1.0, &entries(f64::NAN, 11.0, false, 2)),
-        Err(OcError::InputDomain(p)) if p == RESET
+        Err(OcError::InputDomain { 0: p, .. }) if p == RESET
     ));
     // Time refusals still precede every value refusal.
     assert!(matches!(
@@ -301,7 +305,7 @@ fn a_run_that_saw_refusals_is_bit_identical_to_one_that_never_did() {
             ] {
                 assert!(matches!(
                     noisy.prepare_frame(*time, &corrupt),
-                    Err(OcError::InputNonFinite(_))
+                    Err(OcError::InputNonFinite { .. })
                 ));
                 assert!(noisy.prepare_frame(f64::from_bits(bits), frame).is_err());
             }
@@ -410,7 +414,7 @@ fn every_real_input_of_every_g36_fixture_refuses_every_non_finite_value() {
     let (mut models, mut real_inputs) = (0, 0);
     for path in paths {
         let mut engine = Engine::new();
-        engine
+        let _ = engine
             .load_cxf(&std::fs::read(&path).unwrap())
             .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
         models += 1;
@@ -434,7 +438,7 @@ fn every_real_input_of_every_g36_fixture_refuses_every_non_finite_value() {
                 assert!(
                     matches!(
                         engine.prepare_frame(0.0, &entries),
-                        Err(OcError::InputNonFinite(p)) if p == definition.path
+                        Err(OcError::InputNonFinite { 0: p, .. }) if p == definition.path
                     ),
                     "{}: {bits:#018x} on {}",
                     path.display(),

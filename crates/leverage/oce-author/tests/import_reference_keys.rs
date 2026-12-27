@@ -9,6 +9,7 @@
 use oce_author::{ImportError, ImportErrorKind, ImportOptions, SourceForm, import_cxf};
 use serde_json::{Map, Value as Json, json};
 
+use crate::expected_error::{Expected, expected};
 use crate::support::fixture;
 
 const ROOT: &str = "urn:oce:author:econ_enable";
@@ -24,11 +25,11 @@ fn import(doc: &Json) -> Result<(), ImportError> {
 }
 
 /// The refusal of `doc`, as (subject, kind).
-fn refusal(doc: &Json) -> (String, ImportErrorKind) {
+fn refusal(doc: &Json) -> ImportError {
     match import(doc) {
         Err(error) => {
             assert_eq!(error.source, SourceForm::Cxf);
-            (error.subject, error.kind)
+            error
         }
         Ok(()) => panic!("expected a refusal, but it imported"),
     }
@@ -54,13 +55,13 @@ fn reference<'a>(doc: &'a mut Json, owner: &str, slot: &str) -> &'a mut Map<Stri
     value.as_object_mut().expect("reference object")
 }
 
-fn wrong_shape(subject: &str, key: &str) -> (String, ImportErrorKind) {
-    (
-        subject.to_owned(),
-        ImportErrorKind::WrongShape {
+fn wrong_shape(subject: &str, key: &str) -> Expected<ImportError> {
+    expected!(ImportError {
+        subject: subject.to_owned(),
+        kind: expected!(ImportErrorKind::WrongShape {
             key: key.to_owned(),
-        },
-    )
+        })
+    })
 }
 
 #[test]
@@ -113,11 +114,9 @@ fn the_properties_the_importer_does_not_read_are_refused_whatever_they_reference
         ] {
             let mut doc = document();
             node(&mut doc, &format!("{ROOT}.hys")).insert(slot.into(), entry.clone());
-            assert_eq!(
-                refusal(&doc),
-                (format!("{ROOT}.hys"), kind.clone()),
-                "{slot}: {entry}"
-            );
+            let refused = refusal(&doc);
+            assert_eq!(refused.subject, format!("{ROOT}.hys"), "{slot}: {entry}");
+            assert_eq!(refused.kind, kind, "{slot}: {entry}");
         }
     }
 }

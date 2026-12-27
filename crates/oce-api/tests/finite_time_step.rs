@@ -23,7 +23,7 @@ fn just_above() -> f64 {
 
 fn loaded(bytes: &[u8]) -> Engine {
     let mut engine = Engine::new();
-    engine.load_cxf(bytes).expect("fixture loads");
+    let _ = engine.load_cxf(bytes).expect("fixture loads");
     engine
 }
 
@@ -56,7 +56,7 @@ fn real(frame: &CompletedFrame, index: usize) -> f64 {
 }
 
 fn out_of_range(error: &OcError, now: f64) -> bool {
-    matches!(error, OcError::TimeOutOfRange { now: n, limit }
+    matches!(error, OcError::TimeOutOfRange { now: n, limit, .. }
         if n.to_bits() == now.to_bits() && limit.to_bits() == MAX_FRAME_TIME_MAGNITUDE.to_bits())
 }
 
@@ -245,6 +245,6 @@ fn sampled_blocks_keep_their_own_stricter_representability() {
     // In range for the facade, still beyond what a 1 s sampled clock can index.
     assert!(matches!(
         engine.prepare_frame(1.0e300, &sampled_frame()),
-        Err(OcError::ModelTimeUnrepresentable { now }) if now.to_bits() == 1.0e300_f64.to_bits()
+        Err(OcError::ModelTimeUnrepresentable { now, .. }) if now.to_bits() == 1.0e300_f64.to_bits()
     ));
 }

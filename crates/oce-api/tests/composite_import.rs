@@ -67,7 +67,7 @@ fn authored_connector_iris_do_not_move_corpus_host_point_inventory() {
             .expect("UTF-8 fixture stem");
         let bytes = fs::read(&fixture).expect("read G36 fixture");
         let mut engine = Engine::new();
-        engine
+        let _ = engine
             .load_cxf(&bytes)
             .unwrap_or_else(|error| panic!("{fixture_name} loads: {error:?}"));
         for point in engine.io().to_vec() {

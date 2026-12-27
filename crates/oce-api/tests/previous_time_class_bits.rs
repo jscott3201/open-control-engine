@@ -618,7 +618,7 @@ fn bits(value: &Value) -> String {
 fn loaded(case: &Case, mode: ExecutionMode) -> Engine {
     let text = document(case);
     let mut engine = Engine::with_execution_mode(mode);
-    engine
+    let _ = engine
         .load_cxf(text.as_bytes())
         .unwrap_or_else(|error| panic!("{} loads: {error:?}\n{text}", case.name));
     engine
@@ -674,7 +674,7 @@ fn record_stretched(index: usize, case: &Case, mode: ExecutionMode, stretch: f64
     engine
         .set_param(&format!("{M}.b.{name}"), Value::Real(value))
         .unwrap_or_else(|error| panic!("{} sets {name}: {error:?}", case.name));
-    engine.resume().expect("resumes");
+    let _ = engine.resume().expect("resumes");
     run.time -= 4.0;
     run.frame(&mut engine, "resumed-first");
     run.frames(&mut engine, "resumed", 16);

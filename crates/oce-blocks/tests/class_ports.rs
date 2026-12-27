@@ -631,14 +631,6 @@ fn errors_render_their_cause() {
         ResolvedPortsError::NoLayout.to_string(),
         "the class declares no port layout"
     );
-    assert_eq!(
-        ResolvedPortsError::LayoutMismatch {
-            side: PortSide::Output,
-            resolved: 3
-        }
-        .to_string(),
-        "3 resolved output port(s) do not fit the class's declared connectors"
-    );
 }
 
 /// The 1-based indices a contract name carries after its base: `u_2_3` is `[2, 3]`, `y_4` is `[4]`.

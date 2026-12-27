@@ -18,6 +18,7 @@ use crate::blob_models;
 use crate::blob_peak_allocation::{
     WIDE_ACCEPTED_PEAK_RATIO, constant_with_bogus_inputs, wide_accepted_block,
 };
+use crate::expected_error::{Expected, expected};
 
 use std::mem::size_of;
 
@@ -97,7 +98,7 @@ fn core_cost_is_the_decoders_then_the_lists(
 fn facade_peak_is_within_the_decoders_or_the_result_bound(bytes: &[u8], what: &str) -> f64 {
     let (_, decoder_peak) = decoder_cost(bytes);
     let info = measure(|| {
-        inspect_blob(bytes).unwrap();
+        let _ = inspect_blob(bytes).unwrap();
     });
     let length = bytes.len() as f64;
     let bound = (decoder_peak as f64).max(FACADE_RESULT_RATIO * length);
@@ -206,15 +207,18 @@ fn a_summary_of_blobs_at_and_past_the_constructed_budget_holds_what_the_decoder_
         (
             "past the constructed budget",
             &past,
-            Some(BlobError::ConstructedTooLarge {
+            Some(expected!(BlobError::ConstructedTooLarge {
                 block: 4,
                 requested: MAX_CONSTRUCTED_WORDS as u64 + 4,
-            }),
+            })),
             LISTS_PAST_BUDGET,
         ),
     ] {
         let (_, _, refusal) = core_cost_is_the_decoders_then_the_lists(bytes, what);
-        assert_eq!(refusal, verdict, "{what}");
+        match verdict {
+            Some(ref verdict) => assert_eq!(&refusal, verdict, "{what}"),
+            None => assert_eq!(refusal, None, "{what}"),
+        }
         let (_, decoder_peak) = decoder_cost(bytes);
         let mut lists = (0, 0);
         let info = measure(|| lists = lists_cost(&inspect(bytes).unwrap()));
@@ -233,10 +237,10 @@ fn a_summary_of_blobs_at_and_past_the_constructed_budget_holds_what_the_decoder_
         assert_eq!(info.bytes_current, 0, "{what}");
         facade_peak_is_within_the_decoders_or_the_result_bound(bytes, what);
         let summary = inspect_blob(bytes).unwrap();
-        assert_eq!(
-            summary.decode_refusal, verdict,
-            "{what}: the facade's verdict"
-        );
+        match verdict {
+            Some(verdict) => assert_eq!(summary.decode_refusal, verdict, "{what}: the facade"),
+            None => assert_eq!(summary.decode_refusal, None, "{what}: the facade"),
+        }
     }
 }
 
@@ -251,12 +255,12 @@ fn a_summary_of_lone_table_corners_is_refused_before_any_table_is_built() {
     // #772 the decoder refuses the first such block before building it, and the summary with it.
     let past = time_tables(&["table_524288_2"; 64]).to_bytes();
     assert_eq!(past.len(), 4_003);
-    let refusal = BlobError::ElementOutsideShape {
+    let refusal = expected!(BlobError::ElementOutsideShape {
         block: 0,
         parameter: 0,
-    };
+    });
     let (_, _, verdict) = core_cost_is_the_decoders_then_the_lists(&past, "lone corners");
-    assert_eq!(verdict, Some(refusal));
+    assert_eq!(verdict, refusal);
     let info = measure(|| {
         let _ = inspect(&past);
     });
@@ -265,16 +269,16 @@ fn a_summary_of_lone_table_corners_is_refused_before_any_table_is_built() {
         "peak {} bytes for a 4,003-byte blob",
         info.bytes_max
     );
-    assert_eq!(inspect_blob(&past).unwrap().decode_refusal, Some(refusal));
+    assert_eq!(inspect_blob(&past).unwrap().decode_refusal, refusal);
 }
 
 /// Zero allocations in the core reader and in the facade for `bytes`, which both refuse with
 /// `refusal`.
-fn refused_without_allocating(bytes: &[u8], refusal: Option<BlobError>, what: &str) {
+fn refused_without_allocating(bytes: &[u8], refusal: Option<Expected<BlobError>>, what: &str) {
     let mut found = None;
     let core = measure(|| found = inspect(bytes).err());
     assert!(found.is_some(), "{what}: the core reader summarised");
-    if refusal.is_some() {
+    if let Some(refusal) = refusal {
         assert_eq!(found, refusal, "{what}");
     }
     assert_eq!(core.count_total, 0, "{what}: the core reader allocated");
@@ -282,7 +286,7 @@ fn refused_without_allocating(bytes: &[u8], refusal: Option<BlobError>, what: &s
     let facade = measure(|| {
         found = match inspect_blob(bytes) {
             Ok(_) => None,
-            Err(OcError::Blob(error)) => Some(error),
+            Err(OcError::Blob { 0: error, .. }) => Some(error),
             Err(other) => panic!("a refusal that is not OcError::Blob: {other:?}"),
         };
     });
@@ -321,7 +325,7 @@ fn a_hostile_class_table_is_refused_before_anything_is_sized_by_its_count() {
     assert!(bytes.len() >= 15 * count as usize);
     refused_without_allocating(
         &bytes,
-        Some(BlobError::UnknownClass { class: 0 }),
+        Some(expected!(BlobError::UnknownClass { class: 0 })),
         "200,000 unregistered classes",
     );
 
@@ -333,9 +337,9 @@ fn a_hostile_class_table_is_refused_before_anything_is_sized_by_its_count() {
     image.classes[last].0.push(b'~');
     refused_without_allocating(
         &image.to_bytes(),
-        Some(BlobError::UnknownClass {
+        Some(expected!(BlobError::UnknownClass {
             class: u32::try_from(last).unwrap(),
-        }),
+        })),
         "the last class unregistered",
     );
 }
@@ -370,10 +374,10 @@ fn a_class_index_outside_the_table_on_the_last_of_many_blocks_allocates_nothing(
     image.instances[count - 1].class = 1;
     refused_without_allocating(
         &image.to_bytes(),
-        Some(BlobError::InstanceMismatch {
+        Some(expected!(BlobError::InstanceMismatch {
             block: u32::try_from(count - 1).unwrap(),
             field: InstanceField::ClassIndex,
-        }),
+        })),
         "the last block's class index",
     );
 }
@@ -419,7 +423,7 @@ fn the_longest_instance_list_stays_within_the_documented_ratios() {
     let (decoder, lists, refusal) = core_cost_is_the_decoders_then_the_lists(&bytes, "instances");
     assert_eq!(
         refusal,
-        Some(BlobError::InstanceMismatch {
+        expected!(BlobError::InstanceMismatch {
             block: 0,
             field: InstanceField::OutputArity
         })

@@ -212,7 +212,7 @@ fn import(doc: &Json) -> Result<usize, CxfError> {
 /// Every diagnostic of a resolver refusal, each checked to carry no invisible character as it is.
 fn refusal(doc: &Json) -> Vec<Diagnostic> {
     let diags = match import(doc) {
-        Err(CxfError::Validation(diags)) => diags,
+        Err(CxfError::Validation { 0: diags, .. }) => diags,
         other => panic!("expected a refusal, got {other:?}"),
     };
     for diag in &diags {
@@ -547,7 +547,7 @@ fn visible_and_private_use_terms_still_load() {
                 let outcome = import(&with(base(), node, term, fallback.clone()));
                 if text.contains(char::is_whitespace) {
                     let diags = match outcome {
-                        Err(CxfError::Validation(diags)) => diags,
+                        Err(CxfError::Validation { 0: diags, .. }) => diags,
                         other => panic!("{node} {term} {text:?}: {other:?}"),
                     };
                     assert_eq!(diags.len(), 1, "{diags:?}");

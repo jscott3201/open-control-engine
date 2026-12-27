@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use oce_api::{ClassPortsError, DiagCode, Diagnostic, Value, class_ports};
+use oce_api::{ClassPortsBudget, ClassPortsError, DiagCode, Diagnostic, Value, class_ports};
 
 use super::{EngineFinding, backticked, engine_finding};
 use crate::counted::Counted;
@@ -136,31 +136,52 @@ fn a_diagnostic_naming_a_withheld_assignment_is_dropped() {
 }
 
 #[test]
-fn a_constructed_word_crossing_ends_the_pass_at_the_block() {
-    // The facade tests reach the real limit. Inject its typed refusal here rather
-    // than building millions of individual matrix assignments in a Sequence.
-    let mut findings = crate::validate::Findings::default();
-    let block = Block::new(Identifier::unchecked("gain"), "CDL.Reals.MatrixGain");
-    let probe = Err(ClassPortsError::ConstructedWordsExceeded {
-        attempted: 4_194_305,
-        limit: 4_194_304,
-    });
+fn each_crossed_budget_of_the_facade_ends_the_pass_at_the_block() {
+    // Both refusals are real ones. One block is wider than the port budget. For the word budget,
+    // each of 32 blocks takes 131,072 words for its port kinds and is refused for its ports, which
+    // gives no word back, so the next block crosses it.
+    let mut budget = ClassPortsBudget::default();
+    let mut max = |nin| budget.resolve("CDL.Reals.MultiMax", &[("nin", Value::Integer(nin))]);
+    for _ in 0..32 {
+        max(1_048_576).unwrap_err();
+    }
+    let words = max(1).unwrap_err();
+    let ports = ClassPortsBudget::default()
+        .resolve("CDL.Reals.MultiMax", &[("nin", Value::Integer(65_536))])
+        .unwrap_err();
     assert!(matches!(
-        super::map_probe(&block, 7, &BTreeSet::new(), probe, &mut findings),
-        Err(super::Exhausted)
+        (&words, &ports),
+        (
+            ClassPortsError::ConstructedWordsExceeded { .. },
+            ClassPortsError::ScalarPortsExceeded { .. }
+        )
     ));
-    let findings = findings.finish();
-    assert_eq!(findings.len(), 1);
-    let f = &findings[0];
-    assert_eq!(f.code, "resource-limit-exceeded");
-    assert_eq!(f.anchor, Anchor::Block(7, None));
-    assert_eq!(f.subject, "gain");
-    assert_eq!(f.origin, crate::Origin::Author);
-    assert_eq!(f.severity, crate::Severity::Error);
-    assert_eq!(
-        f.detail,
-        "block `gain`: constructed blocks require 4194305 words through this block (limit 4194304)"
-    );
+    for (error, detail) in [
+        (
+            words,
+            "block `max`: constructed blocks require 4194305 words through this block (limit 4194304)",
+        ),
+        (
+            ports,
+            "block `max`: resolved inputs and outputs total 65537 scalar ports through this block (limit 65536)",
+        ),
+    ] {
+        let mut findings = crate::validate::Findings::default();
+        let block = Block::new(Identifier::unchecked("max"), "CDL.Reals.MultiMax");
+        assert!(matches!(
+            super::map_probe(&block, 7, &BTreeSet::new(), Err(error), &mut findings),
+            Err(super::Exhausted)
+        ));
+        let findings = findings.finish();
+        assert_eq!(findings.len(), 1);
+        let f = &findings[0];
+        assert_eq!(f.code, "resource-limit-exceeded");
+        assert_eq!(f.anchor, Anchor::Block(7, None));
+        assert_eq!(f.subject, "max");
+        assert_eq!(f.origin, crate::Origin::Author);
+        assert_eq!(f.severity, crate::Severity::Error);
+        assert_eq!(f.detail, detail);
+    }
 }
 
 #[test]

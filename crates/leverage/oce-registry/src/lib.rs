@@ -24,6 +24,7 @@ macro_rules! refusals {
     ($($name:ident => $code:literal, $detail:literal;)*) => {
         /// Closed registry findings and errors. Transport and publication belong to the caller.
         #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+        #[non_exhaustive]
         pub enum Refusal {
             $(#[doc = $detail] $name,)*
         }

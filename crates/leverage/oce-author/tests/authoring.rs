@@ -24,6 +24,23 @@ use std::path::Path;
 
 mod support;
 
+#[path = "../../../../tests/expected_error.rs"]
+mod expected_error;
+expected_error::comparable!(
+    oce_author::BuildError,
+    oce_author::EmitError,
+    oce_author::EvidenceError,
+    oce_author::IdentifierError,
+    oce_author::ImportError,
+    oce_author::ImportErrorKind,
+    oce_author::Limit,
+    oce_author::PrintError,
+    oce_author::ProvenanceIdError,
+    oce_author::RecordFault,
+    oce_author::StrictJson,
+    oce_author::WireError,
+);
+
 mod array_extent;
 mod boundary_bounds;
 mod builder_errors;

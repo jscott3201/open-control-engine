@@ -299,6 +299,7 @@ impl UnitSide {
 pub enum UnitError {
     /// Both sides have a unit, the two spellings differ and `units/v1` does not list the pair
     /// from the device's to the CDL's.
+    #[non_exhaustive]
     UnknownPair {
         /// The device's unit, as an excerpt.
         from: String,
@@ -307,6 +308,7 @@ pub enum UnitError {
     },
     /// One side has a unit and the other none. A missing unit is never assumed to be the other
     /// side's.
+    #[non_exhaustive]
     OneSided {
         /// The side that has the unit.
         side: UnitSide,
@@ -315,6 +317,7 @@ pub enum UnitError {
     },
     /// A unit is the empty string: written, but naming no unit. The device side is reported when
     /// both are empty.
+    #[non_exhaustive]
     EmptyUnit {
         /// The side whose unit is empty.
         side: UnitSide,
@@ -322,6 +325,7 @@ pub enum UnitError {
     /// A finite reading whose converted value is not finite: its magnitude is beyond `f64::MAX`,
     /// positive or negative. Only a pair whose factor is above one can overflow, and only for a
     /// reading beyond about ±1e305.
+    #[non_exhaustive]
     Overflow {
         /// The device's unit, as the table spells it.
         from: &'static str,
@@ -335,6 +339,7 @@ pub enum UnitError {
     /// turn a 2 °F adjustment into 256.48 K. The device side needs a difference unit,
     /// `degF_delta` or `degC_delta` (owner ruling, 2026-11-21). Decided at bind (#662), where
     /// the port's quantity is known.
+    #[non_exhaustive]
     AbsoluteForDifference {
         /// The device's unit, as the table spells it.
         from: &'static str,
@@ -345,6 +350,7 @@ pub enum UnitError {
     /// declared quantity is `ThermodynamicTemperature`: a reading converted without its offset
     /// would be 255 K too cold. The device side needs `degF` or `degC` (owner ruling,
     /// 2026-11-21). Decided at bind, where the port's quantity is known.
+    #[non_exhaustive]
     DifferenceForAbsolute {
         /// The device's unit, as the table spells it.
         from: &'static str,
@@ -354,6 +360,7 @@ pub enum UnitError {
     /// A mapping's `cdl.unit` that is not the unit the sequence port declares: the identity
     /// rule and every row trust `cdl.unit` to be the engine's unit (owner ruling, 2026-11-21).
     /// A unit on one side only disagrees; no unit on either side agrees. Decided at bind.
+    #[non_exhaustive]
     PortUnitMismatch {
         /// The mapping's `cdl.unit`, as an excerpt; `None` when the mapping writes none.
         mapping: Option<String>,

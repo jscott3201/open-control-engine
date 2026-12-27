@@ -456,13 +456,15 @@ fn a_refused_period_is_printed_as_bits_without_std() {
     let error = Executable::from_blob_declared(&declared, None)
         .err()
         .unwrap();
-    assert_eq!(
-        error,
-        oce_graph::blob::BlobError::FramePeriodMismatch {
-            recorded: Some(period),
-            requested: None,
-        }
-    );
+    let oce_graph::blob::BlobError::FramePeriodMismatch {
+        recorded,
+        requested,
+        ..
+    } = error
+    else {
+        panic!("{error:?}");
+    };
+    assert_eq!((recorded, requested), (Some(period), None));
     let shown = if cfg!(feature = "std") {
         "FramePeriod(10.0)".to_owned()
     } else {

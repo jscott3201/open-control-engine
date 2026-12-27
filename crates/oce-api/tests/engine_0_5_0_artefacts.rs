@@ -24,6 +24,7 @@
 //!   two recipe frames, captured on tag `v0.5.0` (commit `713cbe5`) with the recipe
 //!   `state_old_layout.rs` records. It carries the version field, and the field says 0.5.0.
 
+use crate::expected_error::expected;
 use oce_api::{EngineStateError, EngineStateSnapshot, EngineVersion, OcError};
 use oce_graph::blob::{BlobError, ENGINE_VERSION, Executable, FORMAT_VERSION, decode};
 // The snapshot byte helpers are declared once in this binary, by `state_old_layout`.
@@ -40,7 +41,9 @@ use crate::state_old_layout::snapshot_with_manifest::{
 /// The versions of an `EngineVersionMismatch`, as `(found, expected)`; any other outcome fails.
 fn version_refusal(bytes: &[u8]) -> (EngineVersion, EngineVersion) {
     match EngineStateSnapshot::from_bytes(bytes) {
-        Err(EngineStateError::EngineVersionMismatch { found, expected }) => (found, expected),
+        Err(EngineStateError::EngineVersionMismatch {
+            found, expected, ..
+        }) => (found, expected),
         Err(other) => panic!("expected EngineVersionMismatch, got {other:?}"),
         Ok(_) => panic!("a snapshot of release 0.5.0 was accepted"),
     }
@@ -84,20 +87,20 @@ fn release_0_5_0_blob_is_refused_by_its_engine_version() {
     assert_ne!(ENGINE_0_5_0, ENGINE_VERSION);
     assert_eq!(
         decode(RELEASE_0_5_0).err(),
-        Some(BlobError::EngineVersionMismatch {
+        expected!(BlobError::EngineVersionMismatch {
             found: ENGINE_0_5_0,
             expected: ENGINE_VERSION,
         })
     );
     assert!(matches!(
         Executable::from_blob(RELEASE_0_5_0),
-        Err(BlobError::EngineVersionMismatch { found, expected })
+        Err(BlobError::EngineVersionMismatch { found, expected, .. })
             if found == ENGINE_0_5_0 && expected == ENGINE_VERSION
     ));
     // The facade's summary reader refuses it the same way: it describes no other version's bytes.
     assert!(matches!(
         oce_api::inspect_blob(RELEASE_0_5_0),
-        Err(oce_api::OcError::Blob(BlobError::EngineVersionMismatch { found, expected }))
+        Err(oce_api::OcError::Blob { 0: BlobError::EngineVersionMismatch { found, expected, .. }, .. })
             if found == ENGINE_0_5_0 && expected == ENGINE_VERSION
     ));
 }
@@ -233,7 +236,7 @@ fn release_0_5_0_blob_damaged_after_its_version_field_is_still_refused_by_its_ve
     ] {
         assert_eq!(
             decode(&bytes).err(),
-            Some(BlobError::EngineVersionMismatch {
+            expected!(BlobError::EngineVersionMismatch {
                 found: ENGINE_0_5_0,
                 expected: ENGINE_VERSION,
             }),
@@ -287,7 +290,13 @@ fn host_restore_path_stops_at_decode_for_the_release_0_5_0_snapshot() {
     let mut target = delay_target();
     let loaded = target.state_snapshot().unwrap().into_bytes();
     match restore_from_bytes(&mut target, &release_0_5_0_snapshot()) {
-        Err(OcError::State(EngineStateError::EngineVersionMismatch { found, expected })) => {
+        Err(OcError::State {
+            0:
+                EngineStateError::EngineVersionMismatch {
+                    found, expected, ..
+                },
+            ..
+        }) => {
             assert_eq!((found, expected), (ENGINE_0_5_0, ENGINE_VERSION));
         }
         other => panic!("expected EngineVersionMismatch, got {other:?}"),
@@ -329,7 +338,9 @@ fn release_0_5_0_snapshot_with_only_its_version_bytes_edited_fails_its_trailer_t
     let mut edited = release_0_5_0_snapshot();
     edited[VERSION_FIELD].copy_from_slice(&version_field(ENGINE_VERSION));
     match EngineStateSnapshot::from_bytes(&edited) {
-        Err(EngineStateError::IntegrityMismatch { expected, found }) => assert_eq!(
+        Err(EngineStateError::IntegrityMismatch {
+            expected, found, ..
+        }) => assert_eq!(
             (expected, found),
             (computed_trailer(&edited), trailer(&edited))
         ),

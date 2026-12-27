@@ -14,6 +14,7 @@ pub enum VocabError {
     /// The document starts with a byte-order mark.
     ByteOrderMark,
     /// The document is larger than [`crate::MAX_VOCAB_BYTES`].
+    #[non_exhaustive]
     TooLarge {
         /// The document size in bytes.
         bytes: usize,
@@ -22,6 +23,7 @@ pub enum VocabError {
     },
     /// The document is not JSON of the closed shape: a syntax error, an unknown, missing or
     /// repeated key, a `null`, a wrong type or an unknown enumerator.
+    #[non_exhaustive]
     Json {
         /// One-based line of the refusal.
         line: usize,
@@ -31,11 +33,13 @@ pub enum VocabError {
         detail: String,
     },
     /// `format` is not [`crate::VOCAB_FORMAT`].
+    #[non_exhaustive]
     UnsupportedFormat {
         /// The format the document declares.
         format: u32,
     },
     /// A string is longer than [`crate::MAX_VOCAB_STRING_BYTES`].
+    #[non_exhaustive]
     StringTooLong {
         /// Where the string is.
         path: String,
@@ -45,22 +49,26 @@ pub enum VocabError {
         limit: usize,
     },
     /// A string carries a control character (C0, DEL or C1), a line break included.
+    #[non_exhaustive]
     ControlCharacter {
         /// Where the string is.
         path: String,
     },
     /// A string starts or ends with white space.
+    #[non_exhaustive]
     SurroundingWhitespace {
         /// Where the string is.
         path: String,
     },
     /// A string that must say something is empty: a class path, a name, a note's text or
     /// evidence, a curated description, a field of `source`.
+    #[non_exhaustive]
     EmptyField {
         /// Where the string is.
         path: String,
     },
     /// A connector's `dims` is not 0 (scalar), 1 (vector) or 2 (matrix).
+    #[non_exhaustive]
     InvalidDims {
         /// Where the value is.
         path: String,
@@ -68,12 +76,14 @@ pub enum VocabError {
         dims: u8,
     },
     /// A commit or digest in `source` is not lowercase hexadecimal of the expected length.
+    #[non_exhaustive]
     InvalidSource {
         /// The field (`buildings_commit`, `modelica_json_commit` or `sha256`).
         field: &'static str,
     },
     /// The document parses but is not the canonical spelling of what it says: a key out of
     /// order, different white space or escapes, a `\r\n` line ending, a missing final newline.
+    #[non_exhaustive]
     NotCanonical {
         /// One-based line where the document first differs from its canonical rewrite; the
         /// last line when the document only lacks its final newline.
@@ -81,12 +91,14 @@ pub enum VocabError {
     },
 
     /// A class path appears twice in one file.
+    #[non_exhaustive]
     DuplicateClass {
         /// The class path.
         class: String,
     },
     /// A connector or parameter name appears twice in one generated class, or a curated class
     /// describes one subject twice.
+    #[non_exhaustive]
     DuplicateSubject {
         /// The class path.
         class: String,
@@ -94,12 +106,14 @@ pub enum VocabError {
         subject: String,
     },
     /// `curated.json` names a class `generated.json` does not have.
+    #[non_exhaustive]
     UnknownClass {
         /// The class path.
         class: String,
     },
     /// A curated description or note names a subject that is not a connector or parameter of
     /// its class (a note's class-level subject is the empty string).
+    #[non_exhaustive]
     UnknownSubject {
         /// The class path.
         class: String,
@@ -108,6 +122,7 @@ pub enum VocabError {
     },
     /// A curated description names a subject whose generated description is not empty. Curation
     /// is additive in v1 (design note decision 6): it never replaces generated text.
+    #[non_exhaustive]
     CuratedReplacesGenerated {
         /// The class path.
         class: String,
@@ -115,17 +130,20 @@ pub enum VocabError {
         subject: String,
     },
     /// A curated class is out of the generated (catalog) order.
+    #[non_exhaustive]
     CuratedOutOfOrder {
         /// The first class path that is out of order.
         class: String,
     },
     /// A curated class carries neither a description nor a note.
+    #[non_exhaustive]
     EmptyCuratedClass {
         /// The class path.
         class: String,
     },
     /// A connector or parameter has no description after the merge: the generated one is empty
     /// and `curated.json` supplies none.
+    #[non_exhaustive]
     Undescribed {
         /// The class path.
         class: String,
@@ -135,6 +153,7 @@ pub enum VocabError {
 
     /// The vocabulary names a class, a parameter or a named-class connector the facade's catalog
     /// does not have, or lists it out of the catalog's order (`subject` is empty for a class).
+    #[non_exhaustive]
     NotInCatalog {
         /// The class path.
         class: String,
@@ -143,6 +162,7 @@ pub enum VocabError {
     },
     /// The facade's catalog has an authorable class, a parameter or a named-class connector the
     /// vocabulary lacks (`subject` is empty for a class).
+    #[non_exhaustive]
     MissingFromVocabulary {
         /// The class path.
         class: String,

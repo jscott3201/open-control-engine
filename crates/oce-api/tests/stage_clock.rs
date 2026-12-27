@@ -47,11 +47,14 @@ fn a_downstream_assertion_warns_only_on_the_accepted_retry() {
         .bytes;
     let mut reference = Executable::from_blob(&bytes).unwrap();
     let mut checked = CheckedExecutable::from_blob(&bytes).unwrap();
-    let error = FrameRefusal::ModelTimeUnrepresentable { now: P };
-    assert_eq!(reference.execute_frame(P, input, &Silent), Err(error));
+    let error = reference.execute_frame(P, input, &Silent).unwrap_err();
+    assert!(matches!(
+        error,
+        FrameRefusal::ModelTimeUnrepresentable { now: P, .. }
+    ));
     assert_eq!(
-        checked.execute_frame(P, input, &Silent),
-        Err(CheckedFrameError::Admission(error))
+        checked.execute_frame(P, input, &Silent).map_err(admission),
+        Err(error)
     );
     assert_eq!(
         reference.execute_frame(P + 2.0, input, &oce_blocks::NoopDiagnostics),
@@ -82,7 +85,7 @@ fn refuse(engine: &mut Engine, t: f64) {
             engine.execute_slots(&slots, t, &[]).err(),
         ] {
             assert!(
-                matches!(error,Some(OcError::ModelTimeUnrepresentable { now }) if now.to_bits()==t.to_bits()),
+                matches!(error,Some(OcError::ModelTimeUnrepresentable { now, .. }) if now.to_bits()==t.to_bits()),
                 "{error:?}"
             );
         }
@@ -163,6 +166,14 @@ fn ties_refuse_across_continuations_then_the_next_odd_clock_fires_once() {
     }
 }
 
+/// The refusal of a time by the clock, in the form that the reference mode has.
+fn admission(error: CheckedFrameError) -> FrameRefusal {
+    match error {
+        CheckedFrameError::Admission { 0: refusal, .. } => refusal,
+        other => panic!("expected a refused admission, got {other:?}"),
+    }
+}
+
 struct Silent;
 impl oce_blocks::Diagnostics for Silent {
     fn warn(&self, _: &str, _: u32, _: oce_blocks::RuntimeWarningCode, _: &str, _: f64) {
@@ -177,7 +188,7 @@ fn both_blob_modes_preserve_the_entire_image_and_retry_after_word_import() {
         .unwrap()
         .bytes;
     macro_rules! run {
-        ($ty:ty,$wrap:expr,$t:expr,$prefix:expr,$restore:expr) => {{
+        ($ty:ty,$admission:expr,$t:expr,$prefix:expr,$restore:expr) => {{
             let t: f64 = $t;
             let mut blob = <$ty>::from_blob(&bytes).unwrap();
             let mut control = <$ty>::from_blob(&bytes).unwrap();
@@ -197,16 +208,16 @@ fn both_blob_modes_preserve_the_entire_image_and_retry_after_word_import() {
                 }
             }
             let before = blob.decoded().state.clone();
-            let refusal = FrameRefusal::ModelTimeUnrepresentable { now: t };
             for inputs in [
                 &[][..],
                 &[Value::Real(0.0)],
                 &[Value::Real(0.8)],
                 &[Value::Real(f64::NAN)],
             ] {
-                assert_eq!(
-                    blob.execute_frame(t, inputs, &Silent),
-                    Err(($wrap)(refusal))
+                let refusal = blob.execute_frame(t, inputs, &Silent).map_err($admission);
+                assert!(
+                    matches!(refusal, Err(FrameRefusal::ModelTimeUnrepresentable { now, .. }) if now == t),
+                    "{refusal:?}"
                 );
                 assert_eq!(blob.sequence(), control.sequence());
                 assert_eq!(blob.time(), control.time());
@@ -231,13 +242,7 @@ fn both_blob_modes_preserve_the_entire_image_and_retry_after_word_import() {
     for t in [P, -P - 4.0] {
         for (prefix, restore) in [(false, false), (true, false), (true, true)] {
             run!(Executable, std::convert::identity, t, prefix, restore);
-            run!(
-                CheckedExecutable,
-                CheckedFrameError::Admission,
-                t,
-                prefix,
-                restore
-            );
+            run!(CheckedExecutable, admission, t, prefix, restore);
         }
     }
 }

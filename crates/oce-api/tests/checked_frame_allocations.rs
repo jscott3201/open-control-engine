@@ -5,7 +5,7 @@ use oce_api::{Engine, EngineOptions, ExecutionMode, FramePeriod, OcError, Value}
 #[test]
 fn a_warn_then_fault_storm_and_a_warmed_slot_frame_allocate_nothing() {
     let mut checked = Engine::with_execution_mode(ExecutionMode::Checked);
-    checked
+    let _ = checked
         .load_cxf(include_bytes!(
             "../../../tests/fixtures/checked_execution/divide_stage.jsonld"
         ))
@@ -48,7 +48,7 @@ fn a_window_that_joins_history_under_a_declared_period_allocates_only_its_warnin
     options.execution_mode = ExecutionMode::Checked;
     options.frame_period = Some(FramePeriod::from_seconds(60.0).unwrap());
     let mut engine = Engine::with_options(options);
-    engine
+    let _ = engine
         .load_cxf(include_bytes!("fixtures/moving_window_count.jsonld"))
         .unwrap();
     let slots = engine.frame_slots().unwrap();

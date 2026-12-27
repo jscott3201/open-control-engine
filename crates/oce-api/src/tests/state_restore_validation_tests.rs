@@ -159,7 +159,7 @@ fn a_latch_precedes_checked_numeric_validation_of_an_overflowing_deadline() {
         .replace("\"0.3\"", "\"1.7976931348623157e308\"")
         .replace("\"0.35\"", "\"5.0e291\"");
     let mut source = Engine::with_execution_mode(crate::ExecutionMode::Reference);
-    source.load_cxf(doc.as_bytes()).unwrap();
+    let _ = source.load_cxf(doc.as_bytes()).unwrap();
     let slots = source.frame_slots().unwrap();
     source
         .execute_slots(&slots, 4e307, &[Value::Real(0.0)])
@@ -175,7 +175,7 @@ fn a_latch_precedes_checked_numeric_validation_of_an_overflowing_deadline() {
     assert_eq!((latched.words[6], latched.words[13]), (0, 1));
 
     let mut target = Engine::with_execution_mode(crate::ExecutionMode::Checked);
-    target.load_cxf(doc.as_bytes()).unwrap();
+    let _ = target.load_cxf(doc.as_bytes()).unwrap();
     let clean = target.checkpoint().unwrap();
     assert!(matches!(target.restore_checkpoint(&latched),
         Err(OcError::State(EngineStateError::InvalidBlockState { block, detail }))
@@ -197,7 +197,7 @@ fn a_latched_checkpoint_fails_at_the_first_bad_slot_without_rewinding() {
     ] {
         for t in [-1e300_f64, 1e300] {
             let mut source = Engine::with_execution_mode(mode);
-            source.load_cxf(doc).unwrap();
+            let _ = source.load_cxf(doc).unwrap();
             let slots = source.frame_slots().unwrap();
             source
                 .execute_slots(&slots, 0.0, &[Value::Real(0.0)])
@@ -215,7 +215,7 @@ fn a_latched_checkpoint_fails_at_the_first_bad_slot_without_rewinding() {
             let quiet_snapshot = source.state_snapshot().unwrap();
             for durable in [false, true] {
                 let mut resumed = Engine::with_execution_mode(mode);
-                resumed.load_cxf(doc).unwrap();
+                let _ = resumed.load_cxf(doc).unwrap();
                 if durable {
                     resumed.restore_state(&quiet_snapshot).unwrap();
                 } else {
@@ -258,7 +258,7 @@ fn a_latched_checkpoint_fails_at_the_first_bad_slot_without_rewinding() {
             // A public checkpoint is opaque. Start with a valid one and substitute the old
             // words, first both slots, then just the second.
             let mut target = Engine::with_execution_mode(mode);
-            target.load_cxf(doc).unwrap();
+            let _ = target.load_cxf(doc).unwrap();
             let target_slots = target.frame_slots().unwrap();
             target
                 .execute_slots(&target_slots, 10.0, &[Value::Real(0.3)])
@@ -428,7 +428,7 @@ fn a_snapshot_from_before_clr_was_stored_clears_once_after_restore_then_follows_
         matches!(value, Value::Boolean(true))
     };
     let mut engine = Engine::new();
-    engine
+    let _ = engine
         .load_cxf(negated_sample_latch_document().as_bytes())
         .unwrap();
     advance(&mut engine, 0.0, &[]).unwrap();
@@ -552,7 +552,7 @@ fn resigned_future_first_order_history_refuses_durable_restore_atomically() {
 /// the frame-time limit existed (or forged) would carry it. Capture itself does not police time.
 fn engine_at_forced_clock(time: f64) -> Engine {
     let mut engine = Engine::new();
-    engine
+    let _ = engine
         .load_cxf(include_bytes!(
             "../../tests/fixtures/legacy_frame_add.jsonld"
         ))
@@ -577,7 +577,7 @@ fn restore_refuses_a_clock_beyond_the_frame_time_limit_and_accepts_the_limit() {
         let snapshot = source.state_snapshot().unwrap();
         let checkpoint = source.checkpoint().unwrap();
         let mut target = Engine::new();
-        target
+        let _ = target
             .load_cxf(include_bytes!(
                 "../../tests/fixtures/legacy_frame_add.jsonld"
             ))
@@ -605,7 +605,7 @@ fn restore_refuses_a_clock_beyond_the_frame_time_limit_and_accepts_the_limit() {
     for time in [limit, -limit] {
         let snapshot = engine_at_forced_clock(time).state_snapshot().unwrap();
         let mut target = Engine::new();
-        target
+        let _ = target
             .load_cxf(include_bytes!(
                 "../../tests/fixtures/legacy_frame_add.jsonld"
             ))

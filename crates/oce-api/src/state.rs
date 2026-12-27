@@ -35,6 +35,7 @@ pub(crate) use crate::state_snapshot::StatePortability as Portability;
 pub enum EngineStateError {
     /// A structurally valid continuation contained non-finite live numeric state.
     #[error("numeric restore fault at {}: {fault}", crate::error::display_subject(.subject.as_deref()))]
+    #[non_exhaustive]
     Numeric {
         /// Authored IRI of the instance, when present.
         subject: Option<std::sync::Arc<str>>,
@@ -57,6 +58,7 @@ pub enum EngineStateError {
     /// [`OcError::State`] (issue #817), so a model that loads is eligible
     /// for a durable snapshot.
     #[error("model is ineligible for state capture at '{subject}': {detail}")]
+    #[non_exhaustive]
     IneligibleModel {
         /// First block, connector, enum, or parameter that makes capture ineligible.
         subject: String,
@@ -70,6 +72,7 @@ pub enum EngineStateError {
     /// program whose `String` parameter a host has lengthened, and a resume with a text too long
     /// to have a length in the format.
     #[error("state snapshot or program manifest is {actual_bytes} bytes; maximum is {max_bytes}")]
+    #[non_exhaustive]
     SnapshotTooLarge {
         /// Actual encoded or supplied byte count.
         actual_bytes: u64,
@@ -78,6 +81,7 @@ pub enum EngineStateError {
     },
     /// The fixed header names an unsupported wire-format revision.
     #[error("unsupported format revision {revision} of a state snapshot or program manifest")]
+    #[non_exhaustive]
     UnsupportedFormat {
         /// Unsupported revision from the byte stream.
         revision: u32,
@@ -89,6 +93,7 @@ pub enum EngineStateError {
         .found.major, .found.minor, .found.patch,
         .expected.major, .expected.minor, .expected.patch
     )]
+    #[non_exhaustive]
     EngineVersionMismatch {
         /// The six version bytes of the header, as major, minor and patch.
         found: EngineVersion,
@@ -100,6 +105,7 @@ pub enum EngineStateError {
     #[error(
         "malformed or non-canonical state snapshot or program manifest at byte {offset}: {detail}"
     )]
+    #[non_exhaustive]
     MalformedSnapshot {
         /// Byte offset where validation first proves the problem.
         offset: u64,
@@ -110,6 +116,7 @@ pub enum EngineStateError {
     #[error(
         "integrity mismatch in a state snapshot or program manifest: expected {expected}, found {found}"
     )]
+    #[non_exhaustive]
     IntegrityMismatch {
         /// Checksum recomputed from the stream.
         expected: u128,
@@ -126,6 +133,7 @@ pub enum EngineStateError {
         "frame periods differ: the state's is {}, the target engine's is {}",
         period_text(.snapshot), period_text(.target)
     )]
+    #[non_exhaustive]
     FramePeriodMismatch {
         /// The period of the snapshot or the checkpoint, `None` when none was declared.
         snapshot: Option<FramePeriod>,
@@ -138,6 +146,7 @@ pub enum EngineStateError {
     /// The identities say that the programs differ and not where. The comparison of their manifests
     /// names the first difference ([`crate::ProgramManifest::compare`]).
     #[error("state belongs to program {snapshot}, target is program {target}")]
+    #[non_exhaustive]
     ProgramMismatch {
         /// The program the snapshot or the checkpoint was taken in.
         snapshot: Box<NamedProgram>,
@@ -150,6 +159,7 @@ pub enum EngineStateError {
     /// A restore returns it too for bytes that claim the target's program and do not have its
     /// shape: another placement, value count or value type. No engine writes such bytes.
     #[error("incompatible execution at '{subject}': snapshot={snapshot}, target={target}")]
+    #[non_exhaustive]
     IncompatibleExecution {
         /// First named manifest subject that differs.
         subject: String,
@@ -162,6 +172,7 @@ pub enum EngineStateError {
     #[error(
         "target-bound state snapshot requires {snapshot_arch}/{snapshot_os}, target is {target_arch}/{target_os}"
     )]
+    #[non_exhaustive]
     TargetDomainMismatch {
         /// Architecture encoded by the snapshot.
         snapshot_arch: String,
@@ -174,6 +185,7 @@ pub enum EngineStateError {
     },
     /// The buffer a host lent for a snapshot is shorter than the snapshot. Nothing was written.
     #[error("snapshot buffer is {given} bytes; the snapshot takes {needed}")]
+    #[non_exhaustive]
     BufferTooSmall {
         /// The snapshot's length ([`crate::EngineCheckpoint::snapshot_len`]).
         needed: usize,
@@ -188,6 +200,7 @@ pub enum EngineStateError {
     NotPristine,
     /// A block state region violates its class-specific invariant.
     #[error("invalid state for block '{block}': {detail}")]
+    #[non_exhaustive]
     InvalidBlockState {
         /// Stable block key rendered for diagnostics.
         block: String,
@@ -386,7 +399,7 @@ impl Engine {
     /// use oce_api::Engine;
     /// # fn main() -> Result<(), oce_api::OcError> {
     /// let mut engine = Engine::new();
-    /// engine.load_cxf(include_bytes!("../tests/fixtures/legacy_frame_add.jsonld"))?;
+    /// let _ = engine.load_cxf(include_bytes!("../tests/fixtures/legacy_frame_add.jsonld"))?;
     /// let length = engine.state_snapshot_len()?;
     /// assert_eq!(engine.state_snapshot()?.as_bytes().len(), length);
     /// # Ok(())

@@ -587,7 +587,7 @@ fn a_spelling_written_twice_on_one_node_is_refused_as_any_repeated_key_is() {
         1,
     );
     let diags = match oce_cxf::import_cxf(twice.as_bytes(), &oce_cxf::ResolveOptions::default()) {
-        Err(oce_cxf::CxfError::Validation(diags)) => diags,
+        Err(oce_cxf::CxfError::Validation { 0: diags, .. }) => diags,
         other => panic!("expected a refusal, got {other:?}"),
     };
     assert_eq!(

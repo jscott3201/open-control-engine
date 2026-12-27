@@ -23,15 +23,21 @@ fn refused(document: &[u8]) -> Vec<(DiagCode, Option<String>, String)> {
     let mut engine = Engine::new();
     let error = engine.load_cxf(document).expect_err("refused");
     assert!(
-        matches!(error, OcError::Cxf(CxfError::Validation(_))),
+        matches!(
+            error,
+            OcError::Cxf {
+                0: CxfError::Validation { .. },
+                ..
+            }
+        ),
         "{error:?}"
     );
     let parsed = match oce_cxf::parse_document(document) {
-        Err(CxfError::Validation(diagnostics)) => diagnostics,
+        Err(CxfError::Validation { 0: diagnostics, .. }) => diagnostics,
         other => panic!("the parse refuses it: {:?}", other.map(|_| ())),
     };
     assert_eq!(error.diagnostics(), parsed.as_slice());
-    engine.load_cxf(MODEL.as_bytes()).expect("the model loads");
+    let _ = engine.load_cxf(MODEL.as_bytes()).expect("the model loads");
     parsed
         .iter()
         .map(|d| {
@@ -92,7 +98,11 @@ fn a_modeled_key_written_twice_is_still_the_parse_error_it_was() {
         r#""S231:unit": "K", "S231:unit": "K","#,
     );
     let error = Engine::new().load_cxf(&document).expect_err("refused");
-    let OcError::Cxf(CxfError::Json(parse)) = &error else {
+    let OcError::Cxf {
+        0: CxfError::Json { 0: parse, .. },
+        ..
+    } = &error
+    else {
         panic!("a parse error: {error:?}");
     };
     assert!(

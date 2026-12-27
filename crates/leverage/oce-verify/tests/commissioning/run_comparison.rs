@@ -470,5 +470,5 @@ fn an_envelope_that_gives_no_result_is_compare_refused_with_the_comparisons_code
     );
     assert_eq!(error.path(), Some("urn:verify:plant#top.TSet"));
     // With the default work bound the same spec compares.
-    commission(&spec, &run_inputs(&[]), &CommissionOptions::default()).expect("compares");
+    let _ = commission(&spec, &run_inputs(&[]), &CommissionOptions::default()).expect("compares");
 }

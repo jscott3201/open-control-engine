@@ -40,12 +40,12 @@ use crate::state_wire::{DecodeBudget, Reader, Writer};
 /// use oce_api::{Engine, EngineStateError, ProgramManifest};
 /// # fn main() -> Result<(), oce_api::OcError> {
 /// let mut engine = Engine::new();
-/// engine.load_cxf(include_bytes!("../tests/fixtures/legacy_frame_add.jsonld"))?;
+/// let _ = engine.load_cxf(include_bytes!("../tests/fixtures/legacy_frame_add.jsonld"))?;
 /// let stored = engine.program_manifest()?.as_bytes().to_vec();
 ///
 /// // Later, another program is loaded, and a snapshot of the first one does not fit it.
 /// let mut other = Engine::new();
-/// other.load_cxf(include_bytes!("../tests/fixtures/frame_delay.jsonld"))?;
+/// let _ = other.load_cxf(include_bytes!("../tests/fixtures/frame_delay.jsonld"))?;
 /// let was = ProgramManifest::from_bytes(&stored)?;
 /// assert!(matches!(
 ///     was.compare(&other.program_manifest()?),

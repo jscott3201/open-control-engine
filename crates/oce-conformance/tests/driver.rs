@@ -125,7 +125,7 @@ fn config_with_indicator(signal: &str) -> VerifyConfig {
 
 fn indicator_output_paths() -> (String, String) {
     let mut engine = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
-    engine.load_cxf(FREE_ADD.as_bytes()).expect("fixture loads");
+    let _ = engine.load_cxf(FREE_ADD.as_bytes()).expect("fixture loads");
     let indicators = engine
         .io()
         .iter()
@@ -240,7 +240,7 @@ fn incomplete_reference_inputs_refuse_in_both_cadences() {
             },
         );
         assert!(
-            matches!(result, Err(DriverError::Engine(OcError::FrameMissingInput(ref path))) if path == U2),
+            matches!(result, Err(DriverError::UnmappedInput(ref path)) if path == U2),
             "missing determinants must refuse before comparison: {result:?}"
         );
     }
@@ -404,7 +404,7 @@ fn driver_errors_surface_facade_unknown_point_before_any_silent_trace() {
     let err = drive_trace(FREE_ADD.as_bytes(), &config, &reference)
         .expect_err("unknown output must propagate as a typed facade error");
     assert!(
-        matches!(err, DriverError::Engine(OcError::UnknownPoint(point))
+        matches!(err, DriverError::Engine(OcError::UnknownPoint { 0: point, .. })
         if point == "http://example.org#DriverAdd.noSuchOutput")
     );
 }
@@ -417,7 +417,7 @@ fn model_load_failure_has_distinct_stage() {
         &uniform_reference(),
     )
     .expect_err("malformed CXF must fail while loading the model");
-    assert!(matches!(err, DriverError::Load(OcError::Cxf(_))));
+    assert!(matches!(err, DriverError::Load(OcError::Cxf { .. })));
 }
 
 #[test]
@@ -438,11 +438,8 @@ fn uniform_bad_step_returns_the_typed_engine_stage_error() {
             comparison: ComparisonMode::Funnel,
         },
     )
-    .expect_err("step <= 0 must be a typed facade Load error");
-    assert!(matches!(
-        bad_step,
-        DriverError::Engine(OcError::Load { .. })
-    ));
+    .expect_err("step <= 0 must be a typed driver error");
+    assert!(matches!(bad_step, DriverError::InvalidStep(0.0)));
 }
 
 #[test]

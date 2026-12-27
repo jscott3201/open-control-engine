@@ -17,8 +17,8 @@ mod scenarios;
 use fixtures::{Frames, columnar_with_missing, load, path_specs};
 use oce_api::{Engine, NonFiniteInputPolicy, NumericKind, NumericOrigin, OcError, Value};
 use oce_replay::{
-    ColumnMap, FrameStatus, InputMap, MissingPolicy, OnRefusal, Progress, RefusalCause, RefusalRow,
-    Replay, ReplayOptions, TimeBase, Trace, TraceColumn,
+    ColumnMap, FrameStatus, InputMap, MissingPolicy, OnRefusal, Progress, RefusalCause, Replay,
+    ReplayOptions, TimeBase, Trace, TraceColumn,
 };
 
 const FIXTURE: &str = "generic_time_suppression";
@@ -53,7 +53,7 @@ fn run_refusals(mut check: impl FnMut(&Engine, bool)) {
     ];
     for scheduled in [false, true] {
         let mut engine = Engine::new();
-        engine
+        let _ = engine
             .load_cxf(include_bytes!(
                 "../../../../tests/fixtures/determinism/stage_holds.jsonld"
             ))
@@ -131,28 +131,40 @@ fn reals(trace: &Trace, slot: usize) -> Vec<f64> {
     }
 }
 
-fn missing_tzon(frame: u64) -> RefusalRow {
-    RefusalRow {
-        frame,
-        cause: RefusalCause::MissingInput {
-            slot: 1,
-            path: TZON.to_owned(),
-        },
+/// A frame refused for a missing input: the frame, the input's slot and its path.
+type Missing = (u64, usize, String);
+
+fn missing_tzon(frame: u64) -> Missing {
+    (frame, 1, TZON.to_owned())
+}
+
+fn missing(frame: u64, cause: &RefusalCause) -> Missing {
+    match cause {
+        RefusalCause::MissingInput { slot, path, .. } => (frame, *slot, path.clone()),
+        other => panic!("expected a missing input at frame {frame}, got {other:?}"),
+    }
+}
+
+/// Every refused frame of `trace`, each for a missing input.
+fn refused(trace: &Trace) -> Vec<Missing> {
+    let rows = trace.refusals().iter();
+    rows.map(|row| missing(row.frame, &row.cause)).collect()
+}
+
+/// The missing input that stopped a run.
+fn stopped(progress: &Progress) -> Missing {
+    match progress {
+        Progress::Stopped { frame, cause } => missing(*frame, cause),
+        other => panic!("expected a stopped run, got {other:?}"),
     }
 }
 
 #[test]
 fn refuse_stops_on_the_first_missing_frame() {
     let (progress, trace) = run_pair(MissingPolicy::Refuse, OnRefusal::Stop);
-    assert_eq!(
-        progress,
-        Progress::Stopped {
-            frame: 2,
-            cause: missing_tzon(2).cause
-        }
-    );
+    assert_eq!(stopped(&progress), missing_tzon(2));
     assert_eq!(trace.status(), [0, 0, 3]);
-    assert_eq!(trace.refusals(), [missing_tzon(2)]);
+    assert_eq!(refused(&trace), [missing_tzon(2)]);
     assert!(
         trace.substitution_mask().is_none(),
         "no policy can substitute"
@@ -166,7 +178,7 @@ fn refuse_and_continue_records_every_refused_frame() {
     let (progress, trace) = run_pair(MissingPolicy::Refuse, OnRefusal::RecordAndContinue);
     assert_eq!(progress, Progress::Done { frames: 6 });
     assert_eq!(trace.status(), [0, 0, 3, 3, 0, 0]);
-    assert_eq!(trace.refusals(), [missing_tzon(2), missing_tzon(3)]);
+    assert_eq!(refused(&trace), [missing_tzon(2), missing_tzon(3)]);
     // Refused rows carry zero bits in the output columns.
     let TraceColumn::Boolean(out) = &trace.outputs()[0].1 else {
         panic!("generic_time_suppression's output is a Boolean");
@@ -183,13 +195,7 @@ fn hold_last_holds_within_max_age_and_refuses_beyond_it() {
         // frame 2's *substituted* value would be age 1 and pass: the refusal proves it is not.
         match on_refusal {
             OnRefusal::Stop => {
-                assert_eq!(
-                    progress,
-                    Progress::Stopped {
-                        frame: 3,
-                        cause: missing_tzon(3).cause
-                    }
-                );
+                assert_eq!(stopped(&progress), missing_tzon(3));
                 assert_eq!(trace.status(), [0, 0, 1, 3]);
             }
             OnRefusal::RecordAndContinue => {
@@ -198,7 +204,7 @@ fn hold_last_holds_within_max_age_and_refuses_beyond_it() {
                 assert_eq!(reals(&trace, 1), [290.0, 291.0, 291.0, 0.0, 294.0, 295.0]);
             }
         }
-        assert_eq!(trace.refusals(), [missing_tzon(3)]);
+        assert_eq!(refused(&trace), [missing_tzon(3)]);
         assert_eq!(trace.mask_width(), 1);
         let mask = trace.substitution_mask().unwrap();
         assert_eq!(&mask[..4], [0, 0, 0b10, 0]);
@@ -308,7 +314,7 @@ fn every_status_has_the_exact_status_column_mask_and_refusal_rows() {
         .refusals()
         .iter()
         .map(|r| match &r.cause {
-            RefusalCause::MissingInput { slot, path: p } => {
+            RefusalCause::MissingInput { slot, path: p, .. } => {
                 assert_eq!(p, &path(*slot));
                 (r.frame, Some(*slot))
             }
@@ -316,6 +322,7 @@ fn every_status_has_the_exact_status_column_mask_and_refusal_rows() {
                 assert!(message.contains("uRetDam_max"), "{message}");
                 (r.frame, None)
             }
+            other => panic!("unexpected cause {other:?}"),
         })
         .collect();
     assert_eq!(
@@ -385,7 +392,7 @@ fn reference_columnar_replay_treats_missing_cells_separately_from_infinity_admis
             .iter()
             .map(|r| match &r.cause {
                 RefusalCause::MissingInput { slot, .. } => *slot,
-                RefusalCause::Engine { .. } => panic!("NaN reached the engine"),
+                other => panic!("not a missing input: {other:?}"),
             })
             .collect();
         let slot_of = |suffix: &str| {
@@ -470,11 +477,9 @@ fn reference_csv_replay_treats_blank_na_and_nan_as_missing_and_applies_admission
             .unwrap();
         let inf = if non_finite == Refuse { 4 } else { 0 };
         assert_eq!(trace.status(), [0, 3, 3, 3, 3, inf, 0], "{non_finite:?}");
-        assert!(
-            trace.refusals()[..4]
-                .iter()
-                .all(|r| r.cause == missing_tzon(r.frame).cause)
-        );
+        for row in &trace.refusals()[..4] {
+            assert_eq!(missing(row.frame, &row.cause), missing_tzon(row.frame));
+        }
     }
 }
 
@@ -511,30 +516,34 @@ fn check_boundary_refusal_and_retry(
     let error = control
         .execute_slots(&slots, 0.0, &[finite[0].clone(), Value::Real(infinity)])
         .unwrap_err();
-    let OcError::Numeric { fault, subject } = &error else {
+    let OcError::Numeric { fault, subject, .. } = &error else {
         panic!("expected a numeric refusal, got {error:?}");
     };
     assert_eq!(fault.kind, kind);
-    assert_eq!(fault.origin, NumericOrigin::BoundaryInput { slot: 1 });
+    assert!(
+        matches!(fault.origin, NumericOrigin::BoundaryInput { slot: 1, .. }),
+        "{fault:?}"
+    );
     assert_eq!(subject.as_deref(), Some(TZON));
     assert_eq!(
         control.state_snapshot().unwrap().as_bytes(),
         before.as_bytes()
     );
-    assert_eq!(
-        trace.refusals(),
-        [RefusalRow {
-            frame: 0,
-            cause: RefusalCause::Engine {
-                refusal: oce_replay::EngineRefusal::Numeric,
-                message: error.to_string(),
-                numeric: Some(oce_replay::NumericRefusal {
-                    subject: subject.clone(),
-                    fault: *fault,
-                }),
-            }
-        }]
-    );
+    let [row] = trace.refusals() else {
+        panic!("expected one refused frame, got {:?}", trace.refusals());
+    };
+    assert_eq!(row.frame, 0);
+    let RefusalCause::Engine {
+        refusal: oce_replay::EngineRefusal::Numeric,
+        message,
+        numeric: Some(numeric),
+        ..
+    } = &row.cause
+    else {
+        panic!("expected a numeric refusal, got {row:?}");
+    };
+    assert_eq!(*message, error.to_string());
+    assert_eq!((&numeric.subject, &numeric.fault), (subject, fault));
     assert_eq!(
         control
             .execute_slots(&slots, 1.0, &finite)
@@ -615,26 +624,15 @@ fn an_expired_hold_refuses_the_frame_even_when_another_input_skips_it() {
         let mut replay = Replay::new(engine, map, source, options).unwrap();
         let progress = replay.advance(100).unwrap();
         let (_, trace) = replay.finish();
-        let tset = RefusalCause::MissingInput {
-            slot: 0,
-            path: "http://example.org#g36.source.generic_time_suppression.TSet".to_owned(),
-        };
-        assert_eq!(
-            trace.refusals()[0],
-            RefusalRow {
-                frame: 2,
-                cause: tset.clone()
-            }
+        let tset = (
+            2,
+            0,
+            "http://example.org#g36.source.generic_time_suppression.TSet".to_owned(),
         );
+        assert_eq!(refused(&trace)[0], tset);
         match on_refusal {
             OnRefusal::Stop => {
-                assert_eq!(
-                    progress,
-                    Progress::Stopped {
-                        frame: 2,
-                        cause: tset
-                    }
-                );
+                assert_eq!(stopped(&progress), tset);
                 assert_eq!(trace.status(), [0, 0, 3]);
             }
             OnRefusal::RecordAndContinue => {

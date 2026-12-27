@@ -4,6 +4,9 @@
 //! them, the unit cross-check against the vendored Modelica sources, and the curated notes and
 //! the rendered parameter ranges held against the engine.
 
+#[path = "../../../../../tests/expected_error.rs"]
+mod expected_error;
+expected_error::comparable!(oce_vocab::VocabError);
 mod generator;
 mod support;
 mod widths;

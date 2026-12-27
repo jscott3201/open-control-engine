@@ -4,14 +4,16 @@
 use std::sync::Arc;
 
 use oce_api::{
-    ExecutionMode, NumericExpression, NumericKind, NumericOrigin, NumericPass, NumericSite,
+    ExecutionMode, NonFiniteInputPolicy, NumericExpression, NumericKind, NumericOrigin,
+    NumericPass, NumericSite,
 };
-use oce_replay::{EngineRefusal, Trace};
+use oce_replay::{EngineRefusal, RefusalCause, Trace};
 
 use super::{
     CheckedRefusal, CheckedRun, ExecutionModes, checked_json, execution_mode_name, modes_json,
 };
 use crate::checked_run::tests::traces;
+use crate::refused_replay::replay;
 
 const RATIO: &[u8] = include_bytes!("../tests/fixtures/subjects/ratio_alarm.cxf.json");
 
@@ -110,11 +112,17 @@ fn with_fault(kind: NumericKind, origin: NumericOrigin, subject: Option<&str>) -
 
 #[test]
 fn every_value_pass_and_site_has_its_own_word() {
-    let block = |pass, site| NumericOrigin::Block {
-        index: 7,
-        class: "CDL.Reals.PID",
-        pass,
-        site,
+    let refused = refusal().numeric.expect("a numeric refusal").fault.origin;
+    let block = |named_pass, named_site| {
+        let mut origin = refused;
+        let NumericOrigin::Block {
+            index, pass, site, ..
+        } = &mut origin
+        else {
+            panic!("expected a refusal in a block, got {origin:?}");
+        };
+        (*index, *pass, *site) = (7, named_pass, named_site);
+        origin
     };
     for (kind, value) in [
         (NumericKind::Nan, "nan"),
@@ -154,17 +162,24 @@ fn every_value_pass_and_site_has_its_own_word() {
 
 #[test]
 fn a_boundary_or_unnamed_refusal_leaves_out_what_the_engine_did_not_give() {
-    let boundary = with_fault(
-        NumericKind::Nan,
-        NumericOrigin::BoundaryInput { slot: 2 },
-        Some("urn:x#top.u"),
-    );
-    assert_eq!(boundary.site().as_deref(), Some("boundary input 2"));
+    let trace = replay(0.0, &[[f64::INFINITY, 1.0]], |options| {
+        options.non_finite = NonFiniteInputPolicy::Admit;
+    })
+    .unwrap();
+    let RefusalCause::Engine {
+        numeric: Some(numeric),
+        ..
+    } = &trace.refusals()[0].cause
+    else {
+        panic!("expected a numeric refusal, got {:?}", trace.refusals());
+    };
+    let boundary = with_fault(NumericKind::Nan, numeric.fault.origin, Some("urn:x#top.u"));
+    assert_eq!(boundary.site().as_deref(), Some("boundary input 0"));
     assert_eq!((boundary.block(), boundary.block_index()), (None, None));
     assert_eq!(boundary.pass(), None);
     assert_eq!(
         boundary.to_string(),
-        "t = 180 s (tick 3), numeric: nan at urn:x#top.u, boundary input 2"
+        "t = 180 s (tick 3), numeric: nan at urn:x#top.u, boundary input 0"
     );
     let mut plain = refusal();
     plain.numeric = None;

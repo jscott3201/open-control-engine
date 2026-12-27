@@ -32,9 +32,11 @@ fn both_sides_count_and_all_routes_report_the_first_excess_port() {
         expected
     );
     let options = EmitOptions::new();
-    assert!(matches!(emit(&seq, &options), Err(EmitError::Invalid(fs)) if fs == expected));
     assert!(
-        matches!(emit_validated(&seq, &options), Err(EmitError::Invalid(fs)) if fs == expected)
+        matches!(emit(&seq, &options), Err(EmitError::Invalid { 0: fs, .. }) if fs == expected)
+    );
+    assert!(
+        matches!(emit_validated(&seq, &options), Err(EmitError::Invalid { 0: fs, .. }) if fs == expected)
     );
     let mut located = validate_text(&text).unwrap();
     assert_eq!(located, validate_text_author_side(&text).unwrap());

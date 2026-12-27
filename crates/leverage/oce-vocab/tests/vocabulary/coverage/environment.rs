@@ -25,9 +25,9 @@ fn atmospheric_pressure_is_a_parameter_not_an_input() {
     let error = super::refused(|g| super::generated_class(g, path).parameters.clear());
     assert_eq!(
         error,
-        super::VocabError::UnknownSubject {
-            class: path.into(),
-            subject: "pAtm".into()
-        }
+        crate::expected_error::expected!(super::VocabError::UnknownSubject {
+            class: path.to_owned(),
+            subject: "pAtm".to_owned()
+        })
     );
 }

@@ -77,14 +77,15 @@
 //! }
 //!
 //! // `/` always yields a Real, so this is a Real comparison however it is spelt.
-//! assert_eq!(
-//!     eval_str("4 / 2 == 2", &Empty).unwrap_err(),
-//!     ExprError::UnsupportedEquality {
+//! assert!(matches!(
+//!     eval_str("4 / 2 == 2", &Empty),
+//!     Err(ExprError::UnsupportedEquality {
 //!         op: BinOp::Eq,
 //!         left: "Real",
 //!         right: "Integer",
-//!     }
-//! );
+//!         ..
+//!     })
+//! ));
 //! let Ok(EvalResult::Scalar(same)) = eval_str("4 == 2 * 2", &Empty) else {
 //!     panic!("two Integers compare");
 //! };
@@ -575,24 +576,29 @@ pub trait Scope {
 pub enum ExprError {
     /// Parser-entry or AST nesting exceeded [`MAX_NESTING_DEPTH`].
     #[error("expression nesting exceeds the supported depth ({limit})")]
+    #[non_exhaustive]
     NestingTooDeep {
         /// The supported nesting limit.
         limit: usize,
     },
     /// AST construction would exceed [`MAX_EXPR_NODES`].
     #[error("expression exceeds the supported node count ({limit})")]
+    #[non_exhaustive]
     ExpressionTooLarge {
         /// The supported AST node limit.
         limit: usize,
     },
     /// A parse failure with a human-readable detail.
     #[error("expression parse error: {0}")]
+    #[non_exhaustive]
     Parse(String),
     /// A function outside the §7.7.2 table (and §7.3 whitelist) appeared in a binding (R9).
     #[error("unsupported function in binding: {0}")]
+    #[non_exhaustive]
     UnsupportedFunction(String),
     /// A referenced identifier was not in scope.
     #[error("unknown identifier: {0}")]
+    #[non_exhaustive]
     UnknownIdent(String),
     /// An enumeration reference names a known enumeration or constant package by a path other
     /// than its canonical class path (`Foo.SimpleController.PD`, `SimpleController.PD`; issue
@@ -601,6 +607,7 @@ pub enum ExprError {
         "enumeration `{written}` is not a canonical class path; write `{canonical}.{}`",
         expected_member(canonical, member)
     )]
+    #[non_exhaustive]
     NonCanonicalEnumeration {
         /// The class path as written, before the member.
         written: String,
@@ -611,12 +618,14 @@ pub enum ExprError {
     },
     /// A domain violation, e.g. `sqrt` of a negative value (R10.4) or integer overflow.
     #[error("domain error: {0}")]
+    #[non_exhaustive]
     DomainError(&'static str),
     /// Division by zero in `div`/`mod`/`rem`.
     #[error("division by zero")]
     DivisionByZero,
     /// An operator or built-in was applied to an operand of the wrong type (no implicit coercion).
     #[error("type error: expected {expected}, found {found}")]
+    #[non_exhaustive]
     TypeError {
         /// The operand type the operator/built-in required.
         expected: &'static str,
@@ -640,6 +649,7 @@ pub enum ExprError {
          compare two Integers, or two values of one enumeration type",
         equality_symbol(*op)
     )]
+    #[non_exhaustive]
     UnsupportedEquality {
         /// The operator as written: [`BinOp::Eq`] or [`BinOp::Ne`].
         op: BinOp,
@@ -659,6 +669,7 @@ pub enum ExprError {
     #[error(
         "expression too expensive: evaluation exceeds the supported work budget ({limit} units)"
     )]
+    #[non_exhaustive]
     ExpressionTooExpensive {
         /// The budget that ran out: [`MAX_EVAL_FUEL`] for one evaluation, or the shared budget
         /// of an enclosing [`with_eval_budget`] call when that is what was exhausted.
@@ -669,6 +680,7 @@ pub enum ExprError {
     /// before any allocation; `count` reports the requested element count (saturated at
     /// `u128::MAX` when even `u128` cannot hold it, e.g. `0:1e-300:1`).
     #[error("array too large: {count} elements exceed the supported maximum ({max})")]
+    #[non_exhaustive]
     ArrayTooLarge {
         /// The element count the construct asked for.
         count: u128,
@@ -687,12 +699,14 @@ pub enum ExprError {
     /// dimension index below 1, or a dimension of 2 or higher while every array is 1-D
     /// (2-D arrays are deferred).
     #[error("shape mismatch: {0}")]
+    #[non_exhaustive]
     ShapeMismatch(&'static str),
     /// An array subscript outside the array's 1-based bounds — CDL/Modelica indexing is
     /// 1-based, so the valid subscripts are exactly `1..=size`. Every subscript of an empty
     /// array is out of bounds (`size` is 0). The check runs on the `i64` subscript itself,
     /// so `i64::MAX`/`i64::MIN` report here rather than wrapping or saturating.
     #[error("index out of bounds: subscript {index} is outside 1..={size}")]
+    #[non_exhaustive]
     IndexOutOfBounds {
         /// The subscript value the expression supplied.
         index: i64,
@@ -704,6 +718,7 @@ pub enum ExprError {
     /// Integer-typed, and coercing whole-valued Reals would invite the `0.999999…` rounding
     /// trap, where a computed subscript one ulp low floors to the wrong element.
     #[error("non-integer index: array subscripts must be Integer, found {found}")]
+    #[non_exhaustive]
     NonIntegerIndex {
         /// The type of the value actually supplied as the subscript.
         found: &'static str,
@@ -713,6 +728,7 @@ pub enum ExprError {
     /// non-finite value read from scope. Raised at the producing node, so no later function
     /// (`integer`, `sign`, `min`/`max`, a comparison, …) can absorb it into a finite result.
     #[error("expression produced a non-finite Real ({value}); load-time values must be finite")]
+    #[non_exhaustive]
     NonFinite {
         /// The offending value, rendered (`NaN`, `inf` or `-inf`).
         value: &'static str,

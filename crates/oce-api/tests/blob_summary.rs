@@ -14,6 +14,7 @@ use crate::blob_corpus;
 use crate::blob_image;
 use crate::blob_models;
 use crate::blob_summary_facts;
+use crate::expected_error::expected;
 
 use blob_corpus::{FIXTURES, compile, golden, load};
 use blob_image::{Image, words_crc};
@@ -185,7 +186,7 @@ fn a_changed_class_signature_hash_shows_in_the_summary_and_nowhere_else() {
             changed.classes[class].1 ^= 1 << bit;
             let hostile = changed.to_bytes();
             // The decoder refuses the blob: the hash is not this build's for the class.
-            let refusal = Some(BlobError::ClassSignatureMismatch {
+            let refusal = expected!(BlobError::ClassSignatureMismatch {
                 class: u32::try_from(class).unwrap(),
                 expected: image.classes[class].1,
                 found: changed.classes[class].1,
@@ -200,11 +201,9 @@ fn a_changed_class_signature_hash_shows_in_the_summary_and_nowhere_else() {
             let mut expected = original.clone();
             expected.classes[class].1 = changed.classes[class].1;
             assert_ne!(expected, original);
-            assert_eq!(
-                summarise_with_refusal(&hostile),
-                Ok((expected, refusal)),
-                "{name}: class {class} bit {bit}"
-            );
+            let (facts, verdict) = summarise_with_refusal(&hostile).unwrap();
+            assert_eq!(facts, expected, "{name}: class {class} bit {bit}");
+            assert_eq!(verdict, refusal, "{name}: class {class} bit {bit}");
         }
     }
 }
@@ -228,21 +227,21 @@ fn a_changed_initial_state_crc_shows_in_the_summary_and_nowhere_else() {
                 stateful += 1;
                 assert_eq!(
                     refusal,
-                    BlobError::InitialStateMismatch {
+                    expected!(BlobError::InitialStateMismatch {
                         block: id,
                         expected: changed.instances[block].state_crc,
                         found: image.instances[block].state_crc,
-                    },
+                    }),
                     "{name}: block {block} bit {bit}"
                 );
             } else {
                 stateless += 1;
                 assert_eq!(
                     refusal,
-                    BlobError::InstanceMismatch {
+                    expected!(BlobError::InstanceMismatch {
                         block: id,
                         field: InstanceField::StateCrc
-                    },
+                    }),
                     "{name}: block {block} bit {bit}"
                 );
             }
@@ -273,7 +272,7 @@ fn a_changed_state_length_or_kind_shows_in_the_summary_and_nowhere_else() {
             let mut changed = image.clone();
             changed.instances[block].state_len = words;
             let hostile = changed.to_bytes();
-            let refusal = Some(BlobError::InstanceMismatch {
+            let refusal = expected!(BlobError::InstanceMismatch {
                 block: id,
                 field: InstanceField::StateLen,
             });
@@ -284,17 +283,15 @@ fn a_changed_state_length_or_kind_shows_in_the_summary_and_nowhere_else() {
             );
             let mut expected = original.clone();
             expected.instances[block].3 = words;
-            assert_eq!(
-                summarise_with_refusal(&hostile),
-                Ok((expected, refusal)),
-                "{name}: block {block}"
-            );
+            let (facts, verdict) = summarise_with_refusal(&hostile).unwrap();
+            assert_eq!(facts, expected, "{name}: block {block}");
+            assert_eq!(verdict, refusal, "{name}: block {block}");
         }
 
         let mut changed = image.clone();
         changed.instances[block].kind ^= 1;
         let hostile = changed.to_bytes();
-        let refusal = Some(BlobError::InstanceMismatch {
+        let refusal = expected!(BlobError::InstanceMismatch {
             block: id,
             field: InstanceField::Kind,
         });
@@ -305,11 +302,9 @@ fn a_changed_state_length_or_kind_shows_in_the_summary_and_nowhere_else() {
         );
         let mut expected = original.clone();
         expected.instances[block].2 = !original.instances[block].2;
-        assert_eq!(
-            summarise_with_refusal(&hostile),
-            Ok((expected, refusal)),
-            "{name}: block {block}"
-        );
+        let (facts, verdict) = summarise_with_refusal(&hostile).unwrap();
+        assert_eq!(facts, expected, "{name}: block {block}");
+        assert_eq!(verdict, refusal, "{name}: block {block}");
     }
 }
 

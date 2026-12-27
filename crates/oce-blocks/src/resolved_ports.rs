@@ -108,6 +108,7 @@ pub enum ResolvedPortsError {
     /// without one.
     NoLayout,
     /// A flattened connector shares its local name with another port or a parameter.
+    #[non_exhaustive]
     NameCollision {
         /// Class that owns this interface.
         owner: &'static str,
@@ -117,6 +118,7 @@ pub enum ResolvedPortsError {
     /// The constructed block's arity on `side` cannot be laid out by the class's declared
     /// connectors (for example an odd output count for `CDL.Reals.Sort`, whose `y[nin]` and
     /// `yIdx[nin]` must be equally wide).
+    #[non_exhaustive]
     LayoutMismatch {
         /// The side whose resolved arity did not fit.
         side: PortSide,

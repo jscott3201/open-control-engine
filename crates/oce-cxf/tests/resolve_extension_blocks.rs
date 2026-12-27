@@ -93,7 +93,7 @@ fn loads(doc: &Json) -> usize {
 /// Every diagnostic of a resolver refusal, in the order returned.
 fn refusal(doc: &Json) -> Vec<Diagnostic> {
     match import(doc, &ResolveOptions::default()) {
-        Err(CxfError::Validation(diags)) => diags,
+        Err(CxfError::Validation { 0: diags, .. }) => diags,
         other => panic!("expected a resolver refusal, got {other:?}"),
     }
 }
@@ -705,7 +705,7 @@ fn a_non_string_fmu_path_is_a_parse_refusal_and_null_reads_as_absent() {
         assert!(
             matches!(
                 import(&doc, &ResolveOptions::default()),
-                Err(CxfError::Json(_))
+                Err(CxfError::Json { .. })
             ),
             "{value}"
         );
@@ -747,7 +747,9 @@ fn deny_warnings_leaves_the_refusal_unchanged() {
     let mut opts = ResolveOptions::default();
     opts.deny_warnings = true;
     match import(&parse(WITH_FMU_PATH), &opts) {
-        Err(CxfError::Validation(diags)) => assert_eq!(diags, vec![refused(LEAF, TYPED_WITH)]),
+        Err(CxfError::Validation { 0: diags, .. }) => {
+            assert_eq!(diags, vec![refused(LEAF, TYPED_WITH)])
+        }
         other => panic!("expected a refusal, got {other:?}"),
     }
 }

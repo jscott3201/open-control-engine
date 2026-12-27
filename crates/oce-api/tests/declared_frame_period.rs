@@ -14,6 +14,7 @@ use crate::blob_declared::{
     GOLDEN_FIXTURE, GOLDEN_SECONDS, WINDOWED, compiled_for, golden_path, period,
 };
 use crate::event_documents::{Blk, Doc, iri};
+use crate::expected_error::expected;
 use oce_api::{
     AssertEvent, Engine, EngineOptions, ExecutionMode, FramePeriod, RuntimeWarningCode, Value,
     inspect_blob,
@@ -58,7 +59,7 @@ fn one_block(class: &'static str, (parameter, value): (&'static str, &'static st
 
 fn loaded(mode: ExecutionMode, frame_period: Option<FramePeriod>, document: &[u8]) -> Engine {
     let mut engine = engine(mode, frame_period);
-    engine.load_cxf(document).unwrap();
+    let _ = engine.load_cxf(document).unwrap();
     engine
 }
 
@@ -429,7 +430,7 @@ fn a_fresh_start_warns_again() {
                 .filter(|&k| !frame(&mut engine, 20.0 * f64::from(k)).1.is_empty())
                 .count();
             assert_eq!(warned, 1, "{mode:?}");
-            engine.load_cxf(&window()).unwrap();
+            let _ = engine.load_cxf(&window()).unwrap();
         }
     }
 }
@@ -461,14 +462,15 @@ fn a_compiled_program_records_the_period_of_its_engine() {
             // The target asks for its own period and runs no program made for another one.
             let requested = Some(period(PERIOD));
             let refusal = Executable::from_blob_declared(&blob.bytes, requested).err();
-            assert_eq!(
-                refusal,
-                (frame_period != requested).then_some(BlobError::FramePeriodMismatch {
+            if frame_period == requested {
+                assert_eq!(refusal, None, "{name}");
+            } else {
+                let mismatch = expected!(BlobError::FramePeriodMismatch {
                     recorded: frame_period,
                     requested,
-                }),
-                "{name}"
-            );
+                });
+                assert_eq!(refusal, mismatch, "{name}");
+            }
         }
         windowless += usize::from(!WINDOWED.contains(name));
     }
@@ -516,7 +518,7 @@ fn an_engine_tuned_by_a_resume_compiles_for_its_period() {
                 engine
                     .set_param(&iri(&format!("block.{parameter}")), Value::Real(value))
                     .unwrap();
-                engine.resume().unwrap();
+                let _ = engine.resume().unwrap();
                 let tuned = engine.compile_blob().unwrap();
                 let recorded = inspect_blob(&tuned.bytes).unwrap().frame_period;
                 assert_eq!(recorded, frame_period, "{context}");

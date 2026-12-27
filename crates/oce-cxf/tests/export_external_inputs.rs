@@ -88,7 +88,7 @@ fn wire(from: u32, to: u32) -> Connection {
 /// Export `g`, requiring rejection, and return the diagnostics.
 fn export_rejection(g: &ModelGraph) -> Vec<Diagnostic> {
     match export_with_report(g) {
-        Err(CxfError::Validation(diags)) => {
+        Err(CxfError::Validation { 0: diags, .. }) => {
             assert!(
                 has_errors(&diags),
                 "a rejection must carry at least one error-severity diagnostic: {diags:?}"

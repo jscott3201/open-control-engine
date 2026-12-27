@@ -117,10 +117,10 @@ use crate::frame::{FrameDriver, FrameInputs, FrameRefusal, InputSlot, NonFiniteI
 ///     firmware::frame(&mut controller, -1.0, 297.15),
 ///     Err(oce_graph::frame::FrameRefusal::TimeRegression { .. })
 /// ));
-/// assert_eq!(
+/// assert!(matches!(
 ///     firmware::frame(&mut controller, 1.0, f64::NAN),
-///     Err(oce_graph::frame::FrameRefusal::InputNonFinite { slot: 0 })
-/// );
+///     Err(oce_graph::frame::FrameRefusal::InputNonFinite { slot: 0, .. })
+/// ));
 /// assert_eq!(controller.executable.sequence(), 1);
 /// ```
 pub struct Executable<'a> {
@@ -170,6 +170,7 @@ pub enum StateWordsRefusal {
     /// or clock; decode a fresh executable.
     FrameTainted,
     /// The slice length differs from the decoded state layout's word count.
+    #[non_exhaustive]
     LengthMismatch {
         /// The decoded layout's word count.
         expected: usize,
@@ -181,12 +182,14 @@ pub enum StateWordsRefusal {
     NotInitial,
     /// A stateful block has no registered state-contract revision, so its words cannot be
     /// validated (no registered class has this today).
+    #[non_exhaustive]
     NoStateContract {
         /// The block's index.
         block: u32,
     },
     /// A stateful block's region fails its own state-contract validation at the executable's
     /// current model time.
+    #[non_exhaustive]
     InvalidRegion {
         /// The block's index.
         block: u32,

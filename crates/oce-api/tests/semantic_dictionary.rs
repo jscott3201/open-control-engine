@@ -81,7 +81,7 @@ fn library_obligations_remain_provisional_without_injecting_a_calculation_unit()
             .find(|n| n["@id"] == id)
             .unwrap();
         assert!(subject.get("S231:unit").is_none());
-        engine.load_cxf(&bytes).unwrap();
+        let _ = engine.load_cxf(&bytes).unwrap();
         assert_eq!(engine.export_cxf().unwrap().bytes, bytes);
         editions.push(interface);
     }

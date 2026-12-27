@@ -290,7 +290,7 @@ fn member_order_and_whitespace_reach_nothing_but_the_request_digest() {
         let compact = value.to_string().into_bytes();
         let spaced = respelled(&value).into_bytes();
         let mut engine = Engine::new();
-        engine.load_cxf(&bench.subject).unwrap();
+        let _ = engine.load_cxf(&bench.subject).unwrap();
         for other in [compact, spaced] {
             assert_ne!(other, written);
             let again = bench.report(&other).unwrap();

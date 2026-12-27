@@ -47,7 +47,7 @@ fn explicit_quantities_reach_check_and_connector_rows_without_changing_list_sele
     doc["@graph"][5]["http://qudt.org/schema/qudt#isDeltaQuantity"] = json!(true);
     doc["@graph"][6]["S231:hasQuantityKind"] = json!("CustomQuantity");
     let mut engine = oce_api::Engine::new();
-    engine.load_cxf(&serde_json::to_vec(&doc).unwrap()).unwrap();
+    let _ = engine.load_cxf(&serde_json::to_vec(&doc).unwrap()).unwrap();
     let id = engine.content_id().unwrap().to_string();
     assert_ne!(id, ID);
     let export = engine.export_cxf().unwrap();
@@ -89,7 +89,7 @@ fn guide_runs_verbatim_and_pins_the_facade_id_and_both_streams() {
     let bytes = fence("json").as_bytes();
     std::fs::write(dir.join("gain.jsonld"), bytes).unwrap();
     let mut e = oce_api::Engine::new();
-    e.load_cxf(bytes).unwrap();
+    let _ = e.load_cxf(bytes).unwrap();
     assert_eq!(e.content_id().unwrap().to_string(), ID);
     assert!(GUIDE.contains(ID));
     let names = [

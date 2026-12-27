@@ -6,6 +6,7 @@
 //! Boolean one refused. Edits go through `support::edit` on the every-element golden, which
 //! carries every element the model has.
 
+use crate::expected_error::expected;
 use crate::support;
 
 use oce_author::{
@@ -187,7 +188,7 @@ fn the_same_unscaled_bound_agrees_across_text_wire_import_and_engine() {
         let mut engine = Engine::new();
         if let Some(expected) = widened {
             assert_eq!(imported, Some(Bound::Real(expected)), "{token}");
-            engine.load_cxf(&bytes).unwrap();
+            let _ = engine.load_cxf(&bytes).unwrap();
             let inputs = engine.input_definitions().unwrap();
             let input = inputs.iter().find(|d| d.path.ends_with(".TSup")).unwrap();
             assert!(
@@ -270,9 +271,9 @@ fn nominal_and_unbounded_on_a_boundary_are_refused_not_dropped() {
             .expect_err("refused");
         assert_eq!(
             error.kind,
-            oce_author::ImportErrorKind::ConnectorAttribute {
+            expected!(oce_author::ImportErrorKind::ConnectorAttribute {
                 attribute: key.to_owned()
-            }
+            })
         );
     }
 }
@@ -439,7 +440,7 @@ fn array_terms_follow_catalog_elements_and_explicit_declarations() {
         if let Some(ty) = datatype {
             doc.put(&id("sum3.k"), "S231:isOfDataType", reference(ty));
         }
-        import(&doc.bytes()).expect("array without terms");
+        let _ = import(&doc.bytes()).expect("array without terms");
         refused(
             &doc.put(&id("sum3.k"), "S231:quantity", json!("Temperature"))
                 .bytes(),

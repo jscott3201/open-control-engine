@@ -10,6 +10,7 @@
 
 use crate::blob_image;
 use crate::blob_models;
+use crate::expected_error::expected;
 use crate::parameter_documents;
 
 use blob_image::{Image, Val};
@@ -404,10 +405,10 @@ fn the_blob_of_a_document_spelt_right_round_trips_and_ticks_as_the_engine_does()
         .expect("renamed");
     assert_eq!(
         refusal(&image),
-        BlobError::UndeclaredParameter {
+        expected!(BlobError::UndeclaredParameter {
             block: 0,
             parameter: u32::try_from(position).expect("small"),
-        }
+        })
     );
 }
 
@@ -431,10 +432,10 @@ fn a_hostile_blob_carrying_an_undeclared_name_is_refused_before_its_value_is_rea
         }
         assert_eq!(
             refusal(&image),
-            BlobError::UndeclaredParameter {
+            expected!(BlobError::UndeclaredParameter {
                 block: u32::try_from(block).expect("small"),
                 parameter: 0
-            }
+            })
         );
     }
     // The control: the constant's own `k` decodes.

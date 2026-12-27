@@ -166,7 +166,7 @@ fn a_scenario_overrides_the_set_by_resolved_path_whatever_the_spelling() {
     assert_eq!(edits(&scenarios[1]), [(full, 600.0_f64.to_bits())]);
     // Each edited scenario records the id of what ran; the header keeps the subject's as loaded.
     let mut engine = Engine::new();
-    engine.load_cxf(&subject).expect("loads");
+    let _ = engine.load_cxf(&subject).expect("loads");
     let loaded = engine.content_id().expect("an id").to_string();
     assert_eq!(receipt.header.content_id, loaded);
     let ids: Vec<&str> = scenarios
@@ -395,7 +395,7 @@ fn a_time_table_is_changed_where_no_order_of_single_edits_leads_to_the_new_one()
     let subject = time_table(&[0.0, rounded, 1.7], 0.6, 2.04);
     let target = time_table(&[0.0, 4.0, 4.0], 0.5, 2.04);
     for document in [&subject, &target] {
-        Engine::new().load_cxf(document).expect("the table loads");
+        let _ = Engine::new().load_cxf(document).expect("the table loads");
     }
     let edits = r#""tab.table_2_1": 4.0, "tab.table_3_1": 4.0, "tab.timeScale": 0.5"#;
     // The new times are 2 s after `timeScale`, in a period of 2.04 s that ends in row 3.
@@ -414,7 +414,7 @@ fn a_time_table_is_changed_where_no_order_of_single_edits_leads_to_the_new_one()
     assert_eq!(scenario.status, ScenarioStatus::Pass, "{scenario:?}");
     // What ran is the document with the new values.
     let mut engine = Engine::new();
-    engine.load_cxf(&target).expect("loads");
+    let _ = engine.load_cxf(&target).expect("loads");
     let id = engine.content_id().expect("an id").to_string();
     assert_eq!(scenario.content_id, Some(id));
 }

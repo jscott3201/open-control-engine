@@ -28,6 +28,7 @@ pub const MAX_TOTAL: usize = 1024 * 1024;
 
 /// Stable refusal categories.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Fault {
     /// Unsupported subject or misplaced key.
     Placement,
@@ -46,6 +47,7 @@ pub enum Fault {
 /// Bounded diagnostic, with no authored payload.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 #[error("urn:oce:io {kind:?} at {field}")]
+#[non_exhaustive]
 pub struct IoError {
     /// Refusal category.
     pub kind: Fault,
@@ -53,9 +55,17 @@ pub struct IoError {
     pub field: &'static str,
 }
 
+impl IoError {
+    /// The refusal of `field`, for a reader that finds a fault before these checks see the text.
+    #[must_use]
+    pub const fn new(kind: Fault, field: &'static str) -> Self {
+        Self { kind, field }
+    }
+}
+
 type Result<T> = std::result::Result<T, IoError>;
 fn error(kind: Fault, field: &'static str) -> IoError {
-    IoError { kind, field }
+    IoError::new(kind, field)
 }
 fn shape() -> IoError {
     error(Fault::Shape, "object")

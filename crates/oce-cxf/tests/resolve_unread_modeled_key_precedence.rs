@@ -192,7 +192,7 @@ fn a_key_written_twice_is_refused_for_the_repeat_alone() {
             "\"S231:Unit\":\"K\",\"S231:Unit\":\"K\"",
         );
     let diags = match oce_cxf::import_cxf(text.as_bytes(), &oce_cxf::ResolveOptions::default()) {
-        Err(oce_cxf::CxfError::Validation(diags)) => diags,
+        Err(oce_cxf::CxfError::Validation { 0: diags, .. }) => diags,
         other => panic!("expected a refusal, got {other:?}"),
     };
     assert_eq!(

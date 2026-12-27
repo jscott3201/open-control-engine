@@ -9,6 +9,7 @@
 //! never re-blessed. The decoder refuses it at the engine-version check, and the execution entry
 //! builds no executable from it.
 
+use crate::expected_error::expected;
 use oce_graph::blob::{
     BlobError, ENGINE_VERSION, EngineVersion, Executable, FORMAT_VERSION, decode,
 };
@@ -48,7 +49,7 @@ fn old_layout_blob_sharing_the_format_number_is_refused_by_its_engine_version() 
     assert_ne!(OLD_ENGINE, ENGINE_VERSION);
     assert_eq!(
         decode(OLD_LAYOUT).err(),
-        Some(BlobError::EngineVersionMismatch {
+        expected!(BlobError::EngineVersionMismatch {
             found: OLD_ENGINE,
             expected: ENGINE_VERSION,
         })
@@ -59,7 +60,7 @@ fn old_layout_blob_sharing_the_format_number_is_refused_by_its_engine_version() 
 fn old_layout_blob_never_becomes_an_executable() {
     assert!(matches!(
         Executable::from_blob(OLD_LAYOUT),
-        Err(BlobError::EngineVersionMismatch { found, expected })
+        Err(BlobError::EngineVersionMismatch { found, expected, .. })
             if found == OLD_ENGINE && expected == ENGINE_VERSION
     ));
 }
@@ -91,7 +92,7 @@ fn old_layout_blob_damaged_after_its_version_field_is_still_refused_by_its_versi
     ] {
         assert_eq!(
             decode(&bytes).err(),
-            Some(BlobError::EngineVersionMismatch {
+            expected!(BlobError::EngineVersionMismatch {
                 found: OLD_ENGINE,
                 expected: ENGINE_VERSION,
             }),

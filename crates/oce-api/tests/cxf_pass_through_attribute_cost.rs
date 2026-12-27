@@ -63,7 +63,7 @@ fn long_quantity() -> String {
 
 /// One load of `bytes`, measured. The unedited model is loaded once first.
 fn load(bytes: &[u8]) -> (OcError, AllocationInfo) {
-    Engine::new()
+    let _ = Engine::new()
         .load_cxf(MODEL.as_bytes())
         .expect("the model loads");
     let mut engine = Engine::new();
@@ -213,11 +213,12 @@ fn many_outputs(outputs: usize, id_bytes: usize, malformed: bool) -> Vec<u8> {
 /// What one read of `bytes` by the CXF reader alone (it has no admission limit) requested, and
 /// whether it was refused with the diagnostic list ended.
 fn read_total(bytes: &[u8]) -> (u64, bool) {
-    oce_cxf::import_cxf(MODEL.as_bytes(), &oce_cxf::ResolveOptions::default()).expect("reads");
+    let _ =
+        oce_cxf::import_cxf(MODEL.as_bytes(), &oce_cxf::ResolveOptions::default()).expect("reads");
     let mut ended = false;
     let info = measure(|| {
         ended = match oce_cxf::import_cxf(bytes, &oce_cxf::ResolveOptions::default()) {
-            Err(oce_cxf::CxfError::Validation(diagnostics)) => diagnostics
+            Err(oce_cxf::CxfError::Validation { 0: diagnostics, .. }) => diagnostics
                 .last()
                 .is_some_and(|d| d.code == DiagCode::ResourceLimitExceeded),
             _ => false,

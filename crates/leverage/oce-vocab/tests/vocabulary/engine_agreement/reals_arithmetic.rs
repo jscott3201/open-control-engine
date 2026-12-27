@@ -41,7 +41,7 @@ fn sample(
         // These invalid scalar cases have no parameters or history. Only explicit
         // reference execution publishes their IEEE results and accompanying warnings.
         let mut reference = Engine::with_execution_mode(ExecutionMode::Reference);
-        reference.load_cxf(&one_block(path, &[], None)).unwrap();
+        let _ = reference.load_cxf(&one_block(path, &[], None)).unwrap();
         complete(&mut reference, step as f64, inputs)
     };
     let [(name, got)] = frame.outputs() else {

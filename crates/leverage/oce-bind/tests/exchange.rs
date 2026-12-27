@@ -24,7 +24,7 @@ fn digest(b: &[u8]) -> String {
 }
 fn load() -> Engine {
     let mut e = Engine::new();
-    e.load_cxf(G).unwrap();
+    let _ = e.load_cxf(G).unwrap();
     e
 }
 fn reason(r: &J, d: &str, reasons: J) {
@@ -202,7 +202,7 @@ fn equal_execution_identity_cannot_authorize_new_evidence() {
         *key = json!(serde_json::to_string(&rs).unwrap());
         let subject = bytes(&g);
         let mut e = Engine::new();
-        e.load_cxf(&subject).unwrap();
+        let _ = e.load_cxf(&subject).unwrap();
         assert_eq!(e.content_id().unwrap(), original.content_id().unwrap());
         assert!(a.prepare(&e, R, G, I).is_err());
         let mut r = request();
@@ -247,11 +247,14 @@ fn slot_incarnation_and_readiness_are_decided_at_submission() {
     stale(&mut load());
     assert!(matches!(
         plan.execute(&mut Engine::new(), 1., &values),
-        Err(OcError::State(EngineStateError::NoLoadedModel))
+        Err(OcError::State {
+            0: EngineStateError::NoLoadedModel,
+            ..
+        })
     ));
     let snapshot = e.state_snapshot().unwrap();
     e.halt().unwrap();
-    e.resume().unwrap();
+    let _ = e.resume().unwrap();
     e.restore_state(&snapshot).unwrap();
     assert_eq!(plan.execute(&mut e, 0., &values).unwrap().sequence(), 1);
     e.halt().unwrap();
@@ -259,12 +262,15 @@ fn slot_incarnation_and_readiness_are_decided_at_submission() {
     e.set_param(k, e.get_param(k).unwrap()).unwrap();
     assert!(matches!(
         plan.execute(&mut e, 1., &values),
-        Err(OcError::State(EngineStateError::PendingParameterEdits))
+        Err(OcError::State {
+            0: EngineStateError::PendingParameterEdits,
+            ..
+        })
     ));
-    e.resume().unwrap();
+    let _ = e.resume().unwrap();
     stale(&mut e);
     let renewed = report.prepare(&e, R, G, I).unwrap();
-    e.load_cxf(G).unwrap();
+    let _ = e.load_cxf(G).unwrap();
     stale(&mut e);
     assert!(matches!(
         renewed.execute(&mut e, 1., &values),

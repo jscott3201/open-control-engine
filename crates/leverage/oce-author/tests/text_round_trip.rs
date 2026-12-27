@@ -180,7 +180,10 @@ fn the_defects_bundle_carries_values_no_text_spelling_has() {
     // refused with a typed error naming the first, never a panic and never a silent change.
     let wire = std::fs::read_to_string(fixture("wire/defects.json")).expect("defects");
     let error = print_text(&from_wire_str(&wire).expect("reads")).expect_err("unspellable");
-    let PrintError::Unspellable { subject, detail } = &error else {
+    let PrintError::Unspellable {
+        subject, detail, ..
+    } = &error
+    else {
         panic!("{error}");
     };
     assert_eq!(subject, "TOut");

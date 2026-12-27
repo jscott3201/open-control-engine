@@ -1,5 +1,6 @@
 //! All source roots in catalog order, including the three matrix-shaped tables.
 use super::{GeneratedVocabulary, VocabError, Vocabulary, curated, generated};
+use crate::expected_error::expected;
 
 // A missing or swapped source first breaks its note. Keep required descriptions
 // only to exercise the separate generated-to-catalog order and omission checks.
@@ -21,15 +22,15 @@ fn source_loss_or_reordering_also_breaks_the_curated_join() {
         super::refused(|g| {
             g.classes.remove(4);
         }),
-        VocabError::UnknownClass {
-            class: "CDL.Reals.Sources.Sin".into()
-        }
+        expected!(VocabError::UnknownClass {
+            class: "CDL.Reals.Sources.Sin".to_owned()
+        })
     );
     assert_eq!(
         super::refused(|g| g.classes.swap(1, 2)),
-        VocabError::CuratedOutOfOrder {
-            class: "CDL.Reals.Sources.Pulse".into()
-        }
+        expected!(VocabError::CuratedOutOfOrder {
+            class: "CDL.Reals.Sources.Pulse".to_owned()
+        })
     );
 }
 

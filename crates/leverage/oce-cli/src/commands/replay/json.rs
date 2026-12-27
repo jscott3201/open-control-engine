@@ -192,12 +192,14 @@ impl Serialize for Columns<'_> {
         map.serialize_entry(
             "refusals",
             &Rows(trace.refusals().iter().map(|r| match &r.cause {
-                RefusalCause::MissingInput { slot, path } => {
+                RefusalCause::MissingInput { slot, path, .. } => {
                     json!({"frame":r.frame, "cause":"missing-input", "slot":slot, "path":path})
                 }
                 RefusalCause::Engine { refusal, .. } => {
                     json!({"frame":r.frame, "cause":"engine", "tag":refusal.tag()})
                 }
+                // `tests/public_errors_and_reports.rs` holds that every cause is named above.
+                _ => json!({"frame":r.frame, "cause":"unknown"}),
             })),
         )?;
         map.serialize_entry("snapshot_at", &meta.snapshot_at)?;

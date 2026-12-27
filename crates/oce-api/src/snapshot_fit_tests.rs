@@ -190,7 +190,7 @@ fn the_counted_lengths_are_the_lengths_the_engine_writes_before_and_after_a_fram
     for (path_bytes, targets) in [(1, 1), (8, 3), (300, 17), (5_000, 40)] {
         let mut engine = Engine::new();
         let document = boundary_fan_out("urn:top", path_bytes, targets, true, Some("m"));
-        engine.load_cxf(&document).expect("loads");
+        let _ = engine.load_cxf(&document).expect("loads");
         assert_counted(&engine, "a fan-out");
     }
 }
@@ -201,7 +201,7 @@ fn a_snapshot_of_longer_names_has_the_same_length() {
     let lengths = |path_bytes: usize| {
         let mut engine = Engine::new();
         let document = boundary_fan_out("urn:top", path_bytes, 17, true, None);
-        engine.load_cxf(&document).expect("loads");
+        let _ = engine.load_cxf(&document).expect("loads");
         let program = engine.program().expect("a loaded program");
         (program.snapshot_len(), program.export_len())
     };
@@ -220,14 +220,14 @@ fn a_manifest_at_the_cap_loads_and_one_byte_more_is_refused_with_the_engine_unch
     let document =
         |pad: usize| boundary_fan_out("urn:top", 1 << 20, 62, false, Some(&"z".repeat(pad)));
     let mut engine = Engine::new();
-    engine.load_cxf(&document(1)).expect("under the cap");
+    let _ = engine.load_cxf(&document(1)).expect("under the cap");
     let short = counted(&engine);
     let snapshot = engine.state_snapshot_len().expect("a loaded program");
     assert!(snapshot < 2_000, "{snapshot} bytes for a 62 MiB manifest");
     let pad = 1 + cap - short;
     let mut engine = Engine::new();
     HASHED.set(0);
-    engine.load_cxf(&document(pad)).expect("exactly at the cap");
+    let _ = engine.load_cxf(&document(pad)).expect("exactly at the cap");
     assert_eq!(HASHED.get(), 1);
     assert_eq!(counted(&engine), cap);
     assert_eq!(engine.state_snapshot_len().expect("loaded"), snapshot);

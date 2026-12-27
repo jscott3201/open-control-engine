@@ -108,7 +108,10 @@ fn a_restore_refuses_a_corrupted_trigger_region_at_a_negative_index() {
         (-4, u64::MAX, "outside its two flags"),
     ] {
         match restore(index, flags) {
-            Err(OcError::State(EngineStateError::InvalidBlockState { block, detail })) => {
+            Err(OcError::State {
+                0: EngineStateError::InvalidBlockState { block, detail, .. },
+                ..
+            }) => {
                 assert!(block.ends_with("pulse_snapshot.s1"), "{block}");
                 assert!(detail.contains(invariant), "{index} {flags:#x}: {detail}");
             }

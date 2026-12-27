@@ -404,12 +404,17 @@ mod tests {
 
     #[test]
     fn a_diff_refusal_names_its_side() {
-        for (side, at) in [(Side::Base, "base"), (Side::Head, "head")] {
-            let error = DiffError::UnresolvedPorts {
-                side,
-                block: "b".to_owned(),
-                class: "C".to_owned(),
-            };
+        let mut engine = oce_api::Engine::new();
+        let _ = engine
+            .load_cxf(include_bytes!(
+                "../../../../oce-cxf/tests/fixtures/g36/ahu_economizer.jsonld"
+            ))
+            .unwrap();
+        let good = engine.topology();
+        let mut bad = good.clone();
+        bad.blocks[0].class_iri = "C".into();
+        for (base, head, at) in [(&bad, &good, "base"), (&good, &bad, "head")] {
+            let error = oce_diff::diff_topology(base, head, &DiffOptions::default()).unwrap_err();
             let mut report = Report::new("diff", None);
             record_diff_error(&error, &mut report);
             let json: Value = serde_json::from_str(&report.to_json(false)).expect("JSON");

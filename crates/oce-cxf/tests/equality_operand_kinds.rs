@@ -30,7 +30,7 @@ fn bound(expression: &str, guard: &str) -> JsonValue {
 /// Every diagnostic of a refused import, as code, subject and message.
 fn refused_import(doc: &JsonValue) -> Vec<(DiagCode, Option<String>, String)> {
     match import(doc) {
-        Err(CxfError::Validation(diagnostics)) => diagnostics
+        Err(CxfError::Validation { 0: diagnostics, .. }) => diagnostics
             .into_iter()
             .map(|d| (d.code, d.subject.as_deref().map(str::to_owned), d.message))
             .collect(),

@@ -76,7 +76,7 @@ fn a_refused_change_carries_the_errors_of_a_load_of_the_same_values() {
         (HOLD, 0.0, pulse("4.0", "0.0")),
         (HOLD, -1.0, pulse("4.0", "-1.0")),
     ] {
-        let Err(OcError::Validate(refused)) = load(&doc) else {
+        let Err(OcError::Validate { 0: refused, .. }) = load(&doc) else {
             panic!("a load refuses {given}");
         };
         let error = engine.set_param(path, Value::Real(given)).unwrap_err();
@@ -94,30 +94,4 @@ fn a_refused_change_carries_the_errors_of_a_load_of_the_same_values() {
     let error = engine.set_param(HOLD, Value::Real(f64::NAN)).unwrap_err();
     let codes: Vec<_> = error.diagnostics().iter().map(|found| found.code).collect();
     assert_eq!(codes, [DiagCode::NonFiniteParameter]);
-}
-
-/// The message of a refusal is cut to a fixed length, however long the names in it are; the
-/// finding is not.
-#[test]
-fn the_message_of_a_refused_change_has_a_bounded_length() {
-    let refusal = |path: String, message: String| OcError::ParamRange {
-        path,
-        findings: vec![Diagnostic::error(DiagCode::ParameterOutOfRange, message)],
-    };
-    let long = refusal("p".repeat(100_000), "m".repeat(100_000));
-    let (path, message) = ("p".repeat(509), "m".repeat(509));
-    assert_eq!(
-        long.to_string(),
-        format!("a load would refuse this value of '{path}…': {message}…")
-    );
-    assert_eq!(long.diagnostics()[0].message.len(), 100_000);
-    // A control character in a path that a document gives is shown escaped.
-    let hidden = refusal("a\u{202e}b".to_owned(), "m".to_owned()).to_string();
-    assert!(!hidden.contains('\u{202e}'), "{hidden}");
-    // The engine never makes a refusal without a finding, but another crate can.
-    let bare = OcError::ParamRange {
-        path: "p".to_owned(),
-        findings: Vec::new(),
-    };
-    assert_eq!(bare.to_string(), "a load would refuse this value of 'p'");
 }

@@ -107,12 +107,12 @@ fn one(dims: &[usize], value: &str) -> Vec<u8> {
 /// One read of `bytes` by the CXF reader alone, measured, with its diagnostics when refused.
 /// The unedited model is read once first.
 pub(crate) fn read(bytes: &[u8]) -> (Option<Vec<Diagnostic>>, AllocationInfo) {
-    import_cxf(MODEL.as_bytes(), &ResolveOptions::default()).expect("the model reads");
+    let _ = import_cxf(MODEL.as_bytes(), &ResolveOptions::default()).expect("the model reads");
     let mut result = None;
     let info = measure(|| result = Some(import_cxf(bytes, &ResolveOptions::default())));
     match result.expect("the read ran") {
         Ok(_) => (None, info),
-        Err(CxfError::Validation(diagnostics)) => (Some(diagnostics), info),
+        Err(CxfError::Validation { 0: diagnostics, .. }) => (Some(diagnostics), info),
         Err(other) => panic!("not a validation refusal: {other}"),
     }
 }
@@ -373,7 +373,7 @@ fn a_whole_load_at_the_minted_budget_is_bounded() {
     // what a host pays for the most a document may mint. One element more is refused.
     // [measured: a 82,856-byte document loads at a peak of 31,695,928 bytes, 64,533,737
     // requested (78,427,413 on the base of issue #864)]
-    Engine::new()
+    let _ = Engine::new()
         .load_cxf(MODEL.as_bytes())
         .expect("the model loads");
     let document = minted_gain(256, 256);
@@ -464,7 +464,7 @@ fn the_facade_refuses_a_leaf_listing_one_array_again() {
     let node = [written_q("urn:a.q")];
     for listings in [65, 66] {
         let document = leaves(1, |_| vec!["urn:a.q".to_owned(); listings], &node);
-        Engine::new()
+        let _ = Engine::new()
             .load_cxf(MODEL.as_bytes())
             .expect("the model loads");
         let mut result = None;

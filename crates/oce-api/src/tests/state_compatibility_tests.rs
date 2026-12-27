@@ -244,7 +244,7 @@ fn foreign_target_domain_refuses_before_commit() {
     const MINIMAL_LOOP: &[u8] =
         include_bytes!("../../../oce-cxf/tests/fixtures/minimal_loop.jsonld");
     let mut source = Engine::new();
-    source.load_cxf(MINIMAL_LOOP).unwrap();
+    let _ = source.load_cxf(MINIMAL_LOOP).unwrap();
     let mut image = SnapshotImage::of(&source.state_snapshot().unwrap());
     // The target is the first check: another revision and another program do not hide it.
     image.execution_revision += 1;
@@ -254,7 +254,7 @@ fn foreign_target_domain_refuses_before_commit() {
         os: "foreign-os".into(),
     };
     let mut target = Engine::new();
-    target.load_cxf(MINIMAL_LOOP).unwrap();
+    let _ = target.load_cxf(MINIMAL_LOOP).unwrap();
     assert!(matches!(
         target.restore_state(&image.decode().unwrap()),
         Err(OcError::State(

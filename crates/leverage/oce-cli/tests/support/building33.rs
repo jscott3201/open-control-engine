@@ -105,7 +105,7 @@ pub fn oracle_rows() -> Vec<OracleRow> {
 /// bound `oce-verify`'s `building_33_transcription.rs` holds the frames with an integral to.
 pub fn matches_oracle(cxf: &[u8]) -> bool {
     let mut engine = Engine::with_execution_mode(ExecutionMode::Reference);
-    engine.load_cxf(cxf).expect("the CXF loads");
+    let _ = engine.load_cxf(cxf).expect("the CXF loads");
     let names = ["TSup", "TSupSet", "TOut", "uFanFee", "uFanSta", "yCooVal"]
         .map(|name| format!("{ROOT}{name}"));
     oracle_rows().iter().all(|row| {

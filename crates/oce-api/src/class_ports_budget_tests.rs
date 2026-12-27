@@ -97,12 +97,19 @@ fn at_word_limit() -> ClassPortsBudget {
 #[test]
 fn a_dense_low_arity_matrix_fits_exactly_then_one_kind_word_crosses() {
     let mut budget = at_word_limit();
+    let refused = budget
+        .resolve("CDL.Reals.MultiMax", &[("nin", Value::Integer(1))])
+        .unwrap_err();
     assert_eq!(
-        budget.resolve("CDL.Reals.MultiMax", &[("nin", Value::Integer(1))]),
-        Err(ClassPortsError::ConstructedWordsExceeded {
+        refused,
+        ClassPortsError::ConstructedWordsExceeded {
             attempted: 4_194_305,
             limit: 4_194_304
-        })
+        }
+    );
+    assert_eq!(
+        refused.to_string(),
+        "constructed blocks require 4194305 words through this block (limit 4194304)"
     );
     assert_eq!((budget.constructed.words(), budget.ports), (4_194_304, 4));
 }

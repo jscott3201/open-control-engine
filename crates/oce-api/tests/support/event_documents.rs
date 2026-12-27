@@ -157,7 +157,7 @@ impl Doc {
 /// Run frames at t = 0, 1, 2, ... and return the first boundary output of each.
 pub fn run(doc: &Doc, frames: &[Vec<(&str, Value)>]) -> Vec<Value> {
     let mut engine = Engine::new();
-    engine
+    let _ = engine
         .load_cxf(&doc.bytes())
         .expect("the delayed model loads");
     frames

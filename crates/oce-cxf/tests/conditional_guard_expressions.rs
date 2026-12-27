@@ -395,7 +395,7 @@ fn a_declared_parameter_with_no_scalar_value_is_named_as_one() {
     declared.push(("arr", "S231:Real".to_owned(), json!("{1, 2}")));
     declared.push(("bad", "S231:Real".to_owned(), json!("sqrt(-x)")));
     let doc = guarded_over(declared, "size(arr, 1) == 2 and bad > 0 and n > 1 and nope");
-    let Err(CxfError::Validation(diagnostics)) = import(&doc) else {
+    let Err(CxfError::Validation { 0: diagnostics, .. }) = import(&doc) else {
         panic!("expected a refusal");
     };
     let cond = format!("{MODEL}.cond");
@@ -477,7 +477,7 @@ fn guard_evaluation_is_bounded_by_the_document_work_budget() {
         assert_eq!(oce_expr::eval_fuel_remaining(), Some(0));
     });
     let refusal = oce_expr::with_eval_budget(cost - 1, || match import(&doc) {
-        Err(CxfError::Validation(diagnostics)) => diagnostics,
+        Err(CxfError::Validation { 0: diagnostics, .. }) => diagnostics,
         other => panic!("expected a refusal, got {other:?}"),
     });
     assert_eq!(refusal.len(), 1, "{refusal:?}");

@@ -94,7 +94,7 @@ fn image(engine: &Engine) -> Vec<String> {
 
 fn prepared(state: u8) -> Engine {
     let mut engine = Engine::new();
-    engine.load_cxf(MODEL).unwrap();
+    let _ = engine.load_cxf(MODEL).unwrap();
     if state > 0 {
         for time in [0.0, 2.0] {
             let plan = engine

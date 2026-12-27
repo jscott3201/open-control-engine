@@ -94,16 +94,20 @@ fn every_refusal_preserves_fresh_and_advanced_stateful_images() {
         for (time, entries, kind) in cases {
             let error = engine.prepare_frame(time, &entries).unwrap_err();
             match kind {
-                "duplicate" => assert!(matches!(error, OcError::FrameDuplicateInput(p) if p == A)),
-                "missing" => assert!(matches!(error, OcError::FrameMissingInput(p) if p == A)),
+                "duplicate" => {
+                    assert!(matches!(error, OcError::FrameDuplicateInput { 0: p, .. } if p == A))
+                }
+                "missing" => {
+                    assert!(matches!(error, OcError::FrameMissingInput { 0: p, .. } if p == A))
+                }
                 "unknown" => assert!(
                     matches!(error, OcError::FrameUnknownInput { prefix, .. } if prefix == "unknown")
                 ),
                 "direction" => assert!(matches!(error, OcError::FrameNotInput { .. })),
-                "type" => assert!(matches!(error, OcError::InputType(p) if p == A)),
-                "domain" => assert!(matches!(error, OcError::InputDomain(p) if p == A)),
+                "type" => assert!(matches!(error, OcError::InputType { 0: p, .. } if p == A)),
+                "domain" => assert!(matches!(error, OcError::InputDomain { 0: p, .. } if p == A)),
                 "time" => assert!(
-                    matches!(error, OcError::NonFiniteTime { now } if now.to_bits() == time.to_bits())
+                    matches!(error, OcError::NonFiniteTime { now, .. } if now.to_bits() == time.to_bits())
                 ),
                 "range" => {
                     assert!(matches!(error, OcError::TimeOutOfRange { now, .. } if now == f64::MAX))
@@ -157,22 +161,31 @@ fn unloaded_and_pending_edits_are_distinct_from_an_empty_complete_schema() {
     let mut engine = Engine::new();
     assert!(matches!(
         engine.prepare_frame(f64::NAN, &[]),
-        Err(OcError::State(EngineStateError::NoLoadedModel))
+        Err(OcError::State {
+            0: EngineStateError::NoLoadedModel,
+            ..
+        })
     ));
     assert!(matches!(
         engine.input_definitions(),
-        Err(OcError::State(EngineStateError::NoLoadedModel))
+        Err(OcError::State {
+            0: EngineStateError::NoLoadedModel,
+            ..
+        })
     ));
-    engine.load_cxf(MODEL).unwrap();
+    let _ = engine.load_cxf(MODEL).unwrap();
     engine.halt().unwrap();
     engine
         .set_param("urn:frame:delay.samplePeriod", Value::Real(2.0))
         .unwrap();
     assert!(matches!(
         engine.prepare_frame(f64::NAN, &[]),
-        Err(OcError::State(EngineStateError::PendingParameterEdits))
+        Err(OcError::State {
+            0: EngineStateError::PendingParameterEdits,
+            ..
+        })
     ));
-    engine.resume().unwrap();
+    let _ = engine.resume().unwrap();
     engine.prepare_frame(0.0, &complete()).unwrap();
 }
 
@@ -180,7 +193,7 @@ fn checkpoint_image(checkpoint: &EngineCheckpoint) -> Vec<u8> {
     // The checkpoint is intentionally opaque. Observe its entire restored image in a separate
     // compatible engine, without closing the tested engine's fresh durable-restore window.
     let mut observer = Engine::new();
-    observer.load_cxf(MODEL).unwrap();
+    let _ = observer.load_cxf(MODEL).unwrap();
     observer.restore_checkpoint(checkpoint).unwrap();
     observer.state_snapshot().unwrap().into_bytes()
 }
