@@ -46,7 +46,8 @@ fn each_replay_error_has_the_cause_the_table_names() {
             step: 1.0,
         };
     };
-    // `OutputSetChanged` is named too, but no engine changes its outputs during a run.
+    // `OutputSetChanged` is named too, but no input reaches it: the replay owns its engine, and the
+    // load fixed the outputs of that. `oce-cli`'s `public_errors_and_reports` test holds its arm.
     let named = [
         (
             replay(0.0, &rows, |options| options.limits.max_trace_bytes = 1).unwrap_err(),

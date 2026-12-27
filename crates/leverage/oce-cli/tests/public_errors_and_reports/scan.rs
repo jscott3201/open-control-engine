@@ -11,9 +11,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use syn::punctuated::Punctuated;
 use syn::{
     Attribute, Expr, ExprLit, Fields, GenericArgument, Item, Lit, Meta, PathArguments, ReturnType,
-    Token, Type, TypeParamBound, UseTree, Visibility,
+    Token, Type, TypeParamBound, Visibility,
 };
 
+use crate::imports;
 use crate::macros;
 use crate::matches::{self, Match};
 
@@ -59,9 +60,14 @@ pub struct Member {
     pub types: BTreeSet<String>,
 }
 
-/// What the sources of one or more crates say.
+/// What the sources of one or more crates say. A name in them is a path that its file writes out in
+/// full: `oce_replay::SourceError` for an imported type, `Trace` for one of the same module.
 #[derive(Debug, Default)]
 pub struct Scan {
+    /// The crates that were read.
+    crates: BTreeSet<String>,
+    /// `(crate, module)` of every module, by its own name.
+    modules: BTreeSet<(String, String)>,
     pub types: Vec<PublicType>,
     /// `(crate, type)` of every `impl Error for`.
     pub error_impls: BTreeSet<(String, String)>,
@@ -70,8 +76,10 @@ pub struct Scan {
     /// The methods of public traits that return `(crate, type)` as their error, which code
     /// outside the crate implements and so has to build.
     pub returned_by_implementers: BTreeMap<(String, String), BTreeSet<String>>,
-    /// `(crate, new name)` to the old name, for every `use ... as ...`.
-    pub renames: BTreeMap<(String, String), String>,
+    /// `(crate, new name)` to what it stands for, for every `use ... as ...`.
+    renames: BTreeMap<(String, String), String>,
+    /// `(crate, name)` to what it stands for, for every `pub use` in the root of a crate.
+    exports: BTreeMap<(String, String), String>,
     /// Every `match` over the cases of an enum.
     pub matches: Vec<Match>,
 }
@@ -94,6 +102,7 @@ struct Pending {
 impl Scan {
     /// Read the crate `krate` whose sources are in `src` (`crates/oce-api/src`).
     pub fn read_crate(&mut self, krate: &str, src: &str, read: &Reader<'_>) {
+        self.crates.insert(krate.to_owned());
         let mut walk = Walk {
             krate,
             read,
@@ -123,17 +132,42 @@ impl Scan {
         }
     }
 
-    /// The public types that `name` can mean in `krate`: those of the crate itself, else those of
-    /// that name in any other crate. A renamed import is followed back to its old name.
+    /// The public types that `name` can mean in `krate`. A path that starts with another crate
+    /// means what that crate hands out, whatever `krate` has under the same name, and nothing when
+    /// that crate was not read (`std`). Any other name means a type of `krate`, else what an import
+    /// there gives that name, else every type that has it.
     pub fn named(&self, krate: &str, name: &str) -> Vec<&PublicType> {
-        let renamed = self.renames.get(&(krate.to_owned(), name.to_owned()));
-        let name = renamed.map_or(name, String::as_str);
-        let own = |found: &&PublicType| found.krate == krate && found.name == name;
-        let here: Vec<_> = self.types.iter().filter(own).collect();
+        let (from, last) = match name.rsplit_once("::") {
+            None => (krate, name),
+            Some((before, last)) => {
+                let first = before.split("::").next().unwrap_or(before);
+                let own = matches!(first, "crate" | "self" | "super")
+                    || self.modules.contains(&(krate.to_owned(), first.to_owned()));
+                match self.crates.get(&first.replace('_', "-")) {
+                    _ if own => (krate, last),
+                    Some(other) => (other.as_str(), last),
+                    None => return Vec::new(),
+                }
+            }
+        };
+        let key = (from.to_owned(), last.to_owned());
+        if from != krate
+            && let Some(path) = self.exports.get(&key)
+        {
+            let handed_on = self.named(from, path);
+            if !handed_on.is_empty() {
+                return handed_on;
+            }
+        }
+        let of = |found: &&PublicType| found.krate == from && found.name == last;
+        let here: Vec<_> = self.types.iter().filter(of).collect();
         if !here.is_empty() {
             return here;
         }
-        self.types.iter().filter(|t| t.name == name).collect()
+        if let Some(path) = self.renames.get(&key) {
+            return self.named(from, path);
+        }
+        self.types.iter().filter(|t| t.name == last).collect()
     }
 }
 
@@ -148,7 +182,8 @@ impl Walk<'_> {
     /// Read one file, whose child modules are in `children`.
     fn file(&mut self, module: &str, path: &str, children: &str) {
         let text = (self.read)(path).unwrap_or_else(|| panic!("{module} has no file {path}"));
-        let file = syn::parse_file(&text).unwrap_or_else(|error| panic!("{path}: {error}"));
+        let mut file = syn::parse_file(&text).unwrap_or_else(|error| panic!("{path}: {error}"));
+        imports::write_out(&mut file);
         let found = matches::matches(self.krate, path, &file, only_in_tests);
         self.scan.matches.extend(found);
         self.items(module, path, children, &file.items);
@@ -159,6 +194,8 @@ impl Walk<'_> {
             match item {
                 Item::Mod(declared) if !only_in_tests(&declared.attrs) => {
                     let name = declared.ident.to_string();
+                    let key = (self.krate.to_owned(), name.clone());
+                    self.scan.modules.insert(key);
                     let inner = format!("{module}::{name}");
                     let directory = format!("{children}/{name}");
                     if let Some((_, items)) = &declared.content {
@@ -210,7 +247,7 @@ impl Walk<'_> {
                     let name = alias.ident.to_string();
                     self.pending.aliases.insert(name, (*alias.ty).clone());
                 }
-                Item::Use(import) => self.renames(&import.tree),
+                Item::Use(import) => self.import(module, import),
                 Item::Macro(call) if !only_in_tests(&call.attrs) => {
                     let krate = self.krate;
                     for name in macros::errors(call.mac.tokens.clone()) {
@@ -302,6 +339,10 @@ impl Walk<'_> {
                 if shows && let ReturnType::Type(_, output) = &method.sig.output {
                     let mut types = BTreeSet::new();
                     type_names(output, &mut types);
+                    // The error of a `Result` says that the method failed, and is not shown.
+                    let mut errors = BTreeSet::new();
+                    error_names(output, &BTreeMap::new(), &mut errors);
+                    types.retain(|name| !errors.contains(name));
                     let member = Member { name, types };
                     self.pending.methods.push((owner.clone(), member));
                 }
@@ -309,16 +350,19 @@ impl Walk<'_> {
         }
     }
 
-    fn renames(&mut self, tree: &UseTree) {
-        match tree {
-            UseTree::Path(path) => self.renames(&path.tree),
-            UseTree::Group(group) => group.items.iter().for_each(|tree| self.renames(tree)),
-            UseTree::Rename(rename) => {
-                let key = (self.krate.to_owned(), rename.rename.to_string());
-                self.scan.renames.insert(key, rename.ident.to_string());
+    fn import(&mut self, module: &str, import: &syn::ItemUse) {
+        let exported = module == self.krate && is_public(&import.vis);
+        imports::each_name(&import.tree, &mut |name, path| {
+            let renamed = name != "*" && path.last() != Some(&name);
+            let key = (self.krate.to_owned(), name);
+            let path = path.join("::");
+            if renamed {
+                self.scan.renames.insert(key.clone(), path.clone());
             }
-            UseTree::Name(_) | UseTree::Glob(_) => {}
-        }
+            if exported {
+                self.scan.exports.insert(key, path);
+            }
+        });
     }
 }
 
@@ -338,16 +382,24 @@ fn members(fields: &Fields, only_public: bool) -> Vec<Member> {
     .collect()
 }
 
-/// Every type name written in `ty`, arguments included.
+/// The last part of a path: `SourceError` of `oce_replay::SourceError`.
+pub fn last(path: &str) -> &str {
+    path.rsplit("::").next().unwrap_or(path)
+}
+
+/// Every type written in `ty`, arguments included.
 fn type_names(ty: &Type, names: &mut BTreeSet<String>) {
-    each_segment(ty, &mut |segment| {
-        names.insert(segment.ident.to_string());
+    each_path(ty, &mut |path| {
+        names.insert(matches::written(&path.segments));
     });
 }
 
 /// The names in the error position of every `Result` in `ty`, one behind an alias included.
 fn error_names(ty: &Type, aliases: &BTreeMap<String, Type>, names: &mut BTreeSet<String>) {
-    each_segment(ty, &mut |segment| {
+    each_path(ty, &mut |path| {
+        let Some(segment) = path.segments.last() else {
+            return;
+        };
         let types: Vec<&Type> = match &segment.arguments {
             PathArguments::AngleBracketed(list) => list
                 .args
@@ -369,22 +421,22 @@ fn error_names(ty: &Type, aliases: &BTreeMap<String, Type>, names: &mut BTreeSet
     });
 }
 
-/// Every path segment in `ty`, outermost first.
-fn each_segment<'t>(ty: &'t Type, visit: &mut dyn FnMut(&'t syn::PathSegment)) {
+/// Every path in `ty`, outermost first.
+fn each_path<'t>(ty: &'t Type, visit: &mut dyn FnMut(&'t syn::Path)) {
     match ty {
         Type::Path(path) => {
+            visit(&path.path);
             for segment in &path.path.segments {
-                visit(segment);
                 segment_arguments(segment, visit);
             }
         }
-        Type::Reference(inner) => each_segment(&inner.elem, visit),
-        Type::Slice(inner) => each_segment(&inner.elem, visit),
-        Type::Array(inner) => each_segment(&inner.elem, visit),
-        Type::Paren(inner) => each_segment(&inner.elem, visit),
-        Type::Group(inner) => each_segment(&inner.elem, visit),
-        Type::Ptr(inner) => each_segment(&inner.elem, visit),
-        Type::Tuple(tuple) => tuple.elems.iter().for_each(|ty| each_segment(ty, visit)),
+        Type::Reference(inner) => each_path(&inner.elem, visit),
+        Type::Slice(inner) => each_path(&inner.elem, visit),
+        Type::Array(inner) => each_path(&inner.elem, visit),
+        Type::Paren(inner) => each_path(&inner.elem, visit),
+        Type::Group(inner) => each_path(&inner.elem, visit),
+        Type::Ptr(inner) => each_path(&inner.elem, visit),
+        Type::Tuple(tuple) => tuple.elems.iter().for_each(|ty| each_path(ty, visit)),
         Type::ImplTrait(of) => bounds(&of.bounds, visit),
         Type::TraitObject(of) => bounds(&of.bounds, visit),
         _ => {}
@@ -393,7 +445,7 @@ fn each_segment<'t>(ty: &'t Type, visit: &mut dyn FnMut(&'t syn::PathSegment)) {
 
 fn bounds<'t>(
     bounds: &'t Punctuated<TypeParamBound, Token![+]>,
-    visit: &mut dyn FnMut(&'t syn::PathSegment),
+    visit: &mut dyn FnMut(&'t syn::Path),
 ) {
     for bound in bounds {
         if let TypeParamBound::Trait(bound) = bound {
@@ -404,25 +456,22 @@ fn bounds<'t>(
     }
 }
 
-fn segment_arguments<'t>(
-    segment: &'t syn::PathSegment,
-    visit: &mut dyn FnMut(&'t syn::PathSegment),
-) {
+fn segment_arguments<'t>(segment: &'t syn::PathSegment, visit: &mut dyn FnMut(&'t syn::Path)) {
     match &segment.arguments {
         PathArguments::AngleBracketed(list) => {
             for argument in &list.args {
                 match argument {
-                    GenericArgument::Type(ty) => each_segment(ty, visit),
+                    GenericArgument::Type(ty) => each_path(ty, visit),
                     // `impl Iterator<Item = T>`.
-                    GenericArgument::AssocType(of) => each_segment(&of.ty, visit),
+                    GenericArgument::AssocType(of) => each_path(&of.ty, visit),
                     _ => {}
                 }
             }
         }
         PathArguments::Parenthesized(list) => {
-            list.inputs.iter().for_each(|ty| each_segment(ty, visit));
+            list.inputs.iter().for_each(|ty| each_path(ty, visit));
             if let ReturnType::Type(_, output) = &list.output {
-                each_segment(output, visit);
+                each_path(output, visit);
             }
         }
         PathArguments::None => {}

@@ -468,7 +468,8 @@ case" is itself a finding to resolve, not a pass.
 - **New errors and reports (issue #1379):** give a public error `#[non_exhaustive]` on the type and
   on each variant with fields, and a public report `#[must_use = "..."]` that says what it can hold.
   `oce-cli`'s `public_errors_and_reports` test reads the sources and names what is missing. It also
-  names a `match` whose last arm takes a new variant of another crate's error.
+  names a `match` whose last arm takes a new variant of another crate's error. It does not see an
+  `if let`, so take such an error apart with a `match` where the code decides something about it.
 - **No time/randomness in tests:** deterministic inputs only; no wall-clock, no RNG.
 - **Name tests for the property, not the function:** `mod_is_divisor_signed`,
   `resolve_is_byte_identical_across_two_imports`, `int_compare_is_exact_above_2_pow_53`.

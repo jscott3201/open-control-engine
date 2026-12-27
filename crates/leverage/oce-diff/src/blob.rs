@@ -109,6 +109,7 @@ impl Entry for ClassChange {
 /// records a period: a Real as the diff writes one ([`Literal::Real`]), in seconds. The refusal
 /// itself is the facade's typed [`BlobError`], kept in memory only, so a change to the facade's
 /// wording of a refusal moves no golden.
+#[must_use = "the side can hold the refusal of its blob: read `decode_refusal`"]
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BlobSide {
@@ -165,6 +166,7 @@ impl Serialize for BlobSide {
 ///
 /// Written, never read back: [`BlobComparison::to_json`] writes it with sorted keys, and a
 /// side's refusal is kept as `accepted` only.
+#[must_use = "the comparison can hold the refusal of either blob: read `base` and `head`"]
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct BlobComparison {

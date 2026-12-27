@@ -1,4 +1,5 @@
 # type	verdict	note
+oce-api::blob_summary::BlobSummary	report
 oce-api::class_ports::ClassPortsError	error
 oce-api::compatibility::CompatibilityMismatch	error
 oce-api::content_id::ContentIdError	error
@@ -65,6 +66,8 @@ oce-cxf::CxfError	error
 oce-cxf::ExportReport	report
 oce-cxf::resolve::report::ValidationReport	report
 oce-diag::Diagnostic	neither	one finding, an item of the errors and reports that show it
+oce-diff::blob::BlobComparison	report
+oce-diff::blob::BlobSide	report
 oce-diff::data::Side	neither	a value that an error shows: base or head
 oce-diff::error::DiffError	error
 oce-expr::BinOp	neither	a value that an error shows: an operator
@@ -84,6 +87,7 @@ oce-graph::blob::error::ScheduleFault	error
 oce-graph::blob::executable::StateWordsRefusal	error
 oce-graph::blob::executable::checked::CheckedBlobError	error
 oce-graph::blob::executable::checked::CheckedStateWordsError	error
+oce-graph::blob::summary::Summary	report
 oce-graph::frame::FrameRefusal	error
 oce-graph::frame::numeric::CheckedFrameError	error
 oce-graph::frame::numeric::CheckedLoadError	error
@@ -138,6 +142,7 @@ oce-verify::error::Location	neither	a value that an error shows: a line and a co
 oce-verify::error::VectorError	error
 oce-verify::error::VectorErrorKind	error
 oce-verify::execution_modes::CheckedRefusal	error
+oce-verify::execution_modes::CheckedRun	neither	a part of `Receipt`, which is marked
 oce-verify::model::DiagnosticInstant	neither	a value of a vector set
 oce-verify::receipt::Failure	neither	a record of a receipt: a failed scenario is a result and no error, and `oce-registry` rebuilds one from a stored receipt
 oce-verify::receipt::Receipt	report

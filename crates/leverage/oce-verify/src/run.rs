@@ -472,15 +472,20 @@ pub(crate) fn stop_outcome(
         )
         .with_path(path.clone())
         .with_cause("source")),
-        // `oce-cli`'s `public_errors_and_reports` test holds that every cause is named above. One
-        // that a later `oce-replay` adds is an error, never a verdict.
-        other => Err(VerifyError::new(
-            VerifyErrorKind::ReplayFailed,
-            subject,
-            format!("the replay refused frame {frame} for a cause without a name here: {other:?}"),
-        )
-        .with_cause("source")),
+        other => Err(cause_without_a_name(subject, frame, other)),
     }
+}
+
+/// The error for a cause that a later `oce-replay` adds, which is never a verdict and never a gap
+/// in the input. `oce-cli`'s `public_errors_and_reports` test holds that every cause of today is
+/// named in each `match` that ends here.
+pub(crate) fn cause_without_a_name(subject: &str, frame: u64, cause: &RefusalCause) -> VerifyError {
+    VerifyError::new(
+        VerifyErrorKind::ReplayFailed,
+        subject,
+        format!("the replay refused frame {frame} for a cause without a name here: {cause:?}"),
+    )
+    .with_cause("source")
 }
 
 /// Post-run step 3: every window holds an executed tick.

@@ -98,7 +98,7 @@ fn core_cost_is_the_decoders_then_the_lists(
 fn facade_peak_is_within_the_decoders_or_the_result_bound(bytes: &[u8], what: &str) -> f64 {
     let (_, decoder_peak) = decoder_cost(bytes);
     let info = measure(|| {
-        inspect_blob(bytes).unwrap();
+        let _ = inspect_blob(bytes).unwrap();
     });
     let length = bytes.len() as f64;
     let bound = (decoder_peak as f64).max(FACADE_RESULT_RATIO * length);

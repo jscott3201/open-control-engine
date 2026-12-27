@@ -3,13 +3,21 @@
 //! An error of another crate is `#[non_exhaustive]`, so a `match` over it needs a last arm, and the
 //! compiler does not say when a new case takes that arm. `audit::mapping_problems` says it.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
+use syn::punctuated::Punctuated;
 use syn::visit::{self, Visit};
-use syn::{Attribute, Expr, Pat, UseTree};
+use syn::{Attribute, Pat, PathSegment, Token};
+
+use crate::imports;
 
 /// The name under which the cases of a `use Enum::*` are recorded.
-pub const GLOB: &str = "*";
+const GLOB: &str = "*";
+
+/// The cases of an enum that patterns name. A case is `true` when an arm takes every value of it,
+/// and `false` when each arm that names it has an `if` or a value for one of its fields: the last
+/// arm then takes the rest of them.
+pub type Cases = BTreeMap<String, bool>;
 
 /// One `match` over the cases of an enum.
 #[derive(Clone, Debug)]
@@ -17,8 +25,8 @@ pub struct Match {
     pub krate: String,
     /// The file and the function: `crates/oce-api/src/frame.rs::frame_refusal`.
     pub place: String,
-    /// The cases, by the name that stands before `::` in the pattern.
-    pub cases: BTreeMap<String, BTreeSet<String>>,
+    /// The cases, by the path that stands before them in the pattern.
+    pub cases: BTreeMap<String, Cases>,
 }
 
 /// Every `match` of `file` that names a case, except in code for tests alone.
@@ -97,28 +105,26 @@ impl<'ast> Visit<'ast> for Finder<'_> {
         }
     }
 
-    fn visit_use_tree(&mut self, tree: &'ast UseTree) {
-        if let UseTree::Path(path) = tree
-            && matches!(&*path.tree, UseTree::Glob(_))
-        {
-            self.globs.push(path.ident.to_string());
-        }
-        visit::visit_use_tree(self, tree);
+    fn visit_item_use(&mut self, import: &'ast syn::ItemUse) {
+        imports::each_name(&import.tree, &mut |name, path| {
+            if name == GLOB {
+                self.globs.push(path.join("::"));
+            }
+        });
     }
 
     fn visit_expr_match(&mut self, found: &'ast syn::ExprMatch) {
-        let mut named = Cases::default();
+        let mut named = Named::default();
         for arm in &found.arms {
-            named.visit_pat(&arm.pat);
+            named.pattern(&arm.pat, arm.guard.is_none());
         }
         let mut cases = named.of;
         if let Some(own) = cases.remove("Self") {
-            cases.entry(self.owner.clone()).or_default().extend(own);
+            add(&mut cases, &self.owner, &own);
         }
         if let Some(bare) = cases.remove(GLOB) {
             for enumeration in &self.globs {
-                let cases = cases.entry(enumeration.clone()).or_default();
-                cases.extend(bare.iter().cloned());
+                add(&mut cases, enumeration, &bare);
             }
         }
         if !cases.is_empty() {
@@ -132,39 +138,96 @@ impl<'ast> Visit<'ast> for Finder<'_> {
     }
 }
 
-/// The cases in patterns, by the name before them, or by [`GLOB`] for one that stands alone.
-#[derive(Default)]
-struct Cases {
-    of: BTreeMap<String, BTreeSet<String>>,
+fn add(cases: &mut BTreeMap<String, Cases>, enumeration: &str, more: &Cases) {
+    let of = cases.entry(enumeration.to_owned()).or_default();
+    for (case, whole) in more {
+        *of.entry(case.clone()).or_default() |= whole;
+    }
 }
 
-impl<'ast> Visit<'ast> for Cases {
-    fn visit_pat(&mut self, pattern: &'ast Pat) {
-        let path = match pattern {
-            Pat::Path(found) => Some(&found.path),
-            Pat::TupleStruct(found) => Some(&found.path),
-            Pat::Struct(found) => Some(&found.path),
-            _ => None,
-        };
-        if let Some(path) = path {
-            let mut last = path
-                .segments
-                .iter()
-                .rev()
-                .map(|part| part.ident.to_string());
-            let case = last.next().unwrap_or_default();
-            let of = last.next().unwrap_or_else(|| GLOB.to_owned());
-            self.of.entry(of).or_default().insert(case);
-        }
-        // `Case` alone reads as a new name, and a new name starts with a small letter.
-        if let Pat::Ident(alone) = pattern {
-            let name = alone.ident.to_string();
-            if name.starts_with(char::is_uppercase) {
-                self.of.entry(GLOB.to_owned()).or_default().insert(name);
+/// The cases in patterns, by the path before them, or by [`GLOB`] for one that stands alone.
+#[derive(Default)]
+struct Named {
+    of: BTreeMap<String, Cases>,
+}
+
+impl Named {
+    /// Record each case in `pattern`. `whole` says that nothing else in the arm decides whether
+    /// the arm is taken.
+    fn pattern(&mut self, pattern: &Pat, whole: bool) {
+        match pattern {
+            Pat::Or(found) => found.cases.iter().for_each(|it| self.pattern(it, whole)),
+            Pat::Paren(found) => self.pattern(&found.pat, whole),
+            Pat::Reference(found) => self.pattern(&found.pat, whole),
+            Pat::Tuple(found) => self.parts(&found.elems.iter().collect::<Vec<_>>(), whole),
+            Pat::Slice(found) => self.parts(&found.elems.iter().collect::<Vec<_>>(), false),
+            Pat::Path(found) => self.case(&found.path, &[], whole),
+            Pat::TupleStruct(found) => {
+                self.case(&found.path, &found.elems.iter().collect::<Vec<_>>(), whole);
             }
+            Pat::Struct(found) => {
+                let fields: Vec<&Pat> = found.fields.iter().map(|field| &*field.pat).collect();
+                self.case(&found.path, &fields, whole);
+            }
+            Pat::Ident(found) => {
+                if let Some((_, inner)) = &found.subpat {
+                    self.pattern(inner, whole);
+                } else if is_a_case(&found.ident) {
+                    self.record(GLOB, &found.ident.to_string(), whole);
+                }
+            }
+            _ => {}
         }
-        visit::visit_pat(self, pattern);
     }
 
-    fn visit_expr(&mut self, _: &'ast Expr) {}
+    fn case(&mut self, path: &syn::Path, fields: &[&Pat], whole: bool) {
+        let path = written(&path.segments);
+        let (of, case) = path.rsplit_once("::").unwrap_or((GLOB, &path));
+        let every_value = fields.iter().all(|field| takes_every_value(field));
+        self.record(of, case, whole && every_value);
+        self.parts(fields, whole);
+    }
+
+    /// The patterns that stand beside each other: one takes every value of its case only when the
+    /// others take any.
+    fn parts(&mut self, parts: &[&Pat], whole: bool) {
+        for (index, part) in parts.iter().enumerate() {
+            let mut others = parts
+                .iter()
+                .enumerate()
+                .filter(|(other, _)| *other != index);
+            let alone = others.all(|(_, other)| takes_every_value(other));
+            self.pattern(part, whole && alone);
+        }
+    }
+
+    fn record(&mut self, of: &str, case: &str, whole: bool) {
+        add(&mut self.of, of, &Cases::from([(case.to_owned(), whole)]));
+    }
+}
+
+/// Whether `pattern` only gives names to what is there.
+fn takes_every_value(pattern: &Pat) -> bool {
+    match pattern {
+        Pat::Wild(_) | Pat::Rest(_) => true,
+        Pat::Ident(found) => match &found.subpat {
+            Some((_, inner)) => takes_every_value(inner),
+            None => !is_a_case(&found.ident),
+        },
+        Pat::Paren(found) => takes_every_value(&found.pat),
+        Pat::Reference(found) => takes_every_value(&found.pat),
+        Pat::Tuple(found) => found.elems.iter().all(takes_every_value),
+        _ => false,
+    }
+}
+
+/// `Case` alone reads as a new name, and a new name starts with a small letter.
+fn is_a_case(name: &syn::Ident) -> bool {
+    name.to_string().starts_with(char::is_uppercase)
+}
+
+/// A path as it is written, without the arguments of its parts.
+pub fn written(segments: &Punctuated<PathSegment, Token![::]>) -> String {
+    let names: Vec<String> = segments.iter().map(|part| part.ident.to_string()).collect();
+    names.join("::")
 }

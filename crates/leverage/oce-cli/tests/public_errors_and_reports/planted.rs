@@ -172,6 +172,35 @@ fn a_type_that_holds_a_report_is_asked_about_too() {
 }
 
 #[test]
+fn a_struct_that_holds_an_error_is_asked_about_too() {
+    let source = "
+        #[non_exhaustive]
+        pub enum PumpError { NoPower }
+        pub struct Summary { pub serial: u32, pub refusal: Option<PumpError> }
+    ";
+    let row = "plant::PumpError\terror\t";
+    assert_one(
+        &found(source, row),
+        &[
+            "`plant::Summary` is not in",
+            "its `refusal` holds the error `plant::PumpError`",
+        ],
+    );
+    assert_one(
+        &found(source, &format!("{row}\nplant::Summary\treport\t")),
+        &["a host that drops the report `plant::Summary`"],
+    );
+    // The error of a call is no part of the type, and the error of another crate is not this one.
+    let calls = "
+        #[non_exhaustive]
+        pub enum PumpError { NoPower }
+        pub struct Pump { pub log: other::PumpError }
+        impl Pump { pub fn start(&self) -> Result<u8, PumpError> { Ok(1) } }
+    ";
+    assert_eq!(found(calls, row), [""; 0]);
+}
+
+#[test]
 fn a_private_module_behind_a_new_name_is_read() {
     let files = [
         (
@@ -263,10 +292,17 @@ fn an_error_that_a_host_returns_stays_one_that_it_can_build() {
 
 /// `plant::PumpError` and a function of the crate `host` that maps it.
 fn mapped(arms: &str, list: &str) -> Vec<String> {
+    mapped_under("use plant::PumpError as Refused;", "", arms, list)
+}
+
+/// The same with the imports of the file and of the function. The crate `host` has an error of the
+/// same name, and the crate `facade` hands the one of `plant` on beside one of its own.
+fn mapped_under(imports: &str, inner: &str, arms: &str, list: &str) -> Vec<String> {
     let host = format!(
-        "use plant::PumpError as Refused;
+        "{imports}
+         mod own {{ #[non_exhaustive] pub enum PumpError {{ NoPower }} }}
          pub struct Log;
-         impl Log {{ fn code(error: &Refused) -> u8 {{ match error {{ {arms} }} }} }}"
+         impl Log {{ fn code(error: &Any) -> u8 {{ {inner} match error {{ {arms} }} }} }}"
     );
     let files = [
         (
@@ -274,9 +310,16 @@ fn mapped(arms: &str, list: &str) -> Vec<String> {
             "#[non_exhaustive]
              pub enum PumpError { NoPower, #[non_exhaustive] Hot(f64), #[non_exhaustive] Dry(f64) }",
         ),
+        (
+            "crates/facade/src/lib.rs",
+            "pub use plant::PumpError as Refusal;
+             pub mod own { #[non_exhaustive] pub enum Refusal { NoPower } }",
+        ),
         ("crates/host/src/lib.rs", host.as_str()),
     ];
-    let rows = rows("plant::PumpError\terror\t");
+    let rows = rows(
+        "facade::own::Refusal\terror\t\nhost::own::PumpError\terror\t\nplant::PumpError\terror\t",
+    );
     mappings::problems(&scan(&files), &rows, &mappings(list))
 }
 
@@ -303,6 +346,60 @@ fn a_case_that_the_last_arm_takes_is_named_in_the_match_or_in_the_list() {
     assert_one(
         &mapped(one, &format!("{PLACE}\tDry, Hot, Wet\t")),
         &["lists `Wet`, which the last arm does not take"],
+    );
+}
+
+#[test]
+fn a_name_means_the_error_of_the_crate_that_it_comes_from() {
+    for (imports, inner, arm) in [
+        ("use plant::PumpError;", "", "PumpError::NoPower"),
+        (
+            "use plant::PumpError as Refused;",
+            "use Refused as R;",
+            "R::NoPower",
+        ),
+        (
+            "use plant::{self as p, Other};",
+            "",
+            "p::PumpError::NoPower",
+        ),
+        ("use facade::Refusal;", "", "Refusal::NoPower"),
+        ("", "", "facade::Refusal::NoPower"),
+        ("", "use plant::PumpError::NoPower;", "NoPower"),
+        ("", "use plant::PumpError::*;", "NoPower"),
+    ] {
+        assert_one(
+            &mapped_under(imports, inner, &format!("{arm} => 1, _ => 0"), ""),
+            &["of the error `plant::PumpError` without a word: `Dry`, `Hot`"],
+        );
+    }
+    // The error of the crate itself: the compiler holds it to every case.
+    let own = "PumpError::NoPower => 1, _ => 0";
+    assert_eq!(mapped_under("use own::PumpError;", "", own, ""), [""; 0]);
+}
+
+#[test]
+fn a_case_behind_an_if_or_a_value_is_not_handled() {
+    let both = "Refused::NoPower => 1, Refused::Dry { .. } => 2";
+    for arm in [
+        "Refused::Hot { 0: celsius, .. } if *celsius > 90.0 => 3",
+        "Refused::Hot { 0: 90.0, .. } => 3",
+        "Refused::Hot { 0: Some(limit), .. } => 3",
+    ] {
+        assert_one(
+            &mapped(&format!("{both}, {arm}, _ => 0"), ""),
+            &["without a word: `Hot`"],
+        );
+        let rest = "Refused::Hot { 0: celsius, .. } => 4";
+        assert_eq!(
+            mapped(&format!("{both}, {arm}, {rest}, _ => 0"), ""),
+            [""; 0]
+        );
+    }
+    // No case at all is handled here.
+    assert_one(
+        &mapped("Refused::Hot { .. } if late => 3, _ => 0", ""),
+        &["without a word: `Dry`, `Hot`, `NoPower`"],
     );
 }
 

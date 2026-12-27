@@ -144,6 +144,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             completed.time(),
             completed.outputs()
         );
+        // The frame alone holds its warnings: no later call gives them.
+        for warning in completed.diagnostics() {
+            println!("warning from {}: {}", warning.block, warning.message);
+        }
     }
     Ok(())
 }

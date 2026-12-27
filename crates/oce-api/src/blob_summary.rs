@@ -34,6 +34,7 @@ use crate::{BlobError, ContentId, EngineVersion, FramePeriod, OcError};
 /// increasing and `outputs` non-decreasing by UTF-8 path bytes, which is the slot order of each;
 /// `decode_refusal` is the error `oce_graph::blob::decode` returns for the same bytes, `None`
 /// exactly when it accepts them.
+#[must_use = "the summary can hold the refusal of a blob that this build does not accept: read `decode_refusal`"]
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct BlobSummary {

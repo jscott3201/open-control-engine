@@ -8,14 +8,35 @@
 //! - a type that looks like an error or a report is not in the list;
 //! - an error enum, or a variant of one with fields, has no `#[non_exhaustive]`, or an error struct
 //!   with public fields has none;
-//! - a report has no `#[must_use]` that says that it can hold warnings;
+//! - a report has no `#[must_use]` that says what it can hold;
 //! - a row names a type that is gone.
+//!
+//! `tests/fixtures/error_cases_of_a_last_arm.tsv` lists each `match` over an error of another crate
+//! whose last arm takes a case that no other arm names. A new case of that error then fails the test
+//! until the `match` names it or its row does. An arm with an `if`, or with a value for one of the
+//! fields, does not handle its case.
 //!
 //! Each message says what to add. The test is in this crate because a change to the engine and a
 //! change to a crate above the facade both run this crate's tests.
+//!
+//! # What it does not see
+//!
+//! It reads sources and is no compiler:
+//!
+//! - the arms of a macro (`matches!`), and `if let` and `let else`, which have no arm for each case.
+//!   A place that decides something about an error is a `match`;
+//! - which `match` of a function takes a case: two over the same error count as one, because the last
+//!   arm of the first is often the second;
+//! - an error behind a type alias, and one that `use other_crate::*` brings in when the crate has a
+//!   type of the same name;
+//! - which enum a case below two `use Enum::*` belongs to: it counts for each that has the case;
+//! - a call that returns its findings as a bare list or a bare `Option`: only a type can say
+//!   `#[must_use]` for each call that returns it.
 
 #[path = "public_errors_and_reports/audit.rs"]
 mod audit;
+#[path = "public_errors_and_reports/imports.rs"]
+mod imports;
 #[path = "public_errors_and_reports/macros.rs"]
 mod macros;
 #[path = "public_errors_and_reports/mappings.rs"]

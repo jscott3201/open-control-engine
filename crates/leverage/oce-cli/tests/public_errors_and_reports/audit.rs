@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::scan::{PublicType, Scan, Shape};
+use crate::scan::{PublicType, Scan, Shape, last};
 
 /// Where the list is, for the messages.
 pub const LIST: &str = "crates/leverage/oce-cli/tests/fixtures/public_errors_and_reports.tsv";
@@ -148,7 +148,8 @@ fn signals(scan: &Scan, found: &PublicType) -> Vec<String> {
                 "refusals",
                 "failures",
             ];
-            let by_type = |name: &String| {
+            let by_type = |path: &String| {
+                let name = last(path);
                 name.contains("Finding") || name.contains("Warning") || name == "Diagnostic"
             };
             if by_name.contains(&member.name.as_str()) || member.types.iter().any(by_type) {
@@ -159,7 +160,8 @@ fn signals(scan: &Scan, found: &PublicType) -> Vec<String> {
     reasons
 }
 
-/// Why each type is a part of a listed error, or holds a listed report.
+/// Why each type is a part of a listed error, or holds a listed error or report. A struct with an
+/// error in it can say that something went wrong although the call did not fail.
 fn held_by_listed(scan: &Scan, listed: &BTreeMap<&str, &Row>) -> BTreeMap<String, Vec<String>> {
     let verdict = |found: &PublicType| listed.get(found.path.as_str()).map(|row| row.verdict);
     let mut held: BTreeMap<String, Vec<String>> = BTreeMap::new();
@@ -175,10 +177,17 @@ fn held_by_listed(scan: &Scan, listed: &BTreeMap<&str, &Row>) -> BTreeMap<String
                         &part.path,
                         format!("the error `{}` shows it in `{}`", holder.path, member.name),
                     ),
-                    (None, Some(Verdict::Report)) if matches!(holder.shape, Shape::Struct(_)) => (
-                        &holder.path,
-                        format!("its `{}` holds the report `{}`", member.name, part.path),
-                    ),
+                    (None, Some(of)) if matches!(holder.shape, Shape::Struct(_)) => {
+                        let what = match of {
+                            Verdict::Error | Verdict::ImplementerError => "error",
+                            Verdict::Report => "report",
+                            Verdict::Neither => continue,
+                        };
+                        (
+                            &holder.path,
+                            format!("its `{}` holds the {what} `{}`", member.name, part.path),
+                        )
+                    }
                     _ => continue,
                 };
                 let reasons = held.entry(path.clone()).or_default();

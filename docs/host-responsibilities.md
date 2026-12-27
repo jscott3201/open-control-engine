@@ -1021,7 +1021,7 @@ starts fresh; external rollback uses the prior qualified binary with its own aut
 A call that succeeds can still have something to say, and it says it only in its report. The engine
 prints and logs nothing, so nobody sees a warning in a report that the host drops:
 
-| Call | Report | Where the warnings are |
+| Call | Report | What to read |
 | --- | --- | --- |
 | `load_cxf` | `LoadReport` | `warnings` |
 | `load_cxf_with_receipt` | `LoadReceipt` | `report().warnings`, and `diagnostics()` with the stage of each |
@@ -1029,6 +1029,7 @@ prints and logs nothing, so nobody sees a warning in a report that the host drop
 | `resume` | `ResumeReport` | `findings` |
 | `export_cxf` | `ExportReport` | `warnings` |
 | `export_cxf_with_receipt` | `ExportReceipt` | `report().warnings`, and `diagnostics()` with the stage of each |
+| `inspect_blob` | `BlobSummary` | `decode_refusal`: `Some` when this build does not accept the blob |
 
 The compiler warns about a report that is not used (issue #1379). Take it and read it:
 
@@ -1046,9 +1047,28 @@ let (_, loaded) = engine.load_cxf(&cxf_bytes)?;
 let _ = engine.resume()?; // `param_findings()` gives the same list later
 ```
 
+**`let _` without `?` drops the error too.** The value is then the whole `Result`, so a call that
+failed looks like one that did not, and the compiler is silent:
+
+```rust,ignore
+let _ = engine.load_cxf(&cxf_bytes);  // wrong: a refused load is not seen
+let _ = engine.load_cxf(&cxf_bytes)?; // the report is ignored, the error is not
+```
+
 **The warnings of a frame are in the frame alone.** `CompletedFrame::diagnostics` and
 `SlotFrame::diagnostics` give them, and no later call does. The compiler does not ask for these,
-because a frame is the result of the call and not a report beside it. Read them after each frame.
+because a frame is the result of the call and not a report beside it. Read them after each frame,
+beside its outputs:
+
+```rust,ignore
+let frame = engine.execute_frame(prepared)?;
+for (id, value) in frame.outputs() {
+    write_output(id, value); // your points
+}
+for warning in frame.diagnostics() {
+    log(&format!("t = {} s, {}: {}", warning.t, warning.block, warning.message)); // your log
+}
+```
 
 ### Errors can grow
 

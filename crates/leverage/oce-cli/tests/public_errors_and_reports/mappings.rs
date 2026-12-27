@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::audit::{Row, Verdict};
+use crate::matches::Cases;
 use crate::scan::{PublicType, Scan, Shape};
 
 /// Where the list is, for the messages.
@@ -105,7 +106,12 @@ fn named_by_place<'s>(
                 let (_, named) = places
                     .entry(key)
                     .or_insert_with(|| (error, BTreeSet::new()));
-                named.extend(cases.iter().cloned());
+                named.extend(
+                    cases
+                        .iter()
+                        .filter(|(_, whole)| **whole)
+                        .map(|(case, _)| case.clone()),
+                );
             }
         }
     }
@@ -169,7 +175,7 @@ fn errors<'s>(
     list: &[Row],
     krate: &str,
     name: &str,
-    cases: &BTreeSet<String>,
+    cases: &Cases,
 ) -> Vec<&'s PublicType> {
     let verdicts: BTreeMap<&str, Verdict> = list
         .iter()
@@ -184,7 +190,7 @@ fn errors<'s>(
             );
             let has_all = match &found.shape {
                 Shape::Enum(variants) => cases
-                    .iter()
+                    .keys()
                     .all(|case| variants.iter().any(|variant| variant.name == *case)),
                 Shape::Struct(_) => false,
             };
