@@ -1,7 +1,7 @@
 //! Each `match` that tells apart the cases of an enum, with the cases its patterns name.
 //!
 //! An error of another crate is `#[non_exhaustive]`, so a `match` over it needs a last arm, and the
-//! compiler does not say when a new case takes that arm. `audit::mapping_problems` says it.
+//! compiler does not say when a new case takes that arm. `mappings::problems` says it.
 
 use std::collections::BTreeMap;
 
