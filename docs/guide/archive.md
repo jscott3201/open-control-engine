@@ -1,0 +1,35 @@
+# Historical design archive
+
+These notes explain past decisions, from the historical replay design to
+clock and state handling. For current requirements, use the
+[product contract](../product-contract.md).
+
+* [Names of vector and matrix port elements](../design/port-names.md)
+* [Compiled-schedule blob (OCEB), format version 1](../design/compiled-schedule-blob.md)
+* [Authoring layer (M2)](../design/authoring-layer.md)
+* [The `oce check` load report](../design/check.md)
+* [Historical replay API](../design/replay.md)
+* [Commissioning verifier (OBC §12)](../design/commissioning.md)
+* [The funnel on window-relative time](../design/funnel-window-time.md)
+* [Structural diff (`oce-diff`)](../design/diff.md)
+* [Canonical content id](../design/content-id.md)
+* [Importer (`oce-author`)](../design/importer.md)
+* [Authoring conditional instances and block-port bounds](../design/conditional-instances.md)
+* [Vocabulary v1](../design/vocabulary.md)
+* [Vectors, the verify replayer and receipts](../design/vectors.md)
+* [Conformance kit for external CXF emitters](../design/conformance-kit.md)
+* [Bounding a vector run's work](../design/vector-work-budget.md)
+* [Load each vector document once](../design/vector-document-reuse.md)
+* [Unit spellings](../design/unit-spellings.md)
+* [Reset timing at the event](../design/reset-timing.md)
+* [Event inputs fed by one-frame pulses](../design/pulse-event-inputs.md)
+* [Relations between two ports of one composite](../design/same-composite-relations.md)
+* [`SampleTrigger` before `t = 0`](../design/sample-trigger-negative-start.md)
+* [`Stage` stores its settled state](../design/stage-settled-state.md)
+* [Restoring a latched Stage](../design/restored-clock.md)
+* [When a live Stage hold disappears](../design/stage-clock-policy.md)
+* [One tolerant expiry rule for the dwell-time classes](../design/dwell-expiry-tolerance.md)
+* [Periodic sample boundaries](../design/periodic-sample-index.md)
+* [Run-time warning codes and instance paths](../design/runtime-warnings.md)
+* [The registry index and `oce fetch`](../design/registry-index.md)
+* [When a block produces a non-finite Real](../design/internal-nonfinite.md)
