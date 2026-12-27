@@ -1118,9 +1118,12 @@ for finding in error.all_diagnostics() {
 ```
 
 **Do not add the causes from `source()`.** The message already holds the text of each one, in every
-error of these crates, so the log would say the same thing two or three times. What a message can
-leave out is in the error itself: the findings (`Validate` gives only their number) and, for
-`ParamsRefused`, the causes after the first, which `refusals()` lists.
+error of these crates, so the log would say the same thing two or three times. What the message of an
+`OcError` can leave out is in the error itself: the findings (`Validate` gives only their number)
+and, for `ParamsRefused`, the causes after the first, which `refusals()` lists; `omitted()` counts
+those that no longer fitted. `load_cxf_with_receipt` returns an `OperationFailure`: there the
+findings are in `error.error().all_diagnostics()`. `oce_verify::VerifyError` keeps only the codes of
+the findings that refused a load.
 
 ### From 0.14 to 0.15
 
