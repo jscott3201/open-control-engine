@@ -137,7 +137,9 @@ pub enum OcError {
         findings: Vec<Diagnostic>,
     },
     /// A list of two or more changes that `set_params` refused: none of them was made, and the
-    /// payload names every cause with its parameters (issue #1370). A list of one change gives the
+    /// payload names every cause that can be told, with its parameters (issue #1370). A change
+    /// that no cause names is not always in order: [`crate::RefusedParams`] says which values are
+    /// not judged until the named causes are corrected. A list of one change gives the
     /// error of `set_param` instead. [`OcError::diagnostics`] returns the findings of every cause.
     #[error("{0}")]
     ParamsRefused(crate::RefusedParams),

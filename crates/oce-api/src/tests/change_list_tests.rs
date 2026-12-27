@@ -306,10 +306,10 @@ fn the_values_of_a_block_with_an_unusable_change_are_not_judged() {
     }
 }
 
-/// `controllerType` changes the schedule shape between P and PI. The refusal names all changes of
-/// the block, because the values are judged together.
+/// `controllerType` changes the schedule shape between P and PI. The refusal names it and not the
+/// sound changes of the same block.
 #[test]
-fn values_that_change_the_schedule_shape_together_need_a_reload() {
+fn a_value_that_changes_the_schedule_shape_needs_a_reload_and_is_named_alone() {
     let mut engine = stopped(&four_blocks());
     let before = image(&engine);
     let kind = "urn:block:2.controllerType";
@@ -320,12 +320,84 @@ fn values_that_change_the_schedule_shape_together_need_a_reload() {
     ]));
     assert_eq!(
         causes(&refused),
-        [(ParamRefusalCause::Structural, vec!["urn:block:2.k", kind])]
+        [(ParamRefusalCause::Structural, vec![kind])]
     );
     assert!(refused.to_string().contains("reload required"), "{refused}");
     assert_eq!(image(&engine), before);
     let alone = engine.set_param(kind, controller(2)).unwrap_err();
     assert!(matches!(alone, OcError::ParamStructural { path } if path == kind));
+}
+
+/// The input that hid the reload: on the G36 controller's cooling loop, a PI controller, a refused
+/// gain beside the change to P. A host that corrects the gain is told nothing new.
+#[test]
+fn a_value_that_a_load_refuses_does_not_hide_that_another_change_needs_a_reload() {
+    let document =
+        include_bytes!("../../../oce-cxf/tests/fixtures/g36/cooling_only_controller.jsonld");
+    let mut engine = Engine::with_execution_mode(ExecutionMode::Checked);
+    engine.load_cxf(document).unwrap();
+    engine.halt().unwrap();
+    let of = |name: &str| {
+        let ending = format!(".conLoo.conCoo.{name}");
+        let mut paths = engine.params().iter().map(|(path, _, _)| path);
+        paths.find(|path| path.ends_with(&ending)).unwrap()
+    };
+    let (gain, kind) = (of("k"), of("controllerType"));
+    let before = image(&engine);
+    let mut told = |value: f64| {
+        let refused = refused(engine.set_params(&[
+            (gain.as_str(), Value::Real(value)),
+            (kind.as_str(), controller(1)),
+        ]));
+        assert_eq!(image(&engine), before);
+        let owned = |(cause, paths): (_, Vec<&str>)| (cause, paths.join(" "));
+        causes(&refused).into_iter().map(owned).collect::<Vec<_>>()
+    };
+    for bad in [-1.0, f64::NAN] {
+        assert_eq!(
+            told(bad),
+            [
+                (ParamRefusalCause::Range, gain.clone()),
+                (ParamRefusalCause::Structural, kind.clone())
+            ]
+        );
+    }
+    assert_eq!(told(2.0), [(ParamRefusalCause::Structural, kind.clone())]);
+}
+
+/// A kind of controller that does not exist is built as the default, PI, which would change the
+/// shape of a block that runs as P. The host can correct it to P, so no reload is told.
+#[test]
+fn no_reload_is_told_where_only_the_refused_value_decides_the_shape() {
+    let mut engine = stopped(&four_blocks());
+    let (kind, gain) = ("urn:block:2.controllerType", "urn:block:2.k");
+    let list = |kind_of: u32| [(gain, Value::Real(5.0)), (kind, controller(kind_of))];
+    for missing in [0, 5] {
+        let refused = refused(engine.set_params(&list(missing)));
+        assert_eq!(
+            causes(&refused),
+            [(ParamRefusalCause::Range, vec![kind])],
+            "{missing}"
+        );
+    }
+    drop(engine.set_params(&list(1)).unwrap());
+}
+
+/// What a load does not report at once is not told at once either ([`RefusedParams`]).
+#[test]
+fn a_value_that_is_not_finite_hides_the_class_rules_that_its_block_breaks() {
+    let mut engine = stopped(&four_blocks());
+    let (gain, time) = ("urn:block:2.k", "urn:block:2.Ti");
+    let mut named = |gain_of: f64| {
+        let list = [(gain, Value::Real(gain_of)), (time, Value::Real(0.0))];
+        let refused = refused(engine.set_params(&list));
+        let [refusal] = refused.refusals().collect::<Vec<_>>()[..] else {
+            panic!("{refused:?}");
+        };
+        refusal.paths.to_vec()
+    };
+    assert_eq!(named(f64::NAN), [gain]);
+    assert_eq!(named(5.0), [time]);
 }
 
 /// A refused list between two accepted ones: `resume` folds in the accepted ones and no more.

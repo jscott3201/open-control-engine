@@ -10,7 +10,8 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use oce_blocks::{catalog, lookup};
-use oce_model::{BlockId, ConnectorId, ModelGraph, ParamTable, Value};
+use oce_diag::Diagnostic;
+use oce_model::{BlockId, ConnectorId, EnumClassId, ModelGraph, ParamTable, Value};
 
 use super::common::{advance_synthetic, output_image};
 use super::param_rule_agreement_tests::{Rows, grid, is_structural, table, variants};
@@ -141,17 +142,17 @@ fn assert_run_alike(engine: &mut Engine, fresh: &mut Engine, label: &str) -> boo
     true
 }
 
-struct XorShift(u64);
+pub(super) struct XorShift(pub(super) u64);
 
 impl XorShift {
-    fn below(&mut self, bound: usize) -> usize {
+    pub(super) fn below(&mut self, bound: usize) -> usize {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
         usize::try_from(self.0 % bound as u64).expect("small")
     }
 
-    fn of<'a, T>(&mut self, items: &'a [T]) -> &'a T {
+    pub(super) fn of<'a, T>(&mut self, items: &'a [T]) -> &'a T {
         &items[self.below(items.len())]
     }
 
@@ -162,12 +163,21 @@ impl XorShift {
     }
 }
 
-/// One to four blocks of random classes, each with the values its class loads with.
+/// One to four blocks of random classes, each with the values its class loads with. A controller is
+/// of a random kind: one that a load refuses is built as PI, so a model of PI controllers alone
+/// could not tell the two apart.
 fn random_model(rng: &mut XorShift, classes: &[&str]) -> ModelGraph {
     let mut parts = Vec::new();
     for _ in 0..1 + rng.below(4) {
         let class = *rng.of(classes);
-        let given: Rows = rng.of(&variants(class)).clone();
+        let mut given: Rows = rng.of(&variants(class)).clone();
+        if class == "CDL.Reals.PIDWithReset" {
+            let kind = Value::Enum {
+                class: EnumClassId::SIMPLE_CONTROLLER,
+                ordinal: u32::try_from(1 + rng.below(4)).expect("small"),
+            };
+            given.push((Arc::from("controllerType"), kind));
+        }
         parts.push((class, table(class, given)));
     }
     unconnected(&parts)
@@ -227,8 +237,17 @@ fn changed(held: &ModelGraph, changes: &[(String, Value)]) -> ModelGraph {
     target
 }
 
-/// Every cause that has to refuse `changes` on an engine that runs `live` and holds `held`, by the
-/// block or, for a cause about one change, by its path.
+/// The errors of a load of `model` about the block `name`.
+fn errors_about(model: &ModelGraph, name: &str) -> Vec<Diagnostic> {
+    let refused = oce_validate::validate(model).err();
+    let errors = refused.into_iter().flat_map(|refused| refused.diagnostics);
+    errors
+        .filter(|finding| finding.subject.as_deref() == Some(name))
+        .collect()
+}
+
+/// Every cause that has to refuse `changes` on an engine that runs `live` and holds `held`: by the
+/// block for values that a load refuses, and by the path for a cause about one change.
 fn expected_causes(
     live: &ModelGraph,
     held: &ModelGraph,
@@ -250,7 +269,6 @@ fn expected_causes(
         causes.push((ParamRefusalCause::UnknownPath, path.clone()));
     }
     let target = changed(held, changes);
-    let load = oce_validate::validate(&target).err();
     for (index, block) in held.blocks.iter().enumerate() {
         let block_name = name(index);
         let class = lookup(&block.class_iri).expect("registered");
@@ -290,15 +308,40 @@ fn expected_causes(
         if !judged {
             continue;
         }
-        let refused_by_load = load.as_ref().is_some_and(|refused| {
-            let mut findings = refused.diagnostics.iter();
-            findings.any(|finding| finding.subject.as_deref() == Some(&block_name))
-        });
-        let built = |model: &ModelGraph| (class.make)(&model.blocks[index].params);
-        if refused_by_load {
-            causes.push((ParamRefusalCause::Range, block_name));
-        } else if shape(built(live).as_ref()) != shape(built(&target).as_ref()) {
-            causes.push((ParamRefusalCause::Structural, block_name));
+        let errors = errors_about(&target, &block_name);
+        if !errors.is_empty() {
+            causes.push((ParamRefusalCause::Range, block_name.clone()));
+        }
+        // A reload is needed if it still is when the host takes back what the load refuses: each
+        // change without which the load has other errors.
+        let mut stays = target.clone();
+        for change in own.iter().filter(|_| !errors.is_empty()) {
+            let others: Vec<_> = changes
+                .iter()
+                .filter(|c| c.0 != change.0)
+                .cloned()
+                .collect();
+            if errors_about(&changed(held, &others), &block_name) != errors {
+                let (path, _) = change;
+                let parameter = path.rsplit_once('.').expect("a path").1;
+                let of = |rows: &Rows| rows.iter().position(|(p, _)| **p == *parameter).unwrap();
+                let row = of(&block.params.values);
+                stays.blocks[index].params.values[row] = block.params.values[row].clone();
+            }
+        }
+        let shape_of = |params: &ParamTable| shape((class.make)(params).as_ref());
+        let scheduled = shape_of(&live.blocks[index].params);
+        let stays = &stays.blocks[index].params;
+        if shape_of(stays) != scheduled {
+            // The change to name is the one without which no reload is needed.
+            for (row, (parameter, value)) in stays.values.iter().enumerate() {
+                let mut without = stays.clone();
+                without.values[row] = block.params.values[row].clone();
+                if !value.bit_eq(&without.values[row].1) && shape_of(&without) == scheduled {
+                    let path = format!("{block_name}.{parameter}");
+                    causes.push((ParamRefusalCause::Structural, path));
+                }
+            }
         }
     }
     causes
@@ -339,11 +382,8 @@ fn assert_names_every_cause(
             }
             cause => {
                 assert_eq!(refusal.findings, [], "{label}");
-                // The shape of a block is a matter of all its changes; the others are of one.
-                let about_block = expected.contains(&(cause, block.clone()));
-                assert!(about_block || refusal.paths.len() == 1, "{label}");
-                let path = refusal.paths[0].clone();
-                named.push((cause, if about_block { block } else { path }));
+                assert_eq!(refusal.paths.len(), 1, "{label}");
+                named.push((cause, refusal.paths[0].clone()));
             }
         }
     }
@@ -352,6 +392,62 @@ fn assert_names_every_cause(
     };
     assert_eq!(key(&named), key(expected), "{label}");
     assert_eq!(named.len(), expected.len(), "{label}");
+}
+
+/// A host that corrects what a refused list names is not told of a reload only then, and none
+/// that it was told of goes away. Every corrected list here also names a path that does not exist,
+/// so the engine refuses it and stays as it is. Whether some block had both causes at once.
+fn assert_tells_every_needed_reload(
+    engine: &mut Engine,
+    changes: &[(String, Value)],
+    rng: &mut XorShift,
+    label: &str,
+) -> bool {
+    let mut causes = |changes: &[(String, Value)]| -> Vec<(ParamRefusalCause, Vec<String>)> {
+        let nowhere = [(format!("{MODEL}:nowhere"), Value::Real(1.0))];
+        let changes = [changes, &nowhere, &nowhere].concat();
+        let Err(OcError::ParamsRefused(refused)) = engine.set_params(&list(&changes)) else {
+            panic!("{label}: a path that does not exist was accepted");
+        };
+        let refusals = refused.refusals();
+        refusals
+            .map(|refusal| (refusal.cause, refusal.paths.to_vec()))
+            .collect()
+    };
+    let block_of = |path: &str| path.rsplit_once('.').map(|(block, _)| block.to_owned());
+    let needs_reload = |causes: &[(ParamRefusalCause, Vec<String>)], block: &Option<String>| {
+        causes.iter().any(|(cause, paths)| {
+            *cause == ParamRefusalCause::Structural && block_of(&paths[0]) == *block
+        })
+    };
+    let first = causes(changes);
+    let mut both = false;
+    for (_, paths) in first
+        .iter()
+        .filter(|(cause, _)| *cause == ParamRefusalCause::Range)
+    {
+        let block = block_of(&paths[0]);
+        let told = needs_reload(&first, &block);
+        both |= told;
+        let refused = |path: &String| paths.contains(path);
+        let taken_back: Vec<_> = changes
+            .iter()
+            .filter(|(p, _)| !refused(p))
+            .cloned()
+            .collect();
+        assert_eq!(needs_reload(&causes(&taken_back), &block), told, "{label}");
+        for _ in 0..4 {
+            let mut corrected = changes.to_vec();
+            for (_, value) in corrected.iter_mut().filter(|(path, _)| refused(path)) {
+                *value = rng.of(&grid(value)).clone();
+            }
+            assert!(
+                !told || needs_reload(&causes(&corrected), &block),
+                "{label}: {corrected:?}"
+            );
+        }
+    }
+    both
 }
 
 /// What the random lists were.
@@ -365,6 +461,8 @@ struct Tally {
     ran_on: usize,
     /// Accepted lists of which some change alone, as the first, is refused.
     not_one_by_one: usize,
+    /// Refused lists with a block that needs a reload beside the values that a load refuses.
+    reload_beside_refused_values: usize,
     causes: BTreeSet<String>,
 }
 
@@ -395,11 +493,12 @@ fn a_list_of_changes_gives_the_engine_a_load_of_the_final_values_gives() {
         } else {
             ExecutionMode::Checked
         };
-        // Classes whose rules compare parameters get three quarters of the rounds.
-        let pool = if round % 8 < 6 {
-            &compared[..]
-        } else {
-            &classes
+        // Classes whose rules compare parameters get three quarters of the rounds, and the one
+        // class with a value that decides its shape an eighth.
+        let pool = match round % 8 {
+            0..6 => &compared[..],
+            6 => &["CDL.Reals.PIDWithReset"],
+            _ => &classes,
         };
         let live = random_model(&mut rng, pool);
         // Some classes give an empty extremum or overflow, which checked execution refuses.
@@ -493,6 +592,9 @@ fn a_list_of_changes_gives_the_engine_a_load_of_the_final_values_gives() {
             if changes.len() > 1 {
                 assert_names_every_cause(&again, &expected, &other_order, &target, &label);
             }
+            let both = assert_tells_every_needed_reload(&mut engine, &changes, &mut rng, &label);
+            tally.reload_beside_refused_values += usize::from(both);
+            assert_eq!(image(&engine), before, "{label}");
             // What was pending is still pending and nothing else is. With nothing pending, the run
             // goes on where it stopped.
             match (engine.resume(), untouched.resume()) {
@@ -518,6 +620,7 @@ fn a_list_of_changes_gives_the_engine_a_load_of_the_final_values_gives() {
             && tally.several_blocks > 50
             && tally.ran_on > 600
             && tally.not_one_by_one > 30
+            && tally.reload_beside_refused_values > 10
             && tally.causes.len() == 5,
         "{tally:?}"
     );

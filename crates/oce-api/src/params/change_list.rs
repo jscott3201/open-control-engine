@@ -10,7 +10,10 @@
 //! **Cost.** The list is sorted by the rows of the table, which are in the model's block order, so
 //! the changes of one block sit together and merge with its rows in one walk. Each block that the
 //! list touches is judged once, however many of its parameters change: one copy of its table, one
-//! check of a load and one trial instance. For a list of `n` changes that is `n` lookups, a sort
+//! check of a load and one trial instance, and a second copy without the refused values where the
+//! check refuses some. A block refused for its schedule shape gets one more trial for each of its
+//! changes, to name the one that does it; no class with such a value has a table that a model can
+//! make long. For a list of `n` changes that is `n` lookups, a sort
 //! of `n` and work in proportion to the tables touched. A list needs no limit of its own: a
 //! parameter that it names twice refuses it, so past one change for each parameter of the model
 //! each further entry only adds its lookup.
@@ -110,19 +113,20 @@ impl Engine {
     /// ```
     ///
     /// **Cost.** A lookup for each change, and for each block that the list touches one copy of its
-    /// parameter table, one check of it and one trial instance, never one for each change. The
+    /// parameter table (two where a load would refuse its values), one check of it and one trial
+    /// instance, never one for each change. Only a list that is refused because values change what
+    /// the schedule was built from costs one trial for each change of that block. The
     /// report checks every parameter of the model once. A list has no limit of its own, because a
     /// parameter named twice refuses it.
     ///
     /// # Errors
-    /// For a list of two or more changes, [`OcError::ParamsRefused`] with every cause that
-    /// refuses it, each with its parameters: a path that names no parameter, a value of another
-    /// type, a structural parameter, a parameter that the list names more than once, and values
-    /// that a load would refuse, with the findings of the load. Two things are left out, because
-    /// what they would say is not known: the values of a block of which the list names a
-    /// parameter twice, with another type or a structural one are not judged, and a path that
-    /// names no parameter belongs to no block, so its value takes no part in the judging of the
-    /// others.
+    /// For a list of two or more changes, [`OcError::ParamsRefused`] with every cause that can be
+    /// told, each with its parameters: a path that names no parameter, a value of another type, a
+    /// change that needs a reload, a parameter that the list names more than once, and values that
+    /// a load would refuse, with the findings of the load. [`RefusedParams`] says what is not told
+    /// until the named causes are corrected: the values of a block with a parameter named twice,
+    /// with another type or a structural one, the value of an unknown path, and what a load does
+    /// not report at once.
     ///
     /// For a list of one change, the error of [`Engine::set_param`]. For any list that is not
     /// empty, [`OcError::ParamWhileRunning`] with the first path if not `Halted`.
@@ -204,32 +208,56 @@ impl Engine {
         };
         // The load gate's own check, on the block as `resume` would fold it in (issue #1354).
         let staged = self.params.staged_table(block, changes);
-        match self.check_staged_block(instance, staged) {
+        let not_refused: Vec<Placed>;
+        let (kept, staged) = match self.check_staged_block(instance, staged) {
+            Ok(staged) => (block, staged),
             Err(refused) => {
-                let mut about: Vec<usize> = block
-                    .iter()
-                    .filter(|change| refused.reads(&self.params.entries[change.row].name))
-                    .map(|change| change.entry)
-                    .collect();
+                let is_read =
+                    |change: &Placed| refused.reads(&self.params.entries[change.row].name);
+                let (mut about, mut kept): (Vec<Placed>, Vec<Placed>) =
+                    block.iter().copied().partition(is_read);
                 if about.is_empty() {
-                    about = block.iter().map(|change| change.entry).collect();
+                    // The errors are about a value that the block works out. Any change can be
+                    // the one to correct, so nothing else about this block holds for certain.
+                    std::mem::swap(&mut about, &mut kept);
                 }
-                about.sort_unstable();
                 let findings = refused.into_error().diagnostics;
-                refusals.push(ParamRefusalCause::Range, changes, &about, findings);
-            }
-            // Values that, with the block's other pending ones, change what the frozen schedule
-            // was derived from (feedthrough, reads at emit, event roles) need a reload: `resume`
-            // does not reschedule (issue #768; `PIDWithReset.controllerType` across P/PD, PI/PID).
-            Ok(staged) => {
-                if self.changes_schedule_shape(id, &staged) {
-                    let mut all: Vec<usize> = block.iter().map(|change| change.entry).collect();
-                    all.sort_unstable();
-                    refusals.push(ParamRefusalCause::Structural, changes, &all, vec![]);
+                let cause = ParamRefusalCause::Range;
+                refusals.push(cause, changes, &in_list_order(&about), findings);
+                if kept.is_empty() {
+                    return;
                 }
+                // The refused values will be corrected, and what to is not known. So the shape is
+                // compared with the held values in their place: a reload that the other changes
+                // need is needed whatever the corrected values are.
+                not_refused = kept;
+                let staged = self.params.staged_table(&not_refused, changes);
+                (&not_refused[..], staged)
             }
+        };
+        // Values that, with the block's other pending ones, change what the frozen schedule was
+        // derived from (feedthrough, reads at emit, event roles) need a reload: `resume` does not
+        // reschedule (issue #768; `PIDWithReset.controllerType` across P/PD, PI/PID).
+        if self.changes_schedule_shape(id, &staged) {
+            // The change that does it on its own is the one to name, not a sound one beside it.
+            // One trial for each change, and only for a class with a value that decides a shape.
+            let does_it = |change: &Placed| {
+                let staged = self.params.staged_table(&[*change], changes);
+                self.changes_schedule_shape(id, &staged)
+            };
+            let alone: Vec<Placed> = kept.iter().copied().filter(does_it).collect();
+            let named = if alone.is_empty() { kept } else { &alone };
+            let cause = ParamRefusalCause::Structural;
+            refusals.push(cause, changes, &in_list_order(named), vec![]);
         }
     }
+}
+
+/// The entries of `changes`, in the order of the list.
+fn in_list_order(changes: &[Placed]) -> Vec<usize> {
+    let mut entries: Vec<usize> = changes.iter().map(|change| change.entry).collect();
+    entries.sort_unstable();
+    entries
 }
 
 /// Whether `rule` says that every change of the parameter `name` needs a reload.

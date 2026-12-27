@@ -1081,10 +1081,21 @@ engine.resume()?;
   compiler warns when the report is not used. `let _ = engine.set_params(..)?;` ignores it on
   purpose; `param_findings()` still gives the same list later.
 - A list that is refused changes nothing, also not the changes that were pending before it. The
-  error is `OcError::ParamsRefused`. Its `refusals()` give every cause, each with its parameters: a
-  path that names no parameter, a value of another type, a parameter that needs a reload, a
-  parameter that the list names twice, and values that a load would refuse, with the findings of the
-  load. Past 8 MiB of text the rest is counted (`omitted()`).
+  error is `OcError::ParamsRefused`. Its `refusals()` give every cause that can be told, each with
+  its parameters: a path that names no parameter, a value of another type, a change that needs a
+  reload, a parameter that the list names twice, and values that a load would refuse, with the
+  findings of the load. Past 8 MiB of text the rest is counted (`omitted()`).
+- The values of one block are judged together. Where a cause names several parameters, they are a
+  place to start and not always the ones to correct; the findings say what is wrong.
+- A change that no cause names is not always in order. These show only once the named causes are
+  corrected:
+  - the values of a block of which the list names a parameter twice, with another type, or one that
+    needs a reload whatever its value, such as `nin`. No value of such a block is judged;
+  - what the value given for an unknown path would have done;
+  - what a load does not report at once. For example, it applies no class rule to a block while one
+    of its values is not finite, and it names only the first falling time of a table.
+- For a block whose values are judged, a needed reload is always told, also beside values that a
+  load would refuse. It is needed whatever those are corrected to.
 - A list of one change behaves as `set_param`, with the same errors. An empty list changes nothing.
 
 A single `set_param` is judged against the values that hold at that moment. With several calls, a
@@ -1117,8 +1128,9 @@ parameter rules are suppressed, not just range rules: its
 diagnostics surface only once the value is fixed. The load fails either way.
 
 At rest, `set_param` returns `OcError::ParamRange` with the same finding and leaves the parameter
-unchanged. A crafted
-state snapshot cannot reintroduce a non-finite value: snapshots are compared bit-exactly against the
+unchanged. `set_params` refuses the whole list, with the same finding under the cause `Range` of
+`OcError::ParamsRefused`. The class rules of the block wait here as well: errors that they would
+find in its other values show once every value is finite. A crafted state snapshot cannot reintroduce a non-finite value: snapshots are compared bit-exactly against the
 loaded, already-checked parameters and never restore parameter values.
 
 No registered class takes a non-finite parameter, so there is no opt-out. The retained

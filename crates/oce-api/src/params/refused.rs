@@ -12,9 +12,25 @@ use crate::error::{OcError, first_finding};
 const PATH_CHARGE: usize = 128;
 
 /// Why [`Engine::set_params`](crate::Engine::set_params) refused a list of two or more changes:
-/// every cause, each with the parameters it is about. The payload of [`OcError::ParamsRefused`].
+/// every cause that can be told, each with the parameters it is about. The payload of
+/// [`OcError::ParamsRefused`].
 ///
 /// None of the changes was made, whichever of them a cause names.
+///
+/// **What is not told.** A change that no cause names is not always in order. These show only once
+/// the causes named here are corrected:
+///
+/// - the values of a block of which the list names a parameter twice, with another type, or one
+///   that needs a reload whatever its value (such as `nin`). No value of such a block is judged;
+/// - what the value given for an unknown path would have done, because the path belongs to no
+///   block;
+/// - what a load does not report at once. For example, it applies no class rule to a block while
+///   one of its values is not finite, and in a time table it names only the first row whose time
+///   is before that of the row above.
+///
+/// A needed reload is always told for a block whose values are judged, also beside values that a
+/// load would refuse: the block is then compared with the held values in place of the refused
+/// ones, so the reload is needed whatever those are corrected to.
 ///
 /// **Order.** The paths that name no parameter come first, in the order of the list, and then the
 /// causes block by block in the order of the model, as a load orders its findings. So the order of
@@ -100,8 +116,9 @@ pub enum ParamRefusalCause {
     /// The value has another type than the parameter ([`OcError::ParamType`]).
     Type,
     /// The change needs a reload, because it changes what the frozen schedule was built from
-    /// ([`OcError::ParamStructural`]). Either every change of the parameter does, or the final
-    /// values of the block do together; the paths are then all of the list's changes to the block.
+    /// ([`OcError::ParamStructural`]). Either every change of the parameter does, or this value
+    /// does. The path is that parameter's; where no change does it without the others, the paths
+    /// are the list's changes to the block, without those that a [`Self::Range`] cause names.
     Structural,
     /// The list gives the parameter more than once, with the same value or another.
     Repeated,
