@@ -1221,9 +1221,9 @@ that the load would report, with the same code, subject and text. The parameter,
 state stay as they were. (`ParamStructural` is another matter: that change needs a reload.)
 
 A rule can compare the new value with a parameter that the document leaves out, and then it reads that
-one's default, as the block does. A `PID` that gives only `yMin` refuses `yMin = 5`, because `yMax` is
-1. Such a default has no path to change it by. To move `yMin` above it, write `yMax` in the document too
-and load it again.
+one's default, as the block does. A `PID` that gives only `yMin` refuses `yMin = 5`, because `yMax` has
+its default of 1. Such a default has no path to change it by. To move `yMin` above it, write `yMax` in
+the document too and load it again.
 
 A load can also give a warning, and so can a change. `set_param` does not return it, because the
 next change may settle it. Read it in one of these places:
