@@ -118,7 +118,7 @@ fn the_decoders_shape_check_refuses_exactly_what_the_load_gate_refuses_for_shape
         let params = table(&mut rng, class);
         let model = one_block_model(class, &[], &[], params.clone());
         let findings: Vec<String> = match validate(&model) {
-            Ok(warnings) => warnings.iter().map(|d| d.message.clone()).collect(),
+            Ok(report) => report.warnings.iter().map(|d| d.message.clone()).collect(),
             Err(error) => error
                 .diagnostics
                 .iter()

@@ -436,7 +436,7 @@ impl Engine {
                 )?;
                 // Each edit was judged when it was staged, so only a list of warnings past the
                 // text budget refuses here, as it does at a load.
-                let findings = oce_validate::validate_model_parameters(model, |_| None)?;
+                let findings = oce_validate::validate_model_parameters(model, |_| None)?.warnings;
                 Ok((blocks, state, candidate, program, findings))
             })();
             let (blocks, state, candidate, program, findings) = match rebuilt {

@@ -111,7 +111,7 @@ fn an_analog_nested_port_warns_as_a_connector_does_and_loads_as_real() {
             .with_subject(node)],
             "{node}"
         );
-        oce_validate::unify_attributes(&mut graph).unwrap();
+        let _ = oce_validate::unify_attributes(&mut graph).unwrap();
         graph.signals.clear();
         assert_eq!(format!("{graph:?}"), plain, "{node}");
     }

@@ -79,10 +79,11 @@
 //!
 //! # API shape
 //!
-//! - [`validate`] — a **pure** checker: reads the graph, returns `should`-warnings on success or a
-//!   [`ValidationError`] of `shall`-errors on failure. Never mutates.
+//! - [`validate`] — a **pure** checker: reads the graph, returns a [`ValidateReport`] of
+//!   `should`-warnings on success or a [`ValidationError`] of `shall`-errors on failure. Never
+//!   mutates.
 //! - [`unify_attributes`] — runs §7.10 unification, which **mutates** the graph (R13.2 propagates
-//!   one-sided unified attributes to unset connector and boundary-alias peers). Returns warnings /
+//!   one-sided unified attributes to unset connector and boundary-alias peers). Returns a report /
 //!   [`ValidationError`] likewise. A failing call leaves all attributes unchanged.
 //! - [`check_label_budget`] — the budget on the labels connectors carry after unification
 //!   (issue #815), its own pass after [`validate`] so a document's own defects are reported first
@@ -90,6 +91,11 @@
 //! - [`unify_and_validate`] — unify (so propagation lands before the structural checks read the
 //!   graph), validate, then the label budget, concatenating the warning streams. Any failure
 //!   leaves all attributes unchanged. `oce-api` runs the same three passes one at a time.
+//!
+//! Each call that can warn returns a [`ValidateReport`]. The compiler warns about one that is not
+//! used, as in `validate(&model)?;`, and a host can still discard it on purpose with `let _ =` (issue
+//! #1392). A single block's parameters have calls of their own, which return the same
+//! report.
 //!
 //! The deep gate is implemented against hand-built and CXF-resolved graphs. Attribute extraction
 //! from CXF feeds this gate, and hand-built tests exercise the unification rules directly.
@@ -99,13 +105,16 @@ use oce_diag::Diagnostic;
 use oce_model::{BlockInstance, ModelGraph, Value};
 
 mod findings;
+mod report;
 mod rules;
+
+pub use report::ValidateReport;
 
 #[cfg(test)]
 mod tests;
 
 /// A validation failure carrying the `shall`-level (error-severity) [`oce_diag::Diagnostic`]s that
-/// blocked the load. Warnings, when present, are returned on the success path instead.
+/// blocked the load. The warnings of a call that refuses nothing are in its [`ValidateReport`].
 ///
 /// ```compile_fail,E0639
 /// use oce_validate::ValidationError;
@@ -158,12 +167,12 @@ pub fn parameter_value_is_finite(value: &Value) -> bool {
 /// Validate a flattened model **without mutating it** (the structural, type, and parameter gates
 /// above).
 ///
-/// Returns the `should`-level warnings on success, or a [`ValidationError`] of the `shall`-level
-/// diagnostics on failure. Total and panic-free on any graph (`08` R-ERR-1).
+/// Returns a report of the `should`-level warnings on success, or a [`ValidationError`] of the
+/// `shall`-level diagnostics on failure. Total and panic-free on any graph (`08` R-ERR-1).
 ///
 /// # Errors
 /// Returns [`ValidationError`] if any `shall`-level rule is violated.
-pub fn validate(model: &ModelGraph) -> Result<Vec<Diagnostic>, ValidationError> {
+pub fn validate(model: &ModelGraph) -> Result<ValidateReport, ValidationError> {
     let mut diags = Findings::default();
     rules::check_arena_ids(model, &mut diags);
     rules::check_boundary_outputs(model, &mut diags);
@@ -188,7 +197,7 @@ pub fn validate(model: &ModelGraph) -> Result<Vec<Diagnostic>, ValidationError> 
 pub fn validate_block_parameters(
     class_path: &str,
     params: &oce_model::ParamTable,
-) -> Result<Vec<Diagnostic>, ValidationError> {
+) -> Result<ValidateReport, ValidationError> {
     validate_instance_parameters(&BlockInstance {
         id: oce_model::BlockId(0),
         class_iri: std::sync::Arc::from(class_path),
@@ -214,10 +223,11 @@ pub fn validate_block_parameters(
 ///
 /// # Errors
 /// Returns [`ValidationError`] with the error-severity diagnostics when any rule is violated;
-/// otherwise the warning-severity diagnostics (for example equal hysteresis bounds).
+/// otherwise the report holds the warning-severity diagnostics (for example equal hysteresis
+/// bounds).
 pub fn validate_instance_parameters(
     block: &BlockInstance,
-) -> Result<Vec<Diagnostic>, ValidationError> {
+) -> Result<ValidateReport, ValidationError> {
     validate_changed_parameters(block).map_err(RefusedParameters::into_error)
 }
 
@@ -280,7 +290,7 @@ impl RefusedParameters {
 /// ```
 pub fn validate_changed_parameters(
     block: &BlockInstance,
-) -> Result<Vec<Diagnostic>, RefusedParameters> {
+) -> Result<ValidateReport, RefusedParameters> {
     let mut diags = Findings::default();
     rules::check_block(block, oce_blocks::PARAM_LIMITS, &mut diags);
     let at_fault = diags.take_at_fault();
@@ -303,7 +313,7 @@ pub fn validate_changed_parameters(
 pub fn validate_model_parameters(
     model: &ModelGraph,
     staged: impl Fn(&BlockInstance) -> Option<BlockInstance>,
-) -> Result<Vec<Diagnostic>, ValidationError> {
+) -> Result<ValidateReport, ValidationError> {
     let mut diags = Findings::default();
     for block in &model.blocks {
         let staged = staged(block);
@@ -327,9 +337,9 @@ pub fn validate_model_parameters(
 /// including erased declarations, before using the i32 default for either missing Integer
 /// end. Reject `min > max` as [`oce_diag::DiagCode::CrossedBounds`] before committing.
 ///
-/// Returns the `should`-level warnings (e.g. divergent `displayUnit`, R13.3) on success, or a
-/// [`ValidationError`] of unit, quantity, or bound conflicts (R13.1) on failure. Order-independent (a
-/// gather-then-decide cluster algorithm) and panic-free on any graph. Failure is transactional: no
+/// Returns a report of the `should`-level warnings (e.g. divergent `displayUnit`, R13.3) on success,
+/// or a [`ValidationError`] of unit, quantity, or bound conflicts (R13.1) on failure.
+/// Order-independent (a gather-then-decide cluster algorithm) and panic-free on any graph. Failure is transactional: no
 /// connector, boundary input, boundary output or source evidence changes.
 ///
 /// The labels propagation gives each connector are not counted here: [`check_label_budget`] is
@@ -342,7 +352,7 @@ pub fn validate_model_parameters(
 /// Returns [`ValidationError`] if any Real attribute is non-finite, if any bound pair is crossed,
 /// or if any cluster declares
 /// conflicting unit, quantity, or bound values (R13.1).
-pub fn unify_attributes(model: &mut ModelGraph) -> Result<Vec<Diagnostic>, ValidationError> {
+pub fn unify_attributes(model: &mut ModelGraph) -> Result<ValidateReport, ValidationError> {
     let mut diags = Findings::default();
     // Unification compares and propagates bounds, so a non-finite one is refused first: it is
     // the root cause, and a NaN bound would otherwise also surface as a bound mismatch.
@@ -389,7 +399,7 @@ pub fn check_label_budget(model: &ModelGraph) -> Result<(), ValidationError> {
 ///
 /// # Errors
 /// Returns [`ValidationError`] from whichever stage first finds a `shall`-level violation.
-pub fn unify_and_validate(model: &mut ModelGraph) -> Result<Vec<Diagnostic>, ValidationError> {
+pub fn unify_and_validate(model: &mut ModelGraph) -> Result<ValidateReport, ValidationError> {
     let inputs = model.boundary_inputs.clone();
     let connector_attrs = model
         .connectors
@@ -402,11 +412,11 @@ pub fn unify_and_validate(model: &mut ModelGraph) -> Result<Vec<Diagnostic>, Val
         .map(|output| output.attrs.clone())
         .collect::<Vec<_>>();
     let result = (|| {
-        let mut warnings = unify_attributes(model)?;
-        let validate_warnings = validate(model)?;
+        let mut report = unify_attributes(model)?;
+        let validated = validate(model)?;
         check_label_budget(model)?;
-        warnings.extend(validate_warnings);
-        Ok(warnings)
+        report.warnings.extend(validated.warnings);
+        Ok(report)
     })();
     if result.is_err() {
         model.boundary_inputs = inputs;
@@ -424,7 +434,7 @@ pub fn unify_and_validate(model: &mut ModelGraph) -> Result<Vec<Diagnostic>, Val
 /// error, when the list ended, after them; then partition: any error fails the load (returning
 /// only the errors, for a correct `shall`-count), otherwise the (all-warning) stream is the
 /// success value. A list that ended always fails, since its closing error is an error.
-fn finish(model: &ModelGraph, diags: Findings) -> Result<Vec<Diagnostic>, ValidationError> {
+fn finish(model: &ModelGraph, diags: Findings) -> Result<ValidateReport, ValidationError> {
     let conn_of_iri = rules::conn_of_iri(model);
     let (list, sources) = diags.into_parts();
     let (listed, closing) = list.into_parts();
@@ -433,11 +443,11 @@ fn finish(model: &ModelGraph, diags: Findings) -> Result<Vec<Diagnostic>, Valida
     partition(diags)
 }
 
-fn partition(diags: Vec<Diagnostic>) -> Result<Vec<Diagnostic>, ValidationError> {
+fn partition(diags: Vec<Diagnostic>) -> Result<ValidateReport, ValidationError> {
     if oce_diag::has_errors(&diags) {
         let diagnostics = diags.into_iter().filter(Diagnostic::is_error).collect();
         Err(ValidationError::from_diagnostics(diagnostics))
     } else {
-        Ok(diags)
+        Ok(ValidateReport { warnings: diags })
     }
 }

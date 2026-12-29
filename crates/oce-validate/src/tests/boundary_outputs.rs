@@ -16,7 +16,12 @@ fn valid_alias_matches_its_output_source() {
         ..ModelGraph::new()
     };
 
-    assert!(validate(&model).expect("valid boundary alias").is_empty());
+    assert!(
+        validate(&model)
+            .expect("valid boundary alias")
+            .warnings
+            .is_empty()
+    );
 }
 
 #[test]
@@ -41,6 +46,7 @@ fn reserved_pass_through_alias_satisfies_deep_graph_rules() {
     assert!(
         validate(&model)
             .expect("deep gate accepts reserved pass-through alias")
+            .warnings
             .is_empty()
     );
 }
@@ -72,6 +78,7 @@ fn connection_from_reserved_output_satisfies_deep_graph_rules() {
     assert!(
         validate(&model)
             .expect("deep gate accepts reserved source connection")
+            .warnings
             .is_empty()
     );
 }

@@ -56,7 +56,9 @@ fn t27_unify_and_validate_propagates_then_passes() {
         boundary_inputs: vec![],
         boundary_outputs: vec![],
     };
-    let warnings = unify_and_validate(&mut m).expect("valid graph loads clean");
+    let warnings = unify_and_validate(&mut m)
+        .expect("valid graph loads clean")
+        .warnings;
     assert!(warnings.is_empty(), "unexpected warnings: {warnings:?}");
     assert_eq!(
         m.connectors[1].attrs.as_real().unwrap().unit(),
@@ -198,9 +200,9 @@ fn t33_chained_clusters_propagate_transitively_and_deterministically() {
         ..ModelGraph::new()
     };
     let mut m1 = make();
-    let w1 = unify_attributes(&mut m1).expect("chain unifies");
+    let w1 = unify_attributes(&mut m1).expect("chain unifies").warnings;
     let mut m2 = make();
-    let w2 = unify_attributes(&mut m2).expect("chain unifies");
+    let w2 = unify_attributes(&mut m2).expect("chain unifies").warnings;
     assert_eq!(w1, w2, "chained unification diagnostics deterministic");
     assert!(w1.is_empty());
     for m in [&m1, &m2] {

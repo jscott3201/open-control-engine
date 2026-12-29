@@ -21,7 +21,7 @@ fn integers(values: &[(&str, i64)]) -> ParamTable {
 
 fn messages(class: &str, params: &ParamTable) -> Vec<String> {
     let diagnostics = match validate_block_parameters(class, params) {
-        Ok(warnings) => warnings,
+        Ok(report) => report.warnings,
         Err(error) => error.diagnostics,
     };
     diagnostics.into_iter().map(|d| d.message).collect()

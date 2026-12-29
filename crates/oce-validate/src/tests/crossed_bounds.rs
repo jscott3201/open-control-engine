@@ -120,16 +120,16 @@ fn every_crossed_real_connector_range_is_refused_on_the_signal_driver() {
 #[test]
 fn equal_and_ordered_real_ranges_stay_legal_on_every_owner() {
     for (min, max) in LEGAL {
-        unify_and_validate(&mut edge_model(bounds(min, max)))
+        let _ = unify_and_validate(&mut edge_model(bounds(min, max)))
             .unwrap_or_else(|e| panic!("connector ({min}, {max}): {e:?}"));
         let real = |a| Attrs::Real(a);
-        unify_and_validate(&mut boundary_model(
+        let _ = unify_and_validate(&mut boundary_model(
             real(bounds(min, max)),
             real(RealAttrs::default()),
         ))
         .unwrap_or_else(|e| panic!("boundary ({min}, {max}): {e:?}"));
         // Split across the declaration and its target, the combined range is the same.
-        unify_and_validate(&mut boundary_model(
+        let _ = unify_and_validate(&mut boundary_model(
             real(RealAttrs {
                 min: Some(min),
                 ..RealAttrs::default()
@@ -156,7 +156,7 @@ fn a_one_sided_bound_is_never_crossed() {
                 ..RealAttrs::default()
             },
         ] {
-            unify_and_validate(&mut edge_model(attrs)).expect("one-sided Real bound");
+            let _ = unify_and_validate(&mut edge_model(attrs)).expect("one-sided Real bound");
         }
     }
 }
@@ -279,7 +279,7 @@ fn a_declaration_and_target_that_combine_to_an_empty_domain_are_refused() {
         [DiagCode::BoundMismatch]
     );
     // A combination that only meets at one value stays legal.
-    unify_and_validate(&mut boundary_model(lower(3.0), upper(3.0))).expect("single value");
+    let _ = unify_and_validate(&mut boundary_model(lower(3.0), upper(3.0))).expect("single value");
     // Integer declaration and target combine the same way, after the CDL defaults.
     let mut model = one_block_model(
         "CDL.Integers.Abs",
@@ -360,7 +360,7 @@ fn integer_ranges_compare_their_effective_bounds() {
                 "({min:?}, {max:?})"
             ),
             None => {
-                result.unwrap_or_else(|e| panic!("({min:?}, {max:?}): {e:?}"));
+                let _ = result.unwrap_or_else(|e| panic!("({min:?}, {max:?}): {e:?}"));
             }
         }
     }
@@ -465,7 +465,7 @@ fn a_propagated_crossing_is_reported_once_per_cluster_with_its_members_counted()
             ..RealAttrs::default()
         },
     );
-    unify_and_validate(&mut model).expect("propagated single value");
+    let _ = unify_and_validate(&mut model).expect("propagated single value");
 }
 
 #[test]

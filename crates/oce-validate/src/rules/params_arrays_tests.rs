@@ -18,7 +18,7 @@ fn diagnostics(class: &str, params: &[(&str, Value)]) -> Vec<(String, String)> {
             .collect(),
     };
     let diags = match validate_block_parameters(class, &table) {
-        Ok(warnings) => warnings,
+        Ok(report) => report.warnings,
         Err(error) => error.diagnostics,
     };
     diags

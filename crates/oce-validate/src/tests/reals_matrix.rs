@@ -17,6 +17,7 @@ fn reals_matrix_gain_resolved_signature_accepts_matrix_dimensions() {
     assert!(
         validate(&m)
             .expect("MatrixGain with a 2x3 K resolves 3 inputs and 2 outputs")
+            .warnings
             .is_empty()
     );
 }
@@ -58,6 +59,7 @@ fn reals_sort_resolved_signature_checks_mixed_output_kinds() {
     assert!(
         validate(&m)
             .expect("Sort nin=2 emits two Real y ports and two Integer yIdx ports")
+            .warnings
             .is_empty()
     );
 

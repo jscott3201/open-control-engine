@@ -43,6 +43,7 @@ fn triggered_moving_mean_n_parameter_is_required_and_positive() {
             vec![(Arc::from("n"), Value::Integer(1))],
         ))
         .expect("TriggeredMovingMean n=1 is valid")
+        .warnings
         .is_empty()
     );
 }
@@ -82,6 +83,7 @@ fn vector_width_and_flattened_gain_parameters_are_checked() {
     assert!(
         validate(&omitted_gains)
             .expect("omitted k_i elements default to fill(1,nin)")
+            .warnings
             .is_empty()
     );
 
@@ -111,6 +113,7 @@ fn vector_width_and_flattened_gain_parameters_are_checked() {
     assert!(
         validate(&integer_promoted_gain)
             .expect("integer literal k_i promotes to Real parameter")
+            .warnings
             .is_empty()
     );
 
@@ -212,6 +215,7 @@ fn sampled_discrete_sample_period_is_required_and_at_least_one_millisecond() {
         assert!(
             validate(&real_to_real_model(class, vec![rp("samplePeriod", 0.001)]))
                 .expect("samplePeriod boundary is inclusive")
+                .warnings
                 .is_empty(),
             "{class}"
         );
@@ -238,6 +242,7 @@ fn stage_dependent_parameter_bounds_are_pinned() {
                 valid_base(),
             ))
             .expect("Stage n=4, holdDuration=0, default h is valid")
+            .warnings
         ),
         [DiagCode::StageZeroHold]
     );
@@ -254,6 +259,7 @@ fn stage_dependent_parameter_bounds_are_pinned() {
                     params,
                 ))
                 .expect("Stage h boundary is inclusive")
+                .warnings
             ),
             [DiagCode::StageZeroHold],
             "h={h}"
@@ -329,6 +335,7 @@ fn ramp_parameter_bounds_are_pinned() {
             valid_base(),
         ))
         .expect("Ramp lower/upper boundaries are inclusive")
+        .warnings
         .is_empty()
     );
 
@@ -340,6 +347,7 @@ fn ramp_parameter_bounds_are_pinned() {
             vec![rp("raisingSlewRate", 2.0)],
         ))
         .expect("fallingSlewRate and Td may be omitted and default from raisingSlewRate")
+        .warnings
         .is_empty()
     );
 
@@ -482,7 +490,8 @@ fn pid_range_rules_floor_at_the_upstream_min_annotation() {
             }
             let at_floor = one_block_model(class, io.0, io.1, vec![rp(param, FLOOR)]);
             let warnings = validate(&at_floor)
-                .unwrap_or_else(|err| panic!("{class}.{param}=100*eps is legal: {err:?}"));
+                .unwrap_or_else(|err| panic!("{class}.{param}=100*eps is legal: {err:?}"))
+                .warnings;
             assert!(warnings.is_empty(), "{class}.{param}: {warnings:?}");
         }
         let nan_gain = one_block_model(class, io.0, io.1, vec![rp("k", f64::NAN)]);
@@ -519,7 +528,9 @@ fn pid_output_bound_pair_mirrors_the_limiter_rule() {
         &[ValueType::Real],
         vec![rp("yMin", 0.4), rp("yMax", 0.4)],
     );
-    let warnings = validate(&equal).expect("yMin == yMax is a safe deterministic degrade");
+    let warnings = validate(&equal)
+        .expect("yMin == yMax is a safe deterministic degrade")
+        .warnings;
     assert_eq!(codes(&warnings), vec![DiagCode::ParameterOutOfRange]);
     assert_eq!(warnings[0].severity, Severity::Warning);
     // The equal-bounds warning must be block-agnostic: PID has an internal Limiter, but the shared
@@ -561,7 +572,9 @@ fn limiter_inverted_bounds_are_an_error() {
 #[test]
 fn limiter_equal_bounds_are_a_warning_only() {
     let model = real_to_real_model("CDL.Reals.Limiter", vec![rp("uMin", 1.0), rp("uMax", 1.0)]);
-    let warnings = validate(&model).expect("uMin == uMax is a safe deterministic degrade");
+    let warnings = validate(&model)
+        .expect("uMin == uMax is a safe deterministic degrade")
+        .warnings;
     assert_eq!(codes(&warnings), vec![DiagCode::ParameterOutOfRange]);
     assert_eq!(warnings[0].severity, Severity::Warning);
     assert!(warnings[0].message.contains("collapses to a single value"));
@@ -588,7 +601,9 @@ fn hysteresis_threshold_pair_mirrors_the_limiter_rule() {
         &[ValueType::Boolean],
         vec![rp("uLow", 1.0), rp("uHigh", 1.0)],
     );
-    let warnings = validate(&equal).expect("uLow == uHigh degrades deterministically");
+    let warnings = validate(&equal)
+        .expect("uLow == uHigh degrades deterministically")
+        .warnings;
     assert_eq!(codes(&warnings), vec![DiagCode::ParameterOutOfRange]);
     assert_eq!(warnings[0].severity, Severity::Warning);
     // Hysteresis has NO internal Limiter, so the equal-bounds warning must not mention one; the
@@ -605,7 +620,9 @@ fn hysteresis_threshold_pair_mirrors_the_limiter_rule() {
         &[ValueType::Boolean],
         vec![rp("uLow", 0.5), rp("uHigh", 1.0)],
     );
-    let warnings = validate(&healthy).expect("a healthy threshold pair validates");
+    let warnings = validate(&healthy)
+        .expect("a healthy threshold pair validates")
+        .warnings;
     assert!(warnings.is_empty(), "{warnings:?}");
 }
 
@@ -617,7 +634,9 @@ fn proof_feedback_delay_less_than_debounce_is_warning_only() {
         &[ValueType::Boolean, ValueType::Boolean],
         vec![rp("debounce", 5.0), rp("feedbackDelay", 2.0)],
     );
-    let warnings = validate(&model).expect("Proof source assert is warning-only");
+    let warnings = validate(&model)
+        .expect("Proof source assert is warning-only")
+        .warnings;
     assert_eq!(codes(&warnings), vec![DiagCode::ParameterOutOfRange]);
     assert_eq!(warnings[0].severity, Severity::Warning);
     assert!(warnings[0].message.contains("debounce <= feedbackDelay"));
@@ -668,7 +687,9 @@ fn variable_pulse_short_period_is_warning_only() {
         &[ValueType::Boolean],
         vec![rp("period", 0.0), rp("minTruFalHol", 1.0)],
     );
-    let warnings = validate(&model).expect("Buildings source assert is warning-only");
+    let warnings = validate(&model)
+        .expect("Buildings source assert is warning-only")
+        .warnings;
     assert_eq!(codes(&warnings), vec![DiagCode::ParameterOutOfRange]);
     assert_eq!(warnings[0].severity, Severity::Warning);
     assert!(warnings[0].message.contains("period >= 2"));
@@ -685,6 +706,7 @@ fn integer_literals_are_valid_for_real_param_rules() {
     assert!(
         validate(&model)
             .expect("integer literal promotes for Real parameter rules")
+            .warnings
             .is_empty()
     );
 }

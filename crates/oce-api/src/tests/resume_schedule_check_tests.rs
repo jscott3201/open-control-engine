@@ -162,7 +162,7 @@ fn loaded(doc: &Doc) -> Engine {
 fn hand_built(doc: &Doc) -> Engine {
     let (mut model, _) = oce_cxf::import_cxf(&doc.bytes(), &oce_cxf::ResolveOptions::default())
         .expect("the document reads");
-    oce_validate::unify_attributes(&mut model).expect("unifies");
+    let _ = oce_validate::unify_attributes(&mut model).expect("unifies");
     let mut engine = Engine::new();
     engine
         .build_model_in_memory(model, Some("http://example.org#evt"))

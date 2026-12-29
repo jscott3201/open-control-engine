@@ -23,7 +23,7 @@ use oce_diag::{DiagCode, Diagnostic};
 use oce_model::{
     Attrs, BlockId, BlockInstance, Connector, ConnectorId, Dir, ModelGraph, ParamTable, ValueType,
 };
-use oce_validate::{validate, validate_block_parameters};
+use oce_validate::{ValidateReport, validate, validate_block_parameters};
 
 /// Resolved arities above this are compared port-less (errors only).
 const MAX_WIRED_PORTS: usize = 4096;
@@ -81,10 +81,10 @@ fn model(
 }
 
 fn outcome(
-    result: Result<Vec<Diagnostic>, oce_validate::ValidationError>,
+    result: Result<ValidateReport, oce_validate::ValidationError>,
 ) -> (bool, Vec<Diagnostic>) {
     match result {
-        Ok(warnings) => (true, warnings),
+        Ok(report) => (true, report.warnings),
         Err(error) => (false, error.diagnostics),
     }
 }

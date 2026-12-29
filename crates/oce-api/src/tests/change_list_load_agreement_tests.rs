@@ -565,7 +565,7 @@ fn a_list_of_changes_gives_the_engine_a_load_of_the_final_values_gives() {
         let result = engine.set_params(&list(&changes));
         if expected.is_empty() {
             let report = result.unwrap_or_else(|error| panic!("{label}: {error:?}"));
-            let load = oce_validate::validate(&target).unwrap();
+            let load = oce_validate::validate(&target).unwrap().warnings;
             assert_eq!(report.findings, load, "{label}");
             for (path, value) in &changes {
                 assert!(engine.get_param(path).unwrap().bit_eq(value), "{label}");

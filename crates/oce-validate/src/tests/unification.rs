@@ -18,7 +18,9 @@ fn t14_one_sided_unit_propagates_to_unset_peer() {
         connections: vec![conn_edge(0, 1)],
         ..ModelGraph::new()
     };
-    let warnings = unify_attributes(&mut m).expect("one-sided unit unifies cleanly");
+    let warnings = unify_attributes(&mut m)
+        .expect("one-sided unit unifies cleanly")
+        .warnings;
     assert!(warnings.is_empty());
     assert_eq!(m.connectors[1].attrs.as_real().unwrap().unit(), "K");
     // The declaring end still reads "K" (this is its own value; the `is_none()` no-overwrite guard
@@ -37,7 +39,7 @@ fn t15_one_sided_unit_propagates_input_to_output() {
         connections: vec![conn_edge(0, 1)],
         ..ModelGraph::new()
     };
-    unify_attributes(&mut m).expect("propagation succeeds");
+    let _ = unify_attributes(&mut m).expect("propagation succeeds");
     assert_eq!(m.connectors[0].attrs.as_real().unwrap().unit(), "Pa");
 }
 
@@ -117,7 +119,7 @@ fn t18_fanout_propagates_to_all_unset_inputs() {
         connections: vec![conn_edge(0, 1), conn_edge(0, 2)],
         ..ModelGraph::new()
     };
-    unify_attributes(&mut m).expect("fan-out propagation succeeds");
+    let _ = unify_attributes(&mut m).expect("fan-out propagation succeeds");
     assert_eq!(m.connectors[1].attrs.as_real().unwrap().unit(), "K");
     assert_eq!(m.connectors[2].attrs.as_real().unwrap().unit(), "K");
 }
@@ -194,7 +196,9 @@ fn t21_divergent_display_unit_is_a_warning_not_an_error() {
         connections: vec![conn_edge(0, 1)],
         ..ModelGraph::new()
     };
-    let warnings = unify_attributes(&mut m).expect("displayUnit divergence is advisory, not fatal");
+    let warnings = unify_attributes(&mut m)
+        .expect("displayUnit divergence is advisory, not fatal")
+        .warnings;
     assert_eq!(codes(&warnings), vec![DiagCode::DisplayUnitDivergence]);
     assert_eq!(warnings[0].severity, Severity::Warning);
 }
@@ -228,6 +232,7 @@ fn t22_matching_display_unit_emits_no_warning() {
     assert!(
         unify_attributes(&mut m)
             .expect("matching displayUnit")
+            .warnings
             .is_empty()
     );
 }
@@ -254,7 +259,9 @@ fn t24_tag_invariant_violation_is_skipped_not_unwrapped() {
     };
     // C0 contributes no unit (tag mismatch → skipped); C1's "K" is the lone declared value, so it
     // is the only cluster member with a real attr slot — propagation is a no-op, no conflict.
-    let warnings = unify_attributes(&mut m).expect("tag-mismatch connector is skipped, not fatal");
+    let warnings = unify_attributes(&mut m)
+        .expect("tag-mismatch connector is skipped, not fatal")
+        .warnings;
     assert!(warnings.is_empty());
 }
 
@@ -284,7 +291,7 @@ fn t29_propagation_does_not_overwrite_already_set_peer() {
         connections: vec![conn_edge(0, 1), conn_edge(0, 2)],
         ..ModelGraph::new()
     };
-    unify_attributes(&mut m).expect("same-content cluster unifies");
+    let _ = unify_attributes(&mut m).expect("same-content cluster unifies");
     assert_eq!(m.connectors[1].attrs.as_real().unwrap().unit(), "K"); // C1 filled by R13.2
     let c2_after = m.connectors[2]
         .attrs
@@ -397,6 +404,7 @@ fn t36_one_sided_real_max_bound_propagates() {
     assert!(
         unify_attributes(&mut m)
             .expect("one-sided max propagates")
+            .warnings
             .is_empty()
     );
     assert_eq!(
@@ -456,6 +464,7 @@ fn t37_integer_bounds_conflict_and_propagate() {
     assert!(
         unify_attributes(&mut prop)
             .expect("int max propagates")
+            .warnings
             .is_empty()
     );
     assert_eq!(prop.connectors[1].attrs.as_integer().unwrap().max(), 10);
@@ -493,6 +502,7 @@ fn boundary_alias_and_connector_attrs_propagate_across_the_whole_cluster() {
     assert!(
         unify_attributes(&mut model)
             .expect("boundary alias cluster unifies")
+            .warnings
             .is_empty()
     );
     for attrs in [
@@ -527,7 +537,7 @@ fn boundary_alias_unification_scales_linearly_with_alias_count() {
         ..ModelGraph::new()
     };
 
-    unify_attributes(&mut model).expect("large boundary alias graph unifies");
+    let _ = unify_attributes(&mut model).expect("large boundary alias graph unifies");
     assert_eq!(model.boundary_outputs.len(), COUNT as usize);
     for index in [0, COUNT as usize / 2, COUNT as usize - 1] {
         assert_eq!(
@@ -660,7 +670,7 @@ fn integer_bounds_propagate_between_source_and_boundary_alias() {
         ..ModelGraph::new()
     };
 
-    unify_attributes(&mut model).expect("Integer boundary bounds unify");
+    let _ = unify_attributes(&mut model).expect("Integer boundary bounds unify");
     let source = model.connectors[0].attrs.as_integer().unwrap();
     let boundary = model.boundary_outputs[0].attrs.as_integer().unwrap();
     assert_eq!((source.min(), source.max()), (1, 10));
@@ -690,7 +700,9 @@ fn boundary_display_unit_divergence_is_advisory() {
         ..ModelGraph::new()
     };
 
-    let warnings = unify_attributes(&mut model).expect("displayUnit remains advisory");
+    let warnings = unify_attributes(&mut model)
+        .expect("displayUnit remains advisory")
+        .warnings;
     assert_eq!(codes(&warnings), vec![DiagCode::DisplayUnitDivergence]);
     assert_eq!(warnings[0].severity, Severity::Warning);
 }
@@ -758,6 +770,7 @@ fn malformed_boundary_aliases_are_panic_free() {
     assert!(
         unify_attributes(&mut model)
             .expect("malformed aliases remain total")
+            .warnings
             .is_empty()
     );
     assert!(matches!(model.boundary_outputs[1].attrs, Attrs::Integer(_)));

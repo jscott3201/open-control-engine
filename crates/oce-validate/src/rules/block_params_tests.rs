@@ -425,7 +425,9 @@ fn the_findings_of_a_model_share_one_text_budget() {
         }));
         model
     };
-    let warnings = validate_model_parameters(&model(100), |_| None).expect("warnings only");
+    let warnings = validate_model_parameters(&model(100), |_| None)
+        .expect("warnings only")
+        .warnings;
     assert_eq!(warnings.len(), 100);
     let refused = validate_model_parameters(&model(20_000), |_| None).expect_err("past 8 MiB");
     let codes: Vec<_> = refused.diagnostics.iter().map(|found| found.code).collect();
@@ -456,6 +458,7 @@ fn a_staged_block_is_judged_in_place_of_the_one_the_model_holds() {
     let subjects = |staged: &dyn Fn(&BlockInstance) -> Option<BlockInstance>| -> Vec<String> {
         validate_model_parameters(&model, staged)
             .expect("warnings only")
+            .warnings
             .iter()
             .map(|found| found.subject.as_deref().unwrap_or_default().to_owned())
             .collect()
@@ -505,7 +508,9 @@ fn every_check_of_parameters_refuses_a_value_outside_a_limit_as_a_load_does() {
 
         let repair = |_: &BlockInstance| Some(sound.blocks[0].clone());
         assert_eq!(
-            validate_model_parameters(&negative, repair).expect("sound"),
+            validate_model_parameters(&negative, repair)
+                .expect("sound")
+                .warnings,
             []
         );
     }
