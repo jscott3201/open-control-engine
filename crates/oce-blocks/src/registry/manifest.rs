@@ -281,6 +281,22 @@ fn param_rule_json(rule: &ParamRule) -> String {
                 ("max", json_f64(*max)),
             ],
         ),
+        ParamRule::RealQuotientGreaterOrEqual {
+            dividend,
+            divisor,
+            min,
+            mode,
+            members,
+        } => object(
+            "RealQuotientGreaterOrEqual",
+            &[
+                ("dividend", json_str(dividend)),
+                ("divisor", json_str(divisor)),
+                ("min", json_f64(*min)),
+                ("mode", json_str(mode)),
+                ("members", json_str_list(members)),
+            ],
+        ),
         ParamRule::IntegerProductLessOrEqualConstant { left, right, max } => object(
             "IntegerProductLessOrEqualConstant",
             &[

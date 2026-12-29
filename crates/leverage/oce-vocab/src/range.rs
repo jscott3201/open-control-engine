@@ -192,6 +192,20 @@ fn constraint(rule: &CatalogRule) -> Option<Constraint> {
             integer,
             format!("{min:?} <= {real} * {integer} <= {max:?}"),
         ),
+        // Listed for the mode too: choosing one of its members can refuse the two others.
+        CatalogRule::RealQuotientGreaterOrEqual {
+                dividend,
+                divisor,
+                min,
+                mode,
+                members,
+            } => Some(Constraint {
+            about: vec![dividend, divisor, mode],
+            text: format!(
+                "{dividend} / {divisor} >= {min:?} if {mode} is {}",
+                members.join(" or ")
+            ),
+        }),
         CatalogRule::IntegerProductLessOrEqualConstant { left, right, max } => {
             between(left, right, format!("{left} * {right} <= {max}"))
         }

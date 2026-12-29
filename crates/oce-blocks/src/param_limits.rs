@@ -12,6 +12,7 @@
 
 use crate::ParamRule;
 use crate::logical::SMALLEST_SAMPLE_PERIOD;
+use crate::reals_filters::MIN_PARAM as SMALLEST_DERIVATIVE_TIME;
 use crate::reals_moving_average::MIN_DELTA;
 use crate::slew_rate_limits::{SMALLEST_SLEW_RATE, SMALLEST_TIME_CONSTANT};
 
@@ -65,6 +66,24 @@ impl ParamLimits {
 const HYSTERESIS_NOT_NEGATIVE: &[ParamRule] = &[ParamRule::RealGreaterOrEqual {
     name: "h",
     min: 0.0,
+}];
+
+/// The one limit of the two PID controllers (issue #1401). In the modes with a derivative part,
+/// `PID.mo` and `PIDWithReset.mo` give `Td/Nd` to the input `T` of a `Derivative`, which declares
+/// `min=100*Constants.eps` and divides by `max(T, 100*Constants.eps)`. The block here takes `Td/Nd`
+/// as it is. Below that limit the gain of its derivative part would be `k*Nd`, where that of the
+/// source is the smaller `k*Td/1E-13`.
+///
+/// The refused pairs are those whose `Td / Nd`, one division in `f64`, is below the double `1e-13`.
+/// The source divides so for `T`, and the block does for the start value of its filter. The form
+/// `Td >= 1e-13 * Nd` is another rule: it accepts `Td = 0.3` with `Nd = 3e12`, whose quotient is one
+/// step below the limit.
+const DERIVATIVE_TIME_NOT_TOO_SMALL: &[ParamRule] = &[ParamRule::RealQuotientGreaterOrEqual {
+    dividend: "Td",
+    divisor: "Nd",
+    min: SMALLEST_DERIVATIVE_TIME,
+    mode: "controllerType",
+    members: &["PD", "PID"],
 }];
 
 /// The limits in force, at most one row for each class.
@@ -122,6 +141,10 @@ pub const PARAM_LIMITS: &[ParamLimits] = &[
         }],
         &[],
     ),
+    // Both parameters have a literal default, and a rule about two parameters reads those. A model that
+    // leaves `controllerType` out is a PI controller, which has no derivative part.
+    ParamLimits::new("CDL.Reals.PID", DERIVATIVE_TIME_NOT_TOO_SMALL, &[]),
+    ParamLimits::new("CDL.Reals.PIDWithReset", DERIVATIVE_TIME_NOT_TOO_SMALL, &[]),
     // The class has the three limits that `Ramp.mo` declares as rules of its own. The row holds the
     // value `raisingSlewRate * 0.001` of a `Td` that the model leaves out to the limit of `Td`
     // (issue #1346). `fallingSlewRate` needs no judging there, as for `LimitSlewRate`.

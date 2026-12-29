@@ -167,6 +167,7 @@ pub fn parameter_kind_is_ruled(class_path: &str, name: &str) -> bool {
         | ParamRule::EnumMembers { .. }
         | ParamRule::StructuralArrayElements { .. }
         | ParamRule::RealTimesIntegerInclusiveRange { .. }
+        | ParamRule::RealQuotientGreaterOrEqual { .. }
         | ParamRule::IntegerProductLessOrEqualConstant { .. }
         | ParamRule::RealLessOrEqual { .. }
         | ParamRule::RealLessOrEqualWarning { .. }

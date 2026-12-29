@@ -169,6 +169,7 @@ fn reads_scalars_alone(rule: &ParamRule) -> bool {
         || matches!(
             rule,
             ParamRule::RealTimesIntegerInclusiveRange { .. }
+                | ParamRule::RealQuotientGreaterOrEqual { .. }
                 | ParamRule::IntegerProductLessOrEqualConstant { .. }
                 | ParamRule::RealLessOrEqual { .. }
                 | ParamRule::RealLessOrEqualWarning { .. }

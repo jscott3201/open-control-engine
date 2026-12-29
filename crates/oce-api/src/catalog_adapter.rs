@@ -132,6 +132,21 @@ impl ParamRuleProjection for RuleAdapter {
             max,
         }
     }
+    fn real_quotient_greater_or_equal(
+        dividend: &'static str,
+        divisor: &'static str,
+        min: f64,
+        mode: &'static str,
+        members: &'static [&'static str],
+    ) -> CatalogRule {
+        CatalogRule::RealQuotientGreaterOrEqual {
+            dividend,
+            divisor,
+            min,
+            mode,
+            members,
+        }
+    }
     fn integer_product_less_or_equal_constant(
         left: &'static str,
         right: &'static str,
