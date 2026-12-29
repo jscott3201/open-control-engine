@@ -1128,8 +1128,8 @@ the findings that refused a load.
 
 ### From 0.14 to 0.15
 
-Version 0.15.0 changes how a host writes errors and reports (issues #1379, #1387 and #1392). Codes and causes
-(`source()`) are the same. Messages are the same, except for four:
+Version 0.15.0 changes how a host writes errors and reports (issues #1379, #1387 and #1392). Codes
+and causes (`source()`) are the same. Messages are the same, except for four:
 
 - `OcError::ParamRange` says what a load would refuse, with the text of the first finding: `a load would
   refuse this value of '...': ...`. In 0.14 it named the declared range for every cause.
