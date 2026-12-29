@@ -198,9 +198,9 @@ fn the_text_of_every_class_is_exactly_what_its_json_says() {
     assert_eq!(parameter_units, (47, 39));
     // 102 of the 107 parameters with a range (94 of 99 before issue #1399 added the limits beside
     // the catalog's rules, and 100 of 105 before the limit on the derivative time of the two PID
-    // controllers gave `controllerType` one), 133 notes excluding TimeTables, and the four classes without links (the three
+    // controllers gave `controllerType` one), 134 notes excluding TimeTables, and the four classes without links (the three
     // reserved identities and `TrueHoldWithReset`).
-    assert_eq!((ranges, notes, unlinked), (102, 133, 4));
+    assert_eq!((ranges, notes, unlinked), (102, 134, 4));
 }
 
 #[test]

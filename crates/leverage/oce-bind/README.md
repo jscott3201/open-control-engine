@@ -423,6 +423,9 @@ SHA-256 `4c862d90558179af2cd6eb06cd6d9bb59ea7885bc4aab7301ca918e74c1ab7b4`
 includes LF. Both source hashes and the index digest are pinned in the reader;
 changing the request cannot authorize a new hierarchy. Equipment qualifiers and
 the class of a `provided` input use these edges, and nothing else does. The CLI and embedded API both require independently supplied bytes.
+A host may copy `tests/equipment.json` at the engine commit that it pins: it is the only index that the
+binder accepts today. So the engine commit fixes the Brick and Open Control Ontology versions of the index,
+until the index is an input ([#1145](https://github.com/jscott3201/open-control-engine/issues/1145)).
 
 The private test `cargo test --locked -p oce-bind --lib detached_native_enum_reports -- --nocapture`
 prints three `BEGIN_BIND_RESULT … END_BIND_RESULT` lines for the detached `Mode`

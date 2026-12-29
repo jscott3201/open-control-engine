@@ -590,7 +590,7 @@
           "evidence": "Pinned Reals/MovingAverage.mo and crates/oce-blocks/src/reals_moving_average.rs; engine_agreement::reals_control::windows_start_at_the_first_frame_and_weight_elapsed_time",
           "kind": "pitfall",
           "subject": "delta",
-          "text": "A delta below 1e-5 s is refused, as the source declares, and is not raised to it. During warm-up the block divides by seconds since the first frame plus 0.001. Within tolerance it can switch early to the full window divisor: with a zero start and delta = 2 s, 1.999999999 s already uses 2. History still uses time minus the effective window."
+          "text": "A delta below 1e-5 s, the minimum that the source declares, is refused and not raised to it. During warm-up the block divides by seconds since the first frame plus 0.001. Within tolerance it can switch early to the full window divisor: with a zero start and delta = 2 s, 1.999999999 s already uses 2. History still uses time minus the effective window."
         }
       ]
     },
@@ -867,6 +867,12 @@
           "kind": "pitfall",
           "subject": "period",
           "text": "Starting at 0 s with period = 4 s, minTruFalHol = 0.04 s and constant u = 0.75, y is already false at 3 s and true again at 4 s."
+        },
+        {
+          "evidence": "Pinned Logical/VariablePulse.mo and crates/oce-blocks/src/logical_variable_pulse.rs; engine_agreement::logical::a_period_below_the_hold_limit_is_replaced",
+          "kind": "pitfall",
+          "subject": "minTruFalHol",
+          "text": "The block pulses with the larger of period and 2.02 * minTruFalHol. A period below 2 * minTruFalHol, also 0 or less, draws a warning with both periods; from 2 to 2.02 times minTruFalHol it is raised without one. Left out, minTruFalHol is 0.01 * period, and a load refuses a period of 0 or less."
         }
       ]
     },

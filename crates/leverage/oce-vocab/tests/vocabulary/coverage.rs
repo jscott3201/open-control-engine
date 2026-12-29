@@ -487,13 +487,13 @@ fn the_coverage_counts_are_the_design_notes() {
             "Time"
         ]
     );
-    // Every curated class has a note; Sampler, TrueDelay and LimitSlewRate have two each.
+    // Every curated class has a note; Sampler, TrueDelay, LimitSlewRate and VariablePulse have two each.
     let curated_file = curated();
     assert_eq!(curated_file.classes.len(), 133);
     assert_eq!(classes.iter().filter(|c| !c.notes.is_empty()).count(), 133);
     assert_eq!(
         classes.iter().map(|class| class.notes.len()).sum::<usize>(),
-        136
+        137
     );
     let descriptions: usize = curated_file
         .classes
