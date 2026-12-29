@@ -110,10 +110,13 @@ pub(crate) fn check_block(blk: &BlockInstance, limits: &[ParamLimits], diags: &m
 /// Judge the class rules `own` and the limits beside them, so that one wrong value gives one
 /// finding.
 ///
+/// - A value of the wrong kind has one finding, and no rule repeats it
+///   ([`params_kinds::repeats_a_kind_finding`]).
 /// - The values that the model gives come first. A limit waits where a class rule or the kind of
 ///   the value already refuses a parameter that the limit names.
 /// - A rule that compares a literal default waits in the same way: the value beside the default is
 ///   the one to correct, and one finding says so.
+/// - So does a rule that divides by a parameter which is refused: its limits mean nothing.
 /// - A value that the block works out waits where the value it is worked out from is refused: that
 ///   one is the value to correct.
 /// - A worked-out value that is not finite is refused in every class, as the same value given by
@@ -138,6 +141,9 @@ fn judge_rules(
             .filter(|value| judged.contains(&value.parameter))
             .filter(|value| rule.names_parameter(value.parameter))
             .collect();
+        if !is_limit && params_kinds::repeats_a_kind_finding(blk, own, rule) {
+            continue;
+        }
         if !read.is_empty() {
             waiting.push((rule, is_limit, read));
         } else if judge_rule(blk, rule, is_limit, String::new(), &refused, diags) {
@@ -200,7 +206,9 @@ fn judge_rule(
     let is_given = |(name, _): &(Arc<str>, Value)| rule.names_parameter(name);
     // Defaults alone need no judging: those of a class agree with each other.
     let reads_a_default = defaults.peek().is_some() && blk.params.values.iter().any(is_given);
-    if (is_limit || reads_a_default) && is_refused_already(blk, rule, refused) {
+    if (is_limit || reads_a_default) && is_refused_already(blk, rule, refused)
+        || divides_by_a_refused_parameter(rule, refused)
+    {
         return false;
     }
     if !reads_a_default {
@@ -226,6 +234,14 @@ fn is_refused_already(blk: &BlockInstance, rule: ParamRule, refused: &[ParamRule
             && (refused.iter().any(|other| other.names_parameter(name))
                 || parameter_kind_fault(&blk.class_iri, name, value).is_some())
     })
+}
+
+/// Whether the limits of `rule` are divided by a parameter that one of the rules in `refused` names.
+fn divides_by_a_refused_parameter(rule: ParamRule, refused: &[ParamRule]) -> bool {
+    let ParamRule::RealTimesIntegerInclusiveRange { integer, .. } = rule else {
+        return false;
+    };
+    refused.iter().any(|other| other.names_parameter(integer))
 }
 
 /// What `rule` says about `blk`, with `origins` at the end of each finding.

@@ -22,8 +22,10 @@ use crate::numeric::{Probe, Site};
 use crate::sample_lattice::RELATIVE;
 use crate::{Block, BlockKind, BlockSignature, Ctx, FramePeriod, PortKind, emit_real, read_real};
 
-/// Upstream `delta(min=1E-5)`; also the internal positive floor for an unvalidated `delta`.
-const MIN_DELTA: f64 = 1e-5;
+/// The smallest `delta`, in seconds: `MovingAverage.mo` declares it with `min=1E-5`. A load and a
+/// parameter change refuse a smaller one ([`crate::PARAM_LIMITS`]), and a block that has one all the
+/// same averages over this window.
+pub(crate) const MIN_DELTA: f64 = 1e-5;
 
 const MU_WORD: usize = 0;
 const T_START_WORD: usize = 1;
@@ -307,8 +309,8 @@ impl MovingAverage {
     }
 
     fn delta_eff(self) -> f64 {
-        // Internal positive floor for an unvalidated direct construction (validated loads carry
-        // `delta > 0`). `f64::max` drops a NaN `delta` to the floor.
+        // No load and no parameter change gives a smaller `delta`, but a compiled program and a
+        // block built directly can have one. `f64::max` drops a NaN `delta` to the limit too.
         self.delta.max(MIN_DELTA)
     }
 
