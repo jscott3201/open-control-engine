@@ -32,6 +32,7 @@ mod resume_constructed_budget_tests;
 mod resume_findings_budget_tests;
 mod resume_schedule_check_tests;
 mod slew_rate_model_tests;
+mod source_smallest_value_model_tests;
 mod state_body_refusal_tests;
 mod state_codec_tests;
 mod state_compatibility_tests;

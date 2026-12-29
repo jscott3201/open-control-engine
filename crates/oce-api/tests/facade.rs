@@ -201,6 +201,7 @@ mod settled_rule_graphs;
 mod settled_rule_modelica;
 mod slew_rate_limits;
 mod snapshot_length;
+mod source_smallest_values;
 mod stage_clock;
 #[path = "support/stage_settled_state.rs"]
 mod stage_frames;
@@ -209,6 +210,7 @@ mod stage_zero_hold;
 mod state_contract;
 mod state_old_layout;
 mod state_previous_time_layout;
+mod time_table_period;
 mod topology;
 mod topology_boundary;
 mod topology_boundary_corpus;

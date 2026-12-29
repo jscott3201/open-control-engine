@@ -71,7 +71,7 @@ pub(super) fn admits(rules: &[ParamRule], bound: &[(&str, &Value)]) -> bool {
             min,
             max,
         } => match (value(r).and_then(as_real), value(i)) {
-            (Some(x), Some(Value::Integer(n))) => (min..=max).contains(&(x * *n as f64)),
+            (Some(x), Some(Value::Integer(n))) => (min / *n as f64..=max / *n as f64).contains(&x),
             _ => unbound(&[r, i]),
         },
         ParamRule::IntegerProductLessOrEqualConstant { left, right, max } => {

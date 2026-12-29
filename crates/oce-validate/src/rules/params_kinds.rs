@@ -18,7 +18,8 @@
 //! - An enumeration value whose ordinal is outside its own class is reported by the
 //!   enumeration-ordinal check beside this one, not here.
 //!
-//! One wrong value is reported once. A `Required` rule reports a present value of another kind
+//! A value that its type does not admit is reported once: [`repeats_a_kind_finding`] holds back every
+//! other rule that reads it (issue #1346). A `Required` rule reports a present value of another kind
 //! with the same finding, so a parameter it names is left to it. A single-parameter class rule
 //! that types the parameter (a bound, an array element rule) refuses another scalar kind itself
 //! and keeps its own finding; this rule then adds only what no class rule checks, an enumeration
@@ -50,13 +51,8 @@ pub(super) fn check_parameter_kinds(
         };
         let class = &blk.class_iri;
         let (code, message) = match fault {
-            // A `Required` rule reports a present value of another kind with this very finding,
-            // an enumeration value of another class included.
-            ParameterKindFault::WrongKind { .. } if required_by_rule(rules, name) => continue,
-            // A single-parameter rule that judges the parameter's kind refuses any other kind
-            // itself, except an enumeration value of another class.
             ParameterKindFault::WrongKind { .. }
-                if !matches!(value, Value::Enum { .. }) && parameter_kind_is_ruled(class, name) =>
+                if is_left_to_a_rule(class, rules, name, value) =>
             {
                 continue;
             }
@@ -93,6 +89,92 @@ pub(super) fn check_parameter_kinds(
         let error = Diagnostic::error(code, message).with_subject(block_subject_of(blk));
         diags.push_about([name.clone()], error);
     }
+}
+
+/// Whether one of the class rules `rules` reports the value of another kind that the parameter
+/// `name` of `class` has, so that the kind rule says nothing.
+fn is_left_to_a_rule(class: &str, rules: &[ParamRule], name: &str, value: &Value) -> bool {
+    // A `Required` rule reports it with the kind rule's very finding, an enumeration value of
+    // another class included. A single-parameter rule that judges the parameter's kind refuses any
+    // other kind itself, except an enumeration value of another class.
+    required_by_rule(rules, name)
+        || !matches!(value, Value::Enum { .. }) && parameter_kind_is_ruled(class, name)
+}
+
+/// Whether `rule`, one of the class rules `rules`, waits because a scalar of `blk` that it reads has a
+/// value that its type does not admit. That is one wrong value and has one finding, which the kind rule
+/// or another class rule gives.
+///
+/// - About a value of the wrong kind, `rule` could only say again that the kind is wrong.
+/// - About an Integer above 2^53 in magnitude on a Real parameter it could say more, because it can
+///   read the number: -2^60 for a `period` is also not above 0. The one finding is that the Integer is
+///   not exact as a Real. The limit is judged once the value is corrected.
+///
+/// The one rule that reports a value of the wrong kind is the `Required` rule about it, else the first rule about
+/// that parameter alone, whatever the order of the rules. A rule about an array or a table is never
+/// held back, because it judges more than the scalars it names.
+pub(super) fn repeats_a_kind_finding(
+    blk: &BlockInstance,
+    rules: &[ParamRule],
+    rule: ParamRule,
+) -> bool {
+    if !reads_scalars_alone(&rule) {
+        return false;
+    }
+    blk.params.values.iter().any(|(name, value)| {
+        if !rule.names_parameter(name) {
+            return false;
+        }
+        let Some(fault) = parameter_kind_fault(&blk.class_iri, name, value) else {
+            return false;
+        };
+        let by_a_rule = matches!(fault, ParameterKindFault::WrongKind { .. })
+            && is_left_to_a_rule(&blk.class_iri, rules, name, value);
+        !by_a_rule || reporting_rule(rules, name) != Some(&rule)
+    })
+}
+
+/// The class rule that reports a value of the wrong kind of the scalar `name`.
+fn reporting_rule<'a>(rules: &'a [ParamRule], name: &str) -> Option<&'a ParamRule> {
+    let mut about = rules
+        .iter()
+        .filter(|rule| scalar_judged_alone(rule) == Some(name));
+    let required = about
+        .clone()
+        .find(|rule| matches!(rule, ParamRule::Required { .. }));
+    required.or_else(|| about.next())
+}
+
+/// The scalar that `rule` judges the kind of, if that one is all it reads.
+fn scalar_judged_alone(rule: &ParamRule) -> Option<&'static str> {
+    match *rule {
+        ParamRule::Required { name, .. }
+        | ParamRule::Boolean { name }
+        | ParamRule::Real { name }
+        | ParamRule::RealFinite { name }
+        | ParamRule::RealGreaterThan { name, .. }
+        | ParamRule::RealFiniteGreaterThan { name, .. }
+        | ParamRule::RealGreaterOrEqual { name, .. }
+        | ParamRule::RealLessOrEqualConstant { name, .. }
+        | ParamRule::IntegerGreaterOrEqual { name, .. }
+        | ParamRule::IntegerLessOrEqualConstant { name, .. } => Some(name),
+        _ => None,
+    }
+}
+
+/// Whether `rule` reads nothing but scalars, so that it has nothing of its own to say while one of them
+/// waits to be corrected.
+fn reads_scalars_alone(rule: &ParamRule) -> bool {
+    scalar_judged_alone(rule).is_some()
+        || matches!(
+            rule,
+            ParamRule::RealTimesIntegerInclusiveRange { .. }
+                | ParamRule::IntegerProductLessOrEqualConstant { .. }
+                | ParamRule::RealLessOrEqual { .. }
+                | ParamRule::RealLessOrEqualWarning { .. }
+                | ParamRule::RealGreaterOrEqualScaledWarning { .. }
+                | ParamRule::RealEqualWarning { .. }
+        )
 }
 
 /// Whether a `Required` rule names the parameter `name`: that rule refuses a present value of

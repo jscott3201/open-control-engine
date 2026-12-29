@@ -87,6 +87,7 @@ mod schema_conformance;
 mod schema_pinned;
 mod semantic_bounds;
 mod semantic_seam;
+mod source_smallest_values;
 mod text_bounds;
 mod text_cost;
 mod text_fmt;

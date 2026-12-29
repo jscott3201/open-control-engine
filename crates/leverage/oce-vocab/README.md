@@ -198,13 +198,14 @@ before the window fills; the history lookup still uses time minus the
 effective window. `MovingAverage` and `IntegratorWithReset` hold the input of
 each frame until the next one, so a frame's own input does not show in its
 output. The integral of `PID` and `PIDWithReset` holds the error in the same
-way; the proportional and derivative terms show the frame's own error. The pin declares a minimum `delta` of `1e-5` s. The engine
-accepts smaller positive values but uses `1e-5` s. `LimitSlewRate` and `Ramp`
-take the pin's limits as they are: a `raisingSlewRate` below `1e-37`, a
-`fallingSlewRate` above `-1e-37` or a `Td` below `1e-15` s is refused, and
-every value inside them runs as given. While enabled, the output of
-`LimitSlewRate` moves toward the input held since the frame before, so a
-change shows from the next frame on.
+way; the proportional and derivative terms show the frame's own error.
+The pin declares a minimum `delta` of `1e-5` s, and the engine refuses a
+smaller one. `LimitSlewRate` and `Ramp` take the pin's limits as they are: a
+`raisingSlewRate` below `1e-37`, a `fallingSlewRate` above `-1e-37` or a
+`Td` below `1e-15` s, given or worked out, is refused, and every value inside
+them runs as given. While enabled, the output of `LimitSlewRate` moves toward
+the input held since the frame before, so a change shows from the next frame
+on.
 Disabling the limiter bypasses both filtering and limiting.
 
 For a boundary level, an initially high
@@ -297,6 +298,11 @@ one line of plain text per rule that constrains the parameter's *value*. The rul
 
 A load enforces both lists alike, but the catalog tag covers only the first. Each line of the second
 therefore ends in `(not part of the catalog tag)`, the constant `NOT_IN_CATALOG_TAG`.
+
+The engine judges `h` of `Stage` as the source writes it, `0.001/n <= h <= 0.5/n`. For some `n` the
+double just outside such a limit gives a product with `n` that rounds to 0.001 or 0.5. The line shows
+the product, and the engine refuses that `h`. For some `n` from 16767 on the product of the lower limit
+itself rounds to below 0.001, and the engine accepts that `h`.
 
 A `warns` line names the case the engine warns about and still loads; the authoring validator
 reports every such warning as an error (only `stage-zero-hold`, which no rule raises, stays advice
