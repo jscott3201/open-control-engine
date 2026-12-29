@@ -46,7 +46,7 @@ impl ReplacedValue {
     }
 
     /// The value that the block runs on. It is worked out from other values, so it can be infinite
-    /// where they are finite. No frame of an engine that checks its numbers completes then.
+    /// where they are finite.
     #[must_use]
     pub const fn used(self) -> f64 {
         f64::from_bits(self.used)

@@ -205,6 +205,14 @@ Note on a limit that is left out: `PID` and `PIDWithReset` have defaults of 0 fo
 refused, and `yMin = 1` without `yMax` is two equal limits. The finding names the parameter that is left
 out and its default. `Hysteresis` and `Limiter` have no defaults: a load needs both limits.
 
+Note on the period of `VariablePulse`: the engine follows `VariablePulse.mo`
+([#1343](https://github.com/jscott3201/open-control-engine/issues/1343)). `minTruFalHol` is at least
+`1e-37` s, and a model that leaves it out gets `0.01 * period`, so a `period` of zero or below is refused
+there with `parameter-out-of-range`. Where a valid `minTruFalHol` is given, a `period` below
+`2 * minTruFalHol`, also one of zero or below, loads with a warning and the block pulses with
+`2.02 * minTruFalHol`. The warning holds both periods. An authored file, `.oce` or its JSON form, with
+such values is refused, since authoring treats that warning as an error too.
+
 Every number in that table is checkable against the checked-in
 `tools/reference-catalog/oce-blocks.registry-manifest.json`, a 136-entry ordered JSON array
 generated from the registry itself and held byte-identical to it by

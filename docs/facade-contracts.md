@@ -229,6 +229,11 @@ present string differs from absence. Subjects can identify authored or synthetic
 or positional content. Current producers do not supply reliable subject provenance, so the facade
 preserves opaque text without URI/Unicode normalization or guessing. Hosts own authored-target mapping.
 
+A finding about a parameter value that the block does not run on carries two numbers:
+`DiagnosticRecord::replaced()`, and `Diagnostic::replaced()` on a report's own finding, give the value
+that the model gives and the value that is used ([an example](host-responsibilities.md#a-short-period-of-variablepulse)).
+Every other finding has none. They are outside the key too.
+
 `DiagnosticKey` equality/order excludes display messages. Equal machine records retain multiplicity
 and producer-relative tie order, without a prose tie-breaker or uniqueness claim. Code strings are
 extensible. There is no deduplication or stable human-message promise. The receipt itself
