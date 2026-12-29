@@ -214,11 +214,11 @@ For a boundary level, an initially high
 the proportional term from the requested total to find its integral state.
 These are engine frame observations, not continuous-time simulations.
 
-The pinned `GreaterThreshold` and `LessThreshold` declarations require
-nonnegative `h` and enable hysteresis at `h >= 1e-10`. The engine enables
+The pinned `GreaterThreshold` and `LessThreshold` declare a minimum of 0
+for `h` and enable hysteresis at `h >= 1e-10`. The engine enables
 it for any positive `h`: at `5e-11`, returning to the threshold after a
-true frame keeps the output true. A load refuses a negative `h`, which the
-declared `final min=0` excludes. Zero, of either sign, gives the memoryless comparison.
+true frame keeps the output true. A load refuses a negative `h`, which
+breaks the declared `final min=0`. Zero, of either sign, gives the memoryless comparison.
 
 The [Routing cases](tests/vocabulary/engine_agreement/routing.rs) distinguish
 configuration errors from runtime warnings for Boolean, Integer and Real signals.
@@ -400,10 +400,10 @@ string in both files to plain agent-facing text: no absolute path, no UUID-shape
 
 Units in use: `s`, `rad`, `1`, `K`, `1/s`, `Hz`, `J/kg`, `Pa`. Every generated description, unit
 and quantity is found in its vendored `.mo` declaration, and every unit and quantity a public
-declaration carries is generated (`tests/vocabulary/declared_units.rs`). Curated: 136 notes over
+declaration carries is generated (`tests/vocabulary/declared_units.rs`). Curated: 137 notes over
 all 133 authorable classes: 45 direct Reals, seven Discrete, 22 direct Logical, 21 direct Integers,
 four Conversions, 15 Routing, 14 Sources, three Psychrometrics and two Utilities.
 `TrueHoldWithReset` also has four curated descriptions.
-The standard CLI text cases cover 133 notes; explicit matrices expose the
+The standard CLI text cases cover 134 notes; explicit matrices expose the
 three remaining `TimeTable` notes in both text and JSON. See the
 [curation plan](../../../docs/design/vocabulary-curation.md).

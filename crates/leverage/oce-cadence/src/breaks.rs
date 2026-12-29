@@ -10,7 +10,10 @@ use core::fmt;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Break {
     /// A frame runs on a held or default value because its poll failed. Report it before every
-    /// such frame, not once.
+    /// such frame, not once. One exception: for a rule that states the longest gap between readings
+    /// that it accepts, [`crate::MaxGap::reported`] measures the loss, and the host does not report
+    /// this for a lost poll whose frame runs on the last value, never on a default (the host
+    /// responsibilities, "A rule that states the longest gap it accepts").
     MissedPoll,
     /// A subscription lapsed: a change of the input's value may have been lost. Under reported
     /// sightings this also ends what the last sighting vouched for.

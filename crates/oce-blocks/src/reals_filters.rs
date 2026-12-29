@@ -85,7 +85,8 @@ pub(crate) const DERIVATIVE_STATE_WORDS: usize = 4;
 /// - `[S]`, feedthrough `y <- {k, T, u}`, not a loop cut.
 ///
 /// Non-finite/out-of-range input policy (the engine has no input-connector range validation;
-/// upstream annotates `T(min=100*eps)`, "T > 0 required", which a Modelica tool asserts on).
+/// upstream declares `T(min=100*eps)`, "T>0 required", and has no `assert` on it. In a PID
+/// whose `Td/Nd` is smaller, OpenModelica 1.27.1 warns and runs on with the floor below).
 /// The equations run under plain IEEE-754 semantics; the ONLY sanitized value is the `T` floor:
 ///
 /// - **T floor + warn:** `T_nonZero = det_max(T, 100*eps)` floors every `T` that is NaN or

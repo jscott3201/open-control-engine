@@ -1,5 +1,5 @@
-//! A value below the smallest one that the source of `MovingAverage`, `Ramp` or `SampleTrigger`
-//! allows, and an `h` of `Stage` outside its limits, in an authored file, `.oce` or its JSON form
+//! A value below the minimum that the source of `MovingAverage`, `Ramp` or `SampleTrigger`
+//! declares, and an `h` of `Stage` outside its limits, in an authored file, `.oce` or its JSON form
 //! (engine issue #1346). The validator refuses it with the code and the text of the engine after the
 //! name of the block, and no CXF document is written from such a file.
 

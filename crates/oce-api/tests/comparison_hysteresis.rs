@@ -44,9 +44,9 @@ const H: &str = "http://example.org#S.blk.h";
 const PRE_Y_START: &str = "http://example.org#S.blk.pre_y_start";
 const OUT_OF_RANGE: &str = "parameter-out-of-range";
 
-/// Values of `h` that the source does not allow, the one closest to 0 first.
+/// Values of `h` below the minimum that the source declares, the one closest to 0 first.
 const NEGATIVE: [f64; 6] = [-5e-324, -f64::MIN_POSITIVE, -1e-10, -1.0, -1e300, f64::MIN];
-/// Values that it allows, the two zeros first.
+/// Values that are not below it, the two zeros first.
 const ALLOWED: [f64; 7] = [0.0, -0.0, 5e-324, 1e-10, 0.5, 1.0, f64::MAX];
 
 /// What the inputs of a test are compared with.

@@ -385,7 +385,13 @@ fn notes_match_the_reviewed_classes_kinds_and_subjects() {
         ),
         ("CDL.Logical.Edge", pitfall("pre_u_start")),
         ("CDL.Logical.Proof", pitfall("debounce")),
-        ("CDL.Logical.VariablePulse", pitfall("period")),
+        (
+            "CDL.Logical.VariablePulse",
+            vec![
+                (NoteKind::Pitfall, "period".to_owned()),
+                (NoteKind::Pitfall, "minTruFalHol".to_owned()),
+            ],
+        ),
         ("CDL.Logical.FallingEdge", pitfall("pre_u_start")),
         ("CDL.Logical.Change", pitfall("pre_u_start")),
         ("CDL.Logical.Toggle", pitfall("clr")),

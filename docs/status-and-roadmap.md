@@ -44,7 +44,7 @@ at its own risk. They are outside the 1.0 API freeze, except `oce-cadence`, and
 | **M9** BACnet device image | One `no_std` image that is a BACnet device: compiled sequence inside, boundary points as objects, MS/TP or B/IP outside, over rusty-bacnet | After 1.0 |
 
 After 0.14.0 the planned order is one declaration per block class, with refusals for
-parameter values that the source classes do not allow (0.15.0,
+parameter values outside the limits that the source classes declare (0.15.0,
 [#1338](https://github.com/jscott3201/open-control-engine/issues/1338)), event iteration (0.16.0,
 [#1200](https://github.com/jscott3201/open-control-engine/issues/1200)), time events and
 feedback loops (0.17.0), language coverage (0.18.0) and a facade pass (0.19.0). The Python

@@ -45,6 +45,9 @@ pub struct ClockCheck {
 
 impl ClockCheck {
     /// A check that finds a loss of more than `allowance_nanos` nanoseconds. It has seen no pair.
+    ///
+    /// Under a [`crate::MaxGap`] the tracker counts that much less silence after a loss up to the
+    /// allowance, so declare a gap that is smaller by the allowance than the one the rule needs.
     #[must_use]
     pub const fn new(allowance_nanos: u64) -> Self {
         Self {
