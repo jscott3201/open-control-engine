@@ -16,6 +16,9 @@
 # OCE_GATE_DELEGATE_TO set: it must reach every step of `full` but the eight delegable ones, leave
 # exactly those, and refuse the variable in any other mode, value, job or workflow, or outside
 # GitHub Actions. Five more mutants prove those checks can fail.
+#
+# `preview`, the mode that issue #1376 took out, has to stop with status 2 before any step and name
+# what replaced it. One mutant proves that.
 
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
@@ -207,7 +210,22 @@ another workflow|full|OCE_GATE_DELEGATE_TO=release-gate.yml GITHUB_ACTIONS=true 
 EOF
 }
 
-defects="$(chain_defects "$GATE"; delegation_defects "$GATE")"
+# retired_mode_defects <gate script>: one line per way the answer to `preview` is wrong.
+retired_mode_defects() {
+  local out status
+  out="$(delegated_run "$1" preview)"
+  status="$(head -n 1 <<< "$out")"
+  [ "$status" = 2 ] || echo "preview exits $status, not 2"
+  ! grep -q '^── ' <<< "$out" || echo 'preview runs a step'
+  grep -q '^preview is gone: section\.mjs of https://github\.com/jscott3201/open-control-docs .*docs/ci-and-the-gate\.md#the-documentation-section' <<< "$out" ||
+    echo 'preview does not name what replaced it'
+  grep -q '^usage: ' <<< "$out" || echo 'preview does not print the usage line'
+  # Any other unknown mode gets the usage line alone.
+  out="$(delegated_run "$1" unknown)"
+  ! grep -q '^preview is gone' <<< "$out" || echo 'an unknown mode is answered as preview'
+}
+
+defects="$(chain_defects "$GATE"; delegation_defects "$GATE"; retired_mode_defects "$GATE")"
 if [ -n "$defects" ]; then
   while IFS= read -r defect; do
     echo "FAIL: $GATE: $defect"
@@ -258,9 +276,11 @@ mutant delegation-in-another-mode 'delegation is not refused (another mode)' \
   's/^  if \[ "\$MODE" != full \] || /  if /' delegation_defects
 mutant delegation-in-another-job 'delegation is not refused (another job)' \
   's/ || \[ "\${GITHUB_JOB:-}" != gate \]//' delegation_defects
+mutant retired-preview-unexplained 'preview does not name what replaced it' \
+  's/^    if \[ "\$MODE" = preview \]; then$/    if false; then/' retired_mode_defects
 
 if [ "$failures" -ne 0 ]; then
   echo "FAIL: $failures gate-mode fixture(s) failed"
   exit 1
 fi
-echo "OK: gate modes nest (docs, leverage, light, determinism, full); release-gate.yml's gate job alone leaves the delegable steps; and ten mutants are caught."
+echo "OK: gate modes nest (docs, leverage, light, determinism, full); release-gate.yml's gate job alone leaves the delegable steps; preview names its replacement; and eleven mutants are caught."

@@ -98,6 +98,9 @@ MODE="${1:-light}"
 case "$MODE" in
   docs | leverage | light | determinism | full | nostd | qemu | roundtrip) ;;
   *)
+    if [ "$MODE" = preview ]; then
+      echo "preview is gone: section.mjs of https://github.com/jscott3201/open-control-docs builds the documentation section; docs/ci-and-the-gate.md#the-documentation-section has the command" >&2
+    fi
     echo "usage: bash .agents/gate.sh [docs|leverage|light|determinism|full|nostd|qemu|roundtrip]" >&2
     exit 2
     ;;
@@ -745,7 +748,9 @@ if [ "$MODE" = docs ]; then
   cat <<'DOCS'
   · anything that compiles: the leverage lane, the README lane (the
     Quickstart byte-pin and its execution) and the engine lane. A `docs` run
-    mirrors a docs-only PR, which compiles nothing in CI either. If a path
+    mirrors the always-on jobs of a docs-only PR. CI compiles one thing more
+    for a change in docs/, site/ or scripts/docs/: the public Rust reference,
+    in the documentation section (above). If a path
     outside the documentation changed, or documentation a test reads
     (scripts/ci/classify-changes.sh lists it), run the mode
     `bash scripts/ci/proof-row.sh` names.

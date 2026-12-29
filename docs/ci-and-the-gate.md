@@ -207,6 +207,22 @@ does not know, a path in `{{file: …}}` or `{{include: …}}` that does not exi
 Markdown, builds the public Rust reference, and opens the pages in a browser at five widths and in
 both themes.
 
+**Which commit of the engine it builds** is the one of the event, because `section.yml` checks the
+project out without a ref and takes none from its caller:
+
+| Event | Engine commit built |
+| --- | --- |
+| pull request, release pull request | the merge commit |
+| push to `main` | the pushed commit |
+| dispatch | the head of the dispatched ref |
+| schedule | the default branch at the time of the event |
+
+The other jobs of a nightly run check out `development` by name (`CHECKOUT_REF`). Today that is the
+default branch, so all of them test the integration branch. **If the default branch ever changes**,
+the nightly section follows it without a message, to `main` for example. Before that change,
+`section.yml` in open-control-docs needs an input for the ref that its checkout of the project takes,
+and `docs-section` in `release-gate.yml` has to pass `CHECKOUT_REF`'s value to it.
+
 **It runs code of the pull request**: Cargo with the crates' build scripts and macros, and
 `scripts/docs/check_integrity.py`, `scripts/docs/stage.py`, `scripts/product_contract/check.py` and
 `scripts/authority_claims/render.py` with its `model.py`. Keep those files while the site calls
@@ -242,8 +258,11 @@ open-control-docs has none before its first documentation release.
 **What only the site checks**, when its pin moves to a commit of this repository, because a pull
 request here could not change both sides: the exact commands and code blocks of the start pages,
 fixed sentences and the start page's digest, the library pins of the README against the guide, the
-order of search results, and the reviewed order of the crates in the Rust reference. Nothing is
-published before that pin moves. Before issue #1376 the site was in this repository, in `website/`.
+order of search results, and the reviewed order of the crates in the Rust reference. The same goes
+for the look and the navigation, which belong to the site and not to a text: the theme's colours and
+fonts, the keyboard journey, the search journey, reading without scripts, and the journey from the
+guide to the Rust reference and back. Nothing is published before that pin moves. Before issue #1376
+the site was in this repository, in `website/`, and those five ran on every pull request that built it.
 
 ### What runs after the merge
 
@@ -280,7 +299,7 @@ merge") made that the interval between merges.
 | on manual dispatch | yes, on the dispatched ref | yes, on the dispatched ref |
 | on a `development` → `main` release PR | no | yes |
 | on a push to `main` | no | yes |
-| jobs | `std build and nextest (Windows x86_64, debug)`, `Merge gate OK` | that cell, the four determinism cells and `determinism cross-cell comparison` (two legs), the workspace suite in debug codegen in three slices (`test-suite`, three legs), `gate (full)` (which runs the workspace suite in release codegen and the doctests), cargo-deny with advisories, fmt, file-size cap, no-secret scan, the database-free check, the golden-gen firewall, clippy, build, rustdoc, cargo-machete, the gate fixtures, `CI OK` |
+| jobs | `std build and nextest (Windows x86_64, debug)`, `Merge gate OK` | that cell, the four determinism cells and `determinism cross-cell comparison` (two legs), the workspace suite in debug codegen in three slices (`test-suite`, three legs), `gate (full)` (which runs the workspace suite in release codegen and the doctests), cargo-deny with advisories, fmt, file-size cap, no-secret scan, the database-free check, the golden-gen firewall, clippy, build, rustdoc, cargo-machete, the gate fixtures, the [documentation section](#the-documentation-section) (`docs-section`), the render of the published book (`docs-book`, which does its work for a release PR, a push to `main` and a dispatch on `main`, and ends at once otherwise), the [library canary](#library-canary) (`library-canary`, on schedule and dispatch only), `CI OK` |
 | required status | no | `CI OK`, on `main` |
 
 `check-workflow-gates.sh` pins that table: each workflow's events and branch filters exactly, each
@@ -330,8 +349,9 @@ heavy set, which does not include the strict-bit matrix or the macOS cell; a man
 the `pr-gate` run on the pull request's head SHA: name the workflow when checking
 (`gh pr checks <N>` prints each check's run). That is a procedure, not a control; GitHub #552
 tracks making it one. A scheduled run checks out the `development` tip as each job
-starts; a merge landing during such a run can hand the fan-in cells built from two commits, which
-fails the comparison instead of passing it. `check-workflow-gates.sh` pins the triggers, the
+starts, except in `docs-section`, which builds
+[the default branch at the time of the event](#the-documentation-section); a merge landing during
+such a run can hand the fan-in cells built from two commits, which fails the comparison instead of passing it. `check-workflow-gates.sh` pins the triggers, the
 checkout refs and both concurrency lines of both files.
 
 **How a skip passes `CI OK`.** Each lane-filtered job has exactly one job-level `if:`,
@@ -1311,6 +1331,41 @@ with the full CDLA-Permissive-2.0 text for the bundled Mozilla trust roots (GitH
    cargo nextest run -p oce-cli --test guide_commands --locked --profile ci --no-tests=fail
    bash .github/scripts/check-quickstart-runs.sh
    ```
+
+   **Block promotion** also until a project outside this checkout builds against the candidate commit
+   and gives the Quickstart's output. It proves that the facade resolves through git at that commit,
+   with the newest dependencies that its manifests allow and nothing from the checkout's build
+   configuration. Push the candidate first, since Cargo fetches it from GitHub. Then, from the root of
+   a clean checkout of it:
+
+   ```bash
+   (
+     set -euo pipefail
+     repository=https://github.com/jscott3201/open-control-engine
+     test -z "$(git status --porcelain)"
+     commit=$(git rev-parse HEAD)
+     fixture=crates/oce-cxf/tests/fixtures/g36/ahu_economizer.jsonld
+     consumer=$(mktemp -d)
+     echo "consumer: $consumer"
+     mkdir -p "$consumer/src" "$consumer/$(dirname "$fixture")"
+     cp rust-toolchain.toml "$consumer/"
+     cp crates/oce-api/examples/quickstart.rs "$consumer/src/main.rs"
+     cp "$fixture" "$consumer/$fixture"
+     printf '%s\n' '[package]' 'name = "release-consumer"' 'version = "0.0.0"' 'edition = "2024"' '' \
+       '[dependencies]' "oce-api = { git = \"$repository\", rev = \"$commit\" }" > "$consumer/Cargo.toml"
+     cargo run --locked -p oce-api --example quickstart > "$consumer/expected.txt"
+     (cd "$consumer" && cargo run > actual.txt)
+     grep -F "git+$repository?rev=$commit#$commit" "$consumer/Cargo.lock"
+     cat "$consumer/actual.txt"
+     test "$(grep -c '^frame ' "$consumer/actual.txt")" -eq 5
+     diff "$consumer/expected.txt" "$consumer/actual.txt"
+     echo "PASS: the consumer at $commit gives the Quickstart's output"
+   )
+   ```
+
+   The step passes only if the last line is `PASS: …`. Read the five frames too: as the
+   [README](../README.md#quickstart) says, `oa_temperature_delta` falls from 6 to 2. The source is the
+   README's own, which `readme_quickstart` holds byte for byte. The `consumer` folder can go afterwards.
 
    Attach evidence to the PR. Require independent content/UX and technical reviews
    and owner acceptance. Repeat on any tree change. The guide against a clone of the release and a

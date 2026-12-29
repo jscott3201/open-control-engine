@@ -38,7 +38,8 @@ manifest: commit, tree, version, tools, locks, features and output digests. Pin 
 library revision and content ID and the upgrade-from version independently. Assert
 rendered links, commands and migration labels against those pins. **Every PR preview
 is unreleased**, even if the version already has a tag elsewhere. Use the tested merge
-SHA for links, detached checkout and `rev` pins. Run its Quickstart and a consumer;
+SHA for links, detached checkout and `rev` pins. Run its Quickstart; the consumer is
+a step [before each release](#before-each-release);
 validate proposed tag spelling without claiming an existing release.
 
 Build fresh public, locked, default-feature rustdoc for the supported entry point
@@ -75,12 +76,16 @@ and `CONTRIBUTING.md`’s release checklist between changelog assembly and promo
 
 1. Reconcile changes since the last tag with user tasks, supported versions, installation,
    CLI/API examples, migrations, library pins and limitations. Remove premature claims.
-2. Regenerate all surfaces. Verify identity, links, CLI success/refusal/recovery, Quickstart
-   and standalone consumer outputs. Run the matrix, keyboard, accessibility, mobile and
-   desktop checks in both themes, including a genuine nested 404.
+2. Regenerate all surfaces. Verify identity, links, CLI success/refusal/recovery and Quickstart
+   output. The standalone consumer is a manual, blocking step of
+   [Cutting a release](../ci-and-the-gate.md#cutting-a-release), with its commands there: a project
+   outside the checkout builds against the candidate commit and gives the Quickstart's output. Run
+   the matrix, keyboard, accessibility, mobile and desktop checks in both themes, including a genuine nested 404.
 3. Attach manifest, run links, results, screenshots and independent technical and
-   content/UX reviews to the release PR. Repeat on tree changes. Require owner approval
-   and rehearse restoring the archived book-only deployment before first cutover.
+   content/UX reviews to the release PR. Repeat on tree changes. Require owner approval.
+   Restoring the archived book-only deployment has to be rehearsed before first cutover. The
+   rehearsal is no longer in this repository; its replacement is tracked in a follow-up issue,
+   which must be done before the site replaces the book.
 
 ## Publish and recover
 
@@ -92,7 +97,8 @@ recheck refs before deploying the single tested bundle. Only deployment gets Pag
 write and identity permissions. Never deploy a preview or development build.
 
 For the [legacy mdBook](https://github.com/jscott3201/open-control-engine/issues/1073#issuecomment-7757515111),
-a verified local or branch copy and restore rehearsal suffice.
+a verified local or branch copy and a restore rehearsal suffice. No such rehearsal exists
+at present: see step 3 of [Before each release](#before-each-release).
 
 Release maintainers retain every deployed Astro bundle, manifest and frozen legacy assets
 indefinitely in write-once, digest-addressed project object storage independent of CI
