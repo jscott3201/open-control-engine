@@ -111,6 +111,29 @@ fn a_relation_between_two_parameters_is_listed_for_both() {
     }
 }
 
+/// The mode decides whether the relation holds, so the line is listed for it as well.
+#[test]
+fn a_limit_on_a_quotient_is_listed_for_its_two_operands_and_the_mode() {
+    let rule = |members| CatalogRule::RealQuotientGreaterOrEqual {
+        dividend: "a",
+        divisor: "b",
+        min: 1e-13,
+        mode: "m",
+        members,
+    };
+    let two = rule(&["X", "Y"]);
+    for parameter in ["a", "b", "m"] {
+        assert_eq!(
+            range(two.clone(), parameter),
+            one("a / b >= 1e-13 if m is X or Y")
+        );
+    }
+    assert_eq!(range(rule(&["X"]), "m"), one("a / b >= 1e-13 if m is X"));
+    for other in ["X", "Y", "c", ""] {
+        assert!(range(two.clone(), other).is_empty(), "{other}");
+    }
+}
+
 #[test]
 fn a_relation_that_only_warns_names_the_case_that_warns() {
     let cases = [

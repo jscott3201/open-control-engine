@@ -67,8 +67,10 @@ fn every_rule_that_compares_two_scalars_is_listed_with_the_defaults_it_reads() {
             "CDL.Reals.MatrixMin IntegerProductLessOrEqualConstant: nRow (required), nCol (required)",
             "CDL.Reals.PID RealEqualWarning: yMin (Real(0.0)), yMax (Real(1.0))",
             "CDL.Reals.PID RealLessOrEqual: yMin (Real(0.0)), yMax (Real(1.0))",
+            "CDL.Reals.PID RealQuotientGreaterOrEqual: Td (Real(0.1)), Nd (Real(10.0))",
             "CDL.Reals.PIDWithReset RealEqualWarning: yMin (Real(0.0)), yMax (Real(1.0))",
             "CDL.Reals.PIDWithReset RealLessOrEqual: yMin (Real(0.0)), yMax (Real(1.0))",
+            "CDL.Reals.PIDWithReset RealQuotientGreaterOrEqual: Td (Real(0.1)), Nd (Real(10.0))",
             "CDL.Routing.BooleanVectorReplicator IntegerProductLessOrEqualConstant: \
          nin (Integer(1)), nout (Integer(1))",
             "CDL.Routing.IntegerVectorReplicator IntegerProductLessOrEqualConstant: \

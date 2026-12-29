@@ -84,6 +84,14 @@ pub trait ParamRuleProjection {
         min: f64,
         max: f64,
     ) -> Self::Output;
+    /// Project [`ParamRule::RealQuotientGreaterOrEqual`], preserving every declared field.
+    fn real_quotient_greater_or_equal(
+        dividend: &'static str,
+        divisor: &'static str,
+        min: f64,
+        mode: &'static str,
+        members: &'static [&'static str],
+    ) -> Self::Output;
     /// Project [`ParamRule::IntegerProductLessOrEqualConstant`], preserving every declared field.
     fn integer_product_less_or_equal_constant(
         left: &'static str,
@@ -173,6 +181,13 @@ impl ParamRule {
                 min,
                 max,
             } => P::real_times_integer_inclusive_range(real, integer, min, max),
+            Self::RealQuotientGreaterOrEqual {
+                dividend,
+                divisor,
+                min,
+                mode,
+                members,
+            } => P::real_quotient_greater_or_equal(dividend, divisor, min, mode, members),
             Self::IntegerProductLessOrEqualConstant { left, right, max } => {
                 P::integer_product_less_or_equal_constant(left, right, max)
             }

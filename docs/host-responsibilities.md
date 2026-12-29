@@ -1159,7 +1159,9 @@ of zero or below, or below about `1e-35` s, where `minTruFalHol` is left out
 `LessThreshold` with a hysteresis `h` below 0 ([limits](#parameter-values-that-are-checked-from-0150),
 issue #1344), and `MovingAverage`, `Ramp` and `SampleTrigger` with a value below the smallest one of their
 source, and an `h` of `Stage` one rounding step outside its limits
-([limits](#parameter-values-that-are-checked-from-0150), issue #1346). A document that loaded in 0.14 can
+([limits](#parameter-values-that-are-checked-from-0150), issue #1346), and `PID` and `PIDWithReset` in PD
+or PID mode with a derivative time `Td/Nd` below `1e-13` s
+([limits](#parameter-values-that-are-checked-from-0150), issue #1401). A document that loaded in 0.14 can
 fail here with `parameter-out-of-range` or `non-finite-parameter`. One value that 0.14 refused loads now:
 an `h` of `Stage` equal to its lower limit, for some `n` from 16767 on.
 
@@ -1171,6 +1173,8 @@ message, and every other `Diagnostic` reads as in 0.14. A `DiagnosticRecord` alw
 | In 0.14 | In 0.15 |
 | --- | --- |
 | a `match` with every case and no last arm, over `FrameRefusal`, `RefusalCause`, `EngineRefusal`, `EvidenceError`, `IdentifierError`, `ProvenanceIdError`, `ParameterKindFault`, `oce_registry::Refusal`, `oce_api::engineering::Fault` or `oce_api::semantic::Fault` | the same, and a last arm: `other => ...`. The other errors needed one before |
+| a `match` with every case and no last arm, over `CatalogRule` | the same, and an arm for `CatalogRule::RealQuotientGreaterOrEqual { .. }`. Only `parameter_limits()` has this rule, not `catalog()` (issue #1401) |
+| an implementation of `oce_blocks::ParamRuleProjection` | the same, and the method `real_quotient_greater_or_equal` (issue #1401) |
 | `OcError::ParamRange { path }` | `OcError::ParamRange { path, .. }`, and `..` in each case with fields. Its field `findings` is new |
 | `OcError::UnknownPoint(path)` | `OcError::UnknownPoint { path, .. }`, and a name in each case of the next table |
 | `oce_api::engineering::IoError { kind, field }` | `IoError { kind, field, .. }`, and `..` in `RecordError`, `IoFault`, `RecordFault`, `NumericRefusal` and `oce_bind::Error` |
@@ -1389,8 +1393,8 @@ lose a captured endpoint fails with `io-identity-loss` and supplies no partial d
 
 ## Parameter values that are checked from 0.15.0
 
-Up to 0.14 the engine accepted the wrong values below without a message. The Modelica classes behind
-these blocks do not allow them. From 0.15.0 it refuses them with `parameter-out-of-range`, at a load and at
+Up to 0.14 the engine accepted the wrong values below without a message. They break limits that
+the Modelica classes behind these blocks declare. From 0.15.0 it refuses them with `parameter-out-of-range`, at a load and at
 a parameter change; a refused change leaves the engine as it was. With an engine before 0.15.0, check them
 yourself before you load a model and before each parameter change, also where a site enters the value.
 `oce catalog` lists these limits. `oce_api::parameter_limits()` does too, except for those of `Stage`, which
@@ -1426,6 +1430,27 @@ Three more classes have a smallest value
 - `period` of `CDL.Logical.Sources.SampleTrigger` is at least `1e-37` s, the `Constants.small` of the
   source. A longer period can still be too
   short for the times of your frames: the engine then refuses the frame, not the load, as it did before.
+
+`CDL.Reals.PID` and `PIDWithReset` have a limit on their derivative time where `controllerType` is PD or
+PID ([#1401](https://github.com/jscott3201/open-control-engine/issues/1401)): `Td/Nd`, as the
+engine divides them, is at least `1e-13` s, the minimum that `Derivative.mo` declares for its input
+`T`. The source goes on with that minimum in place of a smaller time; the engine refuses the values. It is
+not a limit of one parameter:
+
+- `Nd` has its default of 10 where it is left out, so a `Td` below `1e-12` is refused there, although a `Td`
+  from `1e-13` on is inside its own limit.
+- An `Nd` above about `Td * 1e13` is refused. For the default `Td` of 0.1 that is above `1e12`.
+- The quotient is rounded. `Td = 1e-11` with `Nd = 100` gives 9.999999999999999e-14 and is refused.
+- A change of `Td`, `Nd` or `controllerType` can break it, and each is refused then. Send changes that are
+  right only together in one list (`set_params`).
+
+Up to 0.14 the block divided by the smaller time. On a step of the control error its derivative part
+moved by `k*Nd/r` times the step, where that of the source moves by the smaller `k*Td/(r*1e-13)` times:
+with `k = 1`, `r = 1`, `Td = 5e-13` and the default `Nd`, 10 times and not 5. Raise `Td`, lower `Nd`, or
+choose P or PI if no derivative is wanted: these two modes have no such limit. On a stopped engine a `PID`
+takes the change from PD or PID to P or PI, but a `PIDWithReset` takes only the one from PID to PI, and any
+other of these needs a reload
+([why](execution-profile.md#events-on-a-boolean-input)).
 
 The hysteresis `h` of `CDL.Integers.Stage` had its limits before. The engine now compares `h` with
 `0.001/n` and `0.5/n`, as the source writes them, and not `h * n` with 0.001 and 0.5. The product rounds,

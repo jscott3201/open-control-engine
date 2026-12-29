@@ -50,7 +50,9 @@ exit: 0
         "enumeration": "CDL.Types.SimpleController",
         "name": "controllerType",
         "quantity": "",
-        "range": [],
+        "range": [
+          "Td / Nd >= 1e-13 if controllerType is PD or PID (not part of the catalog tag)"
+        ],
         "settable": true,
         "type": "Enum",
         "unit": ""
@@ -97,7 +99,8 @@ exit: 0
         "name": "Td",
         "quantity": "Time",
         "range": [
-          "Td >= 1e-13"
+          "Td >= 1e-13",
+          "Td / Nd >= 1e-13 if controllerType is PD or PID (not part of the catalog tag)"
         ],
         "settable": true,
         "type": "Real",
@@ -179,7 +182,8 @@ exit: 0
         "name": "Nd",
         "quantity": "",
         "range": [
-          "Nd >= 1e-13"
+          "Nd >= 1e-13",
+          "Td / Nd >= 1e-13 if controllerType is PD or PID (not part of the catalog tag)"
         ],
         "settable": true,
         "type": "Real",

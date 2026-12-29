@@ -294,6 +294,7 @@ one line of plain text per rule that constrains the parameter's *value*. The rul
 | `RealEqualWarning`, `RealLessOrEqualWarning`, `RealGreaterOrEqualScaledWarning` | `uLow == uHigh warns`, `debounce > feedbackDelay warns`, `period < 2.0 * minTruFalHol warns` | both |
 | `IntegerArrayElementsInRange` | `1 <= extract_<i> <= nin` | the array |
 | `BooleanArrayTrueCountEquals` | `the number of true msk_<i> == nout` | the array and the count |
+| `RealQuotientGreaterOrEqual` | `Td / Nd >= 1e-13 if controllerType is PD or PID` | both and the mode |
 | a worked-out value of `parameter_limits()` | `Td left out is checked as raisingSlewRate * 10.0` | the parameter and the one that its value comes from |
 
 A load enforces both lists alike, but the catalog tag covers only the first. Each line of the second
@@ -302,7 +303,8 @@ therefore ends in `(not part of the catalog tag)`, the constant `NOT_IN_CATALOG_
 The engine judges `h` of `Stage` as the source writes it, `0.001/n <= h <= 0.5/n`. For some `n` the
 double just outside such a limit gives a product with `n` that rounds to 0.001 or 0.5. The line shows
 the product, and the engine refuses that `h`. For some `n` from 16767 on the product of the lower limit
-itself rounds to below 0.001, and the engine accepts that `h`.
+itself rounds to below 0.001, and the engine accepts that `h`. The line about `Td / Nd` of the two PID
+controllers shows the division that the engine does. No entry of the catalog has a rule of that kind.
 
 A `warns` line names the case the engine warns about and still loads; the authoring validator
 reports every such warning as an error (only `stage-zero-hold`, which no rule raises, stays advice
@@ -333,11 +335,11 @@ line:
 The warning `stage-zero-hold`, about a `holdDuration` of 0, gives no line either.
 
 Every `CatalogRule` is named in one total `match`, so a new rule kind does not compile until it
-is rendered or listed with the twelve. `tests/vocabulary/ranges.rs` pins one catalog example per
+is rendered or listed with the twelve. `tests/vocabulary/ranges.rs` pins one example per
 kind and checks every kind of line against the engine at its boundary: `class_ports` accepts the
 bound and refuses the next `f64` past it, and a load warns exactly where a `warns` line says.
 It also pins refusals that give no line, a time table with decreasing times among them.
-105 of the 187 parameters have a range. `oce-cli`'s `tests/enforced_limits.rs` holds every row of
+107 of the 187 parameters have a range. `oce-cli`'s `tests/enforced_limits.rs` holds every row of
 `parameter_limits()` to a load.
 
 ## Unit scale factors

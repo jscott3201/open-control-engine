@@ -117,6 +117,13 @@ fn rule(rule: &CatalogRule) -> (&'static str, Vec<(&'static str, Field)>) {
             ("min", Field::RealBits(min.to_bits())),
             ("max", Field::RealBits(max.to_bits())),
         ]),
+        CatalogRule::RealQuotientGreaterOrEqual { dividend, divisor, min, mode, members } => ("RealQuotientGreaterOrEqual", vec![
+            ("dividend", Field::Text((*dividend).into())),
+            ("divisor", Field::Text((*divisor).into())),
+            ("min", Field::RealBits(min.to_bits())),
+            ("mode", Field::Text((*mode).into())),
+            ("members", Field::Strings(members.iter().map(|s| (*s).into()).collect())),
+        ]),
         CatalogRule::IntegerProductLessOrEqualConstant { left, right, max } => ("IntegerProductLessOrEqualConstant", vec![
             ("left", Field::Text((*left).into())),
             ("right", Field::Text((*right).into())),
