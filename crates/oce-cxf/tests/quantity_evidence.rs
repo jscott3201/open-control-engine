@@ -38,7 +38,7 @@ fn a_signature_peer_without_a_node_can_receive_but_not_supply_a_label() {
         .unwrap()
         .retain(|n| n["@id"] != implicit);
     let mut graph = loaded(&doc);
-    oce_validate::unify_and_validate(&mut graph).unwrap();
+    let _ = oce_validate::unify_and_validate(&mut graph).unwrap();
     for path in [implicit, "http://example.org#U.add.y"] {
         let c = graph
             .connectors

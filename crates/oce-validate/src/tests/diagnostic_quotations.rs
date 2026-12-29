@@ -235,7 +235,7 @@ fn unit_quantity_and_display_unit_compare_complete_labels_and_show_free_text() {
             };
             let result = unify_attributes(&mut graph);
             let findings = if attr == "displayUnit" {
-                result.expect("advisory")
+                result.expect("advisory").warnings
             } else {
                 result.expect_err("conflict").diagnostics
             };

@@ -123,6 +123,13 @@ fn every_rule_payload_field_changes_the_catalog_tag() {
         min: 0.0 => -0.0,
         max: 0.0 => -0.0,
     });
+    payloads!(RealQuotientGreaterOrEqual {
+        dividend: "before" => "after",
+        divisor: "before" => "after",
+        min: 0.0 => -0.0,
+        mode: "before" => "after",
+        members: &["P"] => &["P", "PI"],
+    });
     payloads!(IntegerProductLessOrEqualConstant {
         left: "before" => "after",
         right: "before" => "after",

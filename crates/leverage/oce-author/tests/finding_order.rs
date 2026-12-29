@@ -42,6 +42,22 @@ fn summary(findings: &[Finding]) -> Vec<String> {
         .collect()
 }
 
+/// Compiles only while the compiler warns about the dropped list: `validate` has no `Result` for a
+/// `?` to take apart, so the marker on the call is enough (issue #1392).
+#[deny(unfulfilled_lint_expectations)]
+#[expect(unused_must_use, reason = "the findings are dropped on purpose")]
+fn drops_the_findings(sequence: &Sequence) {
+    validate(sequence);
+}
+
+#[test]
+fn dropped_findings_warn_and_leave_the_next_answer_alone() {
+    let s = defective();
+    let before = validate(&s);
+    drops_the_findings(&s);
+    assert_eq!(validate(&s), before);
+}
+
 #[test]
 fn findings_follow_authored_position_then_code_then_detail() {
     let findings = validate(&defective());

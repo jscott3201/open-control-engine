@@ -1,5 +1,5 @@
-//! What each path into the engine does with a value below the smallest one that the source of
-//! `MovingAverage`, `Ramp` or `SampleTrigger` allows, and with an `h` of `Stage` just outside its two
+//! What each path into the engine does with a value below the minimum that the source of
+//! `MovingAverage`, `Ramp` or `SampleTrigger` declares, and with an `h` of `Stage` just outside its two
 //! limits (issue #1346).
 //!
 //! `MovingAverage.mo` declares `delta` with `min=1E-5`, `Ramp.mo` declares `Td` with
@@ -22,8 +22,8 @@
 //! that it has. A build of the same engine version reads it; any other version refuses it with
 //! `BlobError::EngineVersionMismatch`. The programs here are assembled in the test.
 //!
-//! **A period at the limit is still finer than most clocks.** The limit keeps out what the source
-//! keeps out. A frame a second after the start is refused for a period of `1e-37` too, since the
+//! **A period at the limit is still finer than most clocks.** The limit is the minimum that
+//! the source declares, and no more. A frame a second after the start is refused for a period of `1e-37` too, since the
 //! number of periods since the start does not fit the clock of the block.
 //!
 //! The limits are in `oce_blocks::PARAM_LIMITS` and not in the class rules, so no content id, class

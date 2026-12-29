@@ -19,7 +19,7 @@ fn cells(bound: &[(usize, usize)]) -> ParamTable {
 /// The parameter-rule diagnostics of one block binding `bound`.
 fn findings(bound: &[(usize, usize)]) -> Vec<oce_diag::Diagnostic> {
     match validate_block_parameters(CLASS, &cells(bound)) {
-        Ok(warnings) => warnings,
+        Ok(report) => report.warnings,
         Err(error) => error.diagnostics,
     }
 }

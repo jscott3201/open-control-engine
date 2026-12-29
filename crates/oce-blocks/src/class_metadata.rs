@@ -356,6 +356,17 @@ pub(crate) fn rule_parameters(rule: &ParamRule) -> [Option<(&'static str, Option
             None,
             None,
         ],
+        ParamRule::RealQuotientGreaterOrEqual {
+            dividend,
+            divisor,
+            mode,
+            ..
+        } => [
+            named(dividend, Some(Real)),
+            named(divisor, Some(Real)),
+            named(mode, None),
+            None,
+        ],
         ParamRule::IntegerProductLessOrEqualConstant { left, right, .. } => [
             named(left, Some(Integer)),
             named(right, Some(Integer)),

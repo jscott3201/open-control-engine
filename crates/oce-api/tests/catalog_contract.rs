@@ -2,7 +2,7 @@
 
 use oce_api::{
     CATALOG_JSON, CatalogDefault, CatalogPortNaming, CatalogRule, catalog, catalog_content_id,
-    catalog_to_json,
+    catalog_to_json, parameter_limits,
 };
 use serde_json::{Value, json};
 
@@ -22,6 +22,30 @@ fn canonical_catalog_matches_packaged_bytes_and_repeats_exactly() {
         catalog_content_id(catalog()),
         include_str!("fixtures/catalog.content-id.txt").trim()
     );
+}
+
+/// The rule on a quotient is of the limits beside the catalog, so neither the packaged catalog nor its
+/// schema has it.
+#[test]
+fn the_rule_on_a_quotient_is_in_the_limits_and_not_in_the_catalog_or_its_schema() {
+    let on_a_quotient =
+        |rule: &CatalogRule| matches!(rule, CatalogRule::RealQuotientGreaterOrEqual { .. });
+    let with: Vec<_> = parameter_limits()
+        .iter()
+        .filter(|row| row.rules.iter().any(on_a_quotient))
+        .map(|row| row.class_path)
+        .collect();
+    assert_eq!(with, ["CDL.Reals.PID", "CDL.Reals.PIDWithReset"]);
+    for entry in catalog() {
+        assert!(!entry.param_rules.iter().any(on_a_quotient));
+    }
+    for text in [
+        CATALOG_JSON,
+        include_str!("../contracts/catalog.schema.json"),
+    ] {
+        assert!(text.contains("IntegerProductLessOrEqualConstant"));
+        assert!(!text.contains("RealQuotientGreaterOrEqual"));
+    }
 }
 
 #[test]

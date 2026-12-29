@@ -62,10 +62,10 @@ pub(super) const ENTRIES: &[RegistryEntry] = &[
 /// Upstream `PID.mo`/`PIDWithReset.mo` (pin `a131864`) annotate `min=100*Constants.eps` on
 /// exactly {k, Ti, Td, r, Ni, Nd} — an INCLUSIVE Modelica lower bound, hence
 /// `RealGreaterOrEqual` at the shared [`MIN_PARAM`] floor (the same constant the runtime
-/// defense-in-depth clamp uses). Upstream constrains the yMin/yMax pair to `yMin < yMax` two ways:
+/// defense-in-depth clamp uses). Upstream checks the yMin/yMax pair for `yMin < yMax` two ways:
 /// directly, via `cheYMinMax(final k=yMin < yMax)` wired into `assMesYMinMax` ("LimPID: Limits
-/// must be yMin < yMax"), and transitively, through the instantiated
-/// `Limiter lim(final uMax=yMax, final uMin=yMin)` and its `assert(uMin < uMax)`. The engine mirrors
+/// must be yMin < yMax"), which only warns, and transitively, through the instantiated
+/// `Limiter lim(final uMax=yMax, final uMin=yMin)` and its `assert(uMin < uMax)`, which stops. The engine mirrors
 /// its own Limiter precedent (error on inversion, warning on equality). yMin/yMax themselves have
 /// upstream defaults (`yMax=1`, `yMin=0`) so they stay optional, and the parameter check compares
 /// the default of one that is left out with the other ([`crate::compared_defaults()`], issue #1369);

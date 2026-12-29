@@ -18,7 +18,7 @@ fn propagated_pass_through_fields_must_be_represented_bit_exactly() {
         assert_eq!(engine.content_id().unwrap(), reloaded.content_id().unwrap());
         assert_eq!(exported, reloaded.export_cxf().unwrap().bytes);
         let (mut model, _) = oce_cxf::import_cxf(source, &Default::default()).unwrap();
-        oce_validate::unify_and_validate(&mut model).unwrap();
+        let _ = oce_validate::unify_and_validate(&mut model).unwrap();
         let i = model
             .blocks
             .iter()

@@ -22,8 +22,8 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 
 use oce_blocks::{
-    BlockKind, Ctx, MAX_RESOLVED_ARITY, MAX_RESOLVED_PORT_WIDTH, NoopDiagnostics, PortKind,
-    catalog, lookup, resolved_ports,
+    BlockKind, Ctx, MAX_RESOLVED_ARITY, MAX_RESOLVED_PORT_WIDTH, NoopDiagnostics, PARAM_LIMITS,
+    PortKind, catalog, lookup, resolved_ports,
 };
 use oce_model::{ParamTable, Value};
 
@@ -151,9 +151,11 @@ fn every_constructor_survives_hostile_parameter_tables() {
 
 #[test]
 fn every_rule_variant_is_projected_and_used_by_the_registry() {
+    // The rules of the classes, and the limits beside them.
     let mut used: Vec<&str> = catalog()
         .iter()
         .flat_map(|entry| entry.param_rules)
+        .chain(PARAM_LIMITS.iter().flat_map(|row| row.rules))
         .map(|rule| rule.project::<Names>().0)
         .collect();
     used.sort_unstable();

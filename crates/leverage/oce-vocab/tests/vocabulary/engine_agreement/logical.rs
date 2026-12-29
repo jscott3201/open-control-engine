@@ -1,7 +1,12 @@
 //! Hand-derived HostTick traces for direct Logical classes. Inputs are boundary levels;
 //! outputs are frame observations, not Modelica event iterations or downstream firings.
 
-use super::{Value, assert_boolean, assert_real, boolean, class_vocab, frame, loaded, real};
+use oce_api::{ClassPortsError, class_ports};
+
+use super::{
+    Engine, Value, assert_boolean, assert_real, boolean, class_vocab, frame, loaded, one_block,
+    real,
+};
 
 fn claim(path: &str, words: &str) {
     let class = class_vocab(path).expect("a Logical class");
@@ -279,5 +284,65 @@ fn three_quarter_duty_excludes_the_falling_boundary_and_includes_the_next_start(
         (4.0, true),
     ] {
         assert_boolean(&frame(&mut pulse, t, &[("u", real(0.75))], "y"), y);
+    }
+}
+
+#[test]
+fn a_period_below_the_hold_limit_is_replaced() {
+    let pulse = "CDL.Logical.VariablePulse";
+    claim(pulse, "the larger of period and 2.02 * minTruFalHol");
+    claim(pulse, "also 0 or less, draws a warning with both periods");
+    claim(
+        pulse,
+        "from 2 to 2.02 times minTruFalHol it is raised without one",
+    );
+    claim(pulse, "a load refuses a period below 1e-35 s");
+    // A hold of 1 s gives a period of 2.02 s, or the given one where that is longer. Half of it is on.
+    for (period, used, warns) in [
+        (-1.0, 2.02, true),
+        (0.0, 2.02, true),
+        (1.0, 2.02, true),
+        (2.0, 2.02, false),
+        (2.01, 2.02, false),
+        (2.03, 2.03, false),
+        (3.0, 3.0, false),
+    ] {
+        let params = [("period", real(period)), ("minTruFalHol", real(1.0))];
+        let mut engine = Engine::new();
+        let (report, _) = engine
+            .load_cxf(&one_block(pulse, &params, None))
+            .expect("a given hold loads with any finite period");
+        let replaced: Vec<_> = report
+            .warnings
+            .iter()
+            .filter_map(|finding| finding.replaced())
+            .map(|value| (value.given(), value.used()))
+            .collect();
+        let want = if warns { vec![(period, used)] } else { vec![] };
+        assert_eq!(replaced, want, "period {period}");
+        for (t, y) in [
+            (0.0, true),
+            (used / 2.0 - 0.002, true),
+            (used / 2.0 + 0.002, false),
+            (used - 0.002, false),
+            (used + 0.002, true),
+        ] {
+            assert_boolean(&frame(&mut engine, t, &[("u", real(0.5))], "y"), y);
+        }
+    }
+    // Left out, the hold follows the period, and has a minimum of its own.
+    let smallest = 1e-35_f64;
+    for period in [smallest, 1.0] {
+        let _ = loaded(pulse, &[("period", real(period))]);
+    }
+    for period in [smallest.next_down(), 0.0, -1.0] {
+        let params = [("period", real(period))];
+        assert!(
+            matches!(
+                class_ports(pulse, &params),
+                Err(ClassPortsError::InvalidParameters { .. })
+            ),
+            "{period}"
+        );
     }
 }

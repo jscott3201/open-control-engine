@@ -96,8 +96,8 @@ fn assert_pulses_with(period: f64, mut engine: impl FnMut() -> Engine) {
     assert_eq!(quarters(&mut engine(), period, 1.0), [true; 12], "{label}");
 }
 
-/// The smallest period of which a hundredth is a hold time that the source allows, and the next
-/// double below it, which is not.
+/// The smallest period of which a hundredth reaches the minimum hold time that the source declares,
+/// and the next double below it, of which a hundredth does not.
 fn smallest_period() -> [f64; 2] {
     let allowed = |period: f64| 0.01 * period >= 1e-37;
     let mut period = 1e-35_f64;

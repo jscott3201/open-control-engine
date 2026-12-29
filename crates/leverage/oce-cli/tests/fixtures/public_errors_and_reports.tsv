@@ -124,6 +124,7 @@ oce-semantics::records::RecordError	error
 oce-store::StoreError	implementer-error
 oce-validate::RefusedParameters	error
 oce-validate::ValidationError	error
+oce-validate::report::ValidateReport	report
 oce-verify::commissioning::error::SpecError	error
 oce-verify::commissioning::error::SpecErrorKind	error
 oce-verify::commissioning::report::CommissioningBody	neither	a part of `Receipt`, which is marked

@@ -292,7 +292,7 @@ fn slew_moves_toward_the_input_of_the_frame_before() {
         signal(&mut step, 2., 10., one_second_later);
     }
     // With room for a rise of 10 the rate cap cannot mask the filter. One time constant leaves
-    // 1/e of the distance, down to the smallest one the source allows.
+    // 1/e of the distance, down to the smallest one the source declares.
     for td in [1e-15, 1e-14, 1e-13] {
         let mut filter = loaded(path, &[("raisingSlewRate", real(1e16)), ("Td", real(td))]);
         signal(&mut filter, 0., 0., 0.);
@@ -380,7 +380,7 @@ fn windows_start_at_the_first_frame_and_weight_elapsed_time() {
         signal(&mut engine, 0., 1., 0.);
         signal(&mut engine, t, 1., t / divisor);
     }
-    // The shortest window that the source allows, at its half and at its end.
+    // The shortest window that the source declares, at its half and at its end.
     let mut engine = loaded(path, &[("delta", real(1e-5))]);
     signal(&mut engine, 0., 1., 0.);
     signal(&mut engine, 5e-6, 1., 5e-6 / (5e-6 + 0.001));

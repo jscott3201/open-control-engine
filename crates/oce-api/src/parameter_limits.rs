@@ -65,7 +65,9 @@ pub struct WorkedOutLimit {
 /// the tag of [`crate::catalog_content_id`] do not hold them, so a row can be added without moving
 /// the tag, a content id or a class signature. Two engines with one catalog tag can therefore
 /// differ in the values that they refuse; compare this list too where that matters. A class
-/// without a row has no such limit. [`crate::ParamAttrs`] has the bounds of both lists.
+/// without a row has no such limit. [`crate::ParamAttrs`] has the lower and upper
+/// bounds that either list puts on one parameter alone. It has no rule about several parameters, such
+/// as [`crate::CatalogRule::RealQuotientGreaterOrEqual`].
 ///
 /// Some checks of a load are in neither list: that a value is finite, that an Integer on a Real
 /// parameter is exact, the size of the whole model, and the start of a run in Checked execution.

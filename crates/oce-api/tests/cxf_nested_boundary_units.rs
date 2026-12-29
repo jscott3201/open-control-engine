@@ -650,7 +650,7 @@ fn authored_keys_and_tokens_survive_normalization_and_unification_once() {
         );
     let (mut graph, _) = oce_cxf::import_cxf(bytes.as_bytes(), &Default::default()).unwrap();
     for _ in 0..2 {
-        oce_validate::unify_and_validate(&mut graph).unwrap();
+        let _ = oce_validate::unify_and_validate(&mut graph).unwrap();
         let mut evidence: Vec<_> = graph
             .signals
             .iter()

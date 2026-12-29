@@ -162,8 +162,9 @@ fn boundary_input_and_output_declarations_are_checked() {
 fn finite_extremes_are_accepted_on_every_owner_and_attribute() {
     for field in [Field::Min, Field::Max, Field::Nominal] {
         for value in FINITE_EXTREMES {
-            unify_and_validate(&mut edge_model(attrs(field, value))).expect("finite connector");
-            unify_and_validate(&mut boundary_model(attrs(field, value)))
+            let _ =
+                unify_and_validate(&mut edge_model(attrs(field, value))).expect("finite connector");
+            let _ = unify_and_validate(&mut boundary_model(attrs(field, value)))
                 .expect("finite boundary declaration");
         }
     }
@@ -227,5 +228,5 @@ fn integer_bounds_are_out_of_scope() {
         iri: Arc::from("urn:b:n"),
         attrs: Attrs::Integer(IntAttrs::default()),
     }];
-    unify_and_validate(&mut model).expect("Integer bounds are always finite");
+    let _ = unify_and_validate(&mut model).expect("Integer bounds are always finite");
 }

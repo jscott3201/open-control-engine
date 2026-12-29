@@ -31,7 +31,12 @@ fn time_table_sources_resolve_vector_outputs_from_table_columns() {
         &[ValueType::Real, ValueType::Real],
         valid_real_table(),
     );
-    assert!(validate(&real).expect("valid Real TimeTable").is_empty());
+    assert!(
+        validate(&real)
+            .expect("valid Real TimeTable")
+            .warnings
+            .is_empty()
+    );
 
     let mut integer_params = table(&[
         (1, 1, 0.0),
@@ -51,6 +56,7 @@ fn time_table_sources_resolve_vector_outputs_from_table_columns() {
     assert!(
         validate(&integer)
             .expect("valid Integer TimeTable")
+            .warnings
             .is_empty()
     );
 
@@ -72,6 +78,7 @@ fn time_table_sources_resolve_vector_outputs_from_table_columns() {
     assert!(
         validate(&logical)
             .expect("valid Logical TimeTable")
+            .warnings
             .is_empty()
     );
 }

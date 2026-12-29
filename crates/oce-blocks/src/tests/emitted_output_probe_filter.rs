@@ -2,7 +2,7 @@
 //! pair probes a class's parameter rules admit, and the pins that it refuses what each refusing
 //! rule kind refuses.
 //!
-//! Of the 27 `ParamRule` kinds, 21 can refuse a probe and each is pinned to refuse at least one
+//! Of the 28 `ParamRule` kinds, 22 can refuse a probe and each is pinned to refuse at least one
 //! (and to admit one where a value can pass). The other six never refuse, and are pinned to admit
 //! whatever is bound to the names they read: `StructuralArrayElements`, `RealMatrixElements` and
 //! `TimeTableOffset` read array members and table cells, which a probe never sets, and the three
@@ -74,6 +74,14 @@ pub(super) fn admits(rules: &[ParamRule], bound: &[(&str, &Value)]) -> bool {
             (Some(x), Some(Value::Integer(n))) => (min / *n as f64..=max / *n as f64).contains(&x),
             _ => unbound(&[r, i]),
         },
+        // A limit beside the class rules, which are the ones that a caller gives. A probe that binds one of
+        // its parameters is refused rather than guessed.
+        ParamRule::RealQuotientGreaterOrEqual {
+            dividend,
+            divisor,
+            mode,
+            ..
+        } => unbound(&[dividend, divisor, mode]),
         ParamRule::IntegerProductLessOrEqualConstant { left, right, max } => {
             match (value(left), value(right)) {
                 (Some(Value::Integer(l)), Some(Value::Integer(r))) => {
@@ -334,6 +342,22 @@ fn refusing_cases() -> Vec<(ParamRule, Vec<Probe>, Vec<Probe>)> {
                 single("upper", real(1.0)),
             ],
         ),
+        (
+            ParamRule::RealQuotientGreaterOrEqual {
+                dividend: "above",
+                divisor: "below",
+                min: 0.5,
+                mode: "mode",
+                members: &["PD"],
+            },
+            vec![single("p", real(1.0))],
+            vec![
+                both(("above", real(1.0)), ("below", real(1.0))),
+                single("above", real(1.0)),
+                single("below", real(1.0)),
+                single("mode", int(1)),
+            ],
+        ),
     ]
 }
 
@@ -350,7 +374,7 @@ fn admits_refuses_a_probe_each_refusing_rule_kind_refuses() {
         }
         kinds.insert(kind_name(&rule));
     }
-    assert_eq!(kinds.len(), 21, "{kinds:?}");
+    assert_eq!(kinds.len(), 22, "{kinds:?}");
 }
 
 #[test]
@@ -398,5 +422,5 @@ fn admits_never_refuses_on_a_rule_kind_a_probe_cannot_break() {
         );
     }
     // Every `ParamRule` kind is one or the other.
-    assert_eq!(kinds.len(), 27, "{kinds:?}");
+    assert_eq!(kinds.len(), 28, "{kinds:?}");
 }

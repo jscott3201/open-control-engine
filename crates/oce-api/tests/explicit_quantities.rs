@@ -203,7 +203,7 @@ fn component_conflicts_are_atomic_and_keep_the_previous_prepared_frame_live() {
 fn reserved_quantity_cannot_be_hidden_by_elision_or_deferral() {
     let (mut graph, _) =
         oce_cxf::import_cxf(marked().to_string().as_bytes(), &Default::default()).unwrap();
-    oce_validate::unify_and_validate(&mut graph).unwrap();
+    let _ = oce_validate::unify_and_validate(&mut graph).unwrap();
     let i = graph
         .blocks
         .iter()
@@ -232,7 +232,7 @@ fn partial_flat_export_preserves_the_surviving_wire() {
     add_abs(&mut doc, 0);
     let (mut graph, _) =
         oce_cxf::import_cxf(doc.to_string().as_bytes(), &Default::default()).unwrap();
-    oce_validate::unify_and_validate(&mut graph).unwrap();
+    let _ = oce_validate::unify_and_validate(&mut graph).unwrap();
     let gain = graph
         .blocks
         .iter_mut()
@@ -318,7 +318,7 @@ fn only_the_facade_limits_input_bytes_and_raw_tokens_are_not_effective_labels() 
             );
             assert_eq!(text.len(), size);
             let (mut graph, _) = oce_cxf::import_cxf(text.as_bytes(), &Default::default()).unwrap();
-            oce_validate::unify_and_validate(&mut graph).unwrap();
+            let _ = oce_validate::unify_and_validate(&mut graph).unwrap();
             let result = engine.load_cxf(text.as_bytes());
             if size == limit {
                 let _ = result.unwrap();
@@ -444,7 +444,7 @@ fn a_shared_prefix_and_padded_marker_leave_one_pair_of_source_tokens() {
             .to_string()
             .replace(r#"{"@type":"xsd:boolean","@value":true}"#, &flag);
         let (mut graph, _) = oce_cxf::import_cxf(bytes.as_bytes(), &Default::default()).unwrap();
-        oce_validate::unify_and_validate(&mut graph).unwrap();
+        let _ = oce_validate::unify_and_validate(&mut graph).unwrap();
         let mut claims = Vec::new();
         for end in graph.signals.iter().flatten() {
             for d in &end.declarations {
@@ -474,7 +474,7 @@ fn a_shared_prefix_and_padded_marker_leave_one_pair_of_source_tokens() {
             assert_eq!(out.warnings, export.warnings);
             let (mut again, _) =
                 oce_cxf::import_cxf(bytes.as_bytes(), &Default::default()).unwrap();
-            oce_validate::unify_and_validate(&mut again).unwrap();
+            let _ = oce_validate::unify_and_validate(&mut again).unwrap();
             assert_eq!(
                 format!("{:?}", again.signals),
                 format!("{:?}", graph.signals)
@@ -514,7 +514,7 @@ fn a_long_absolute_kind_is_charged_per_effective_connector_and_declared_output()
         }
         let bytes = doc.to_string();
         let (mut graph, _) = oce_cxf::import_cxf(bytes.as_bytes(), &Default::default()).unwrap();
-        oce_validate::unify_attributes(&mut graph).unwrap();
+        let _ = oce_validate::unify_attributes(&mut graph).unwrap();
         let evidence: Vec<_> = graph
             .signals
             .iter()
@@ -524,7 +524,7 @@ fn a_long_absolute_kind_is_charged_per_effective_connector_and_declared_output()
             .collect();
         assert_eq!(evidence.len(), 1);
         assert_eq!(evidence[0].token.len(), 65536 + 10);
-        oce_validate::validate(&graph).unwrap();
+        let _ = oce_validate::validate(&graph).unwrap();
         let gate = oce_validate::check_label_budget(&graph);
         let facade = Engine::new().load_cxf(bytes.as_bytes());
         if extra {

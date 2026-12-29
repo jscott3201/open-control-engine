@@ -205,19 +205,25 @@ Note on a limit that is left out: `PID` and `PIDWithReset` have defaults of 0 fo
 refused, and `yMin = 1` without `yMax` is two equal limits. The finding names the parameter that is left
 out and its default. `Hysteresis` and `Limiter` have no defaults: a load needs both limits.
 
-Note on the period of `VariablePulse`: the engine follows `VariablePulse.mo`
-([#1343](https://github.com/jscott3201/open-control-engine/issues/1343)). `minTruFalHol` is at least
-`1e-37` s, and a model that leaves it out gets `0.01 * period`, so a `period` of zero or below is refused
-there with `parameter-out-of-range`. Where a valid `minTruFalHol` is given, a `period` below
-`2 * minTruFalHol`, also one of zero or below, loads with a warning and the block pulses with
-`2.02 * minTruFalHol`. The warning holds both periods. An authored file, `.oce` or its JSON form, with
+Note on the period of `VariablePulse` ([#1343](https://github.com/jscott3201/open-control-engine/issues/1343)):
+`VariablePulse.mo` declares a minimum of `1e-37` s for `minTruFalHol` and gives it `0.01 * period` where a
+model leaves it out. The engine refuses a value below that minimum with `parameter-out-of-range`, so it
+refuses a `period` of zero or below there. Where a valid `minTruFalHol` is given, the engine follows the
+source, whose `assert` on the period only warns: a `period` below `2 * minTruFalHol`, also one of zero or
+below, loads with a warning and the block pulses with `2.02 * minTruFalHol`. The warning holds both periods. An authored file, `.oce` or its JSON form, with
 such values is refused, since authoring treats that warning as an error too.
 
-Note on the smallest values of `MovingAverage`, `Ramp` and `SampleTrigger`: the engine refuses what the
-sources exclude ([#1346](https://github.com/jscott3201/open-control-engine/issues/1346)). `delta` of
+Note on the smallest values of `MovingAverage`, `Ramp` and `SampleTrigger`: the engine refuses a
+value that breaks the minimum that the source declares ([#1346](https://github.com/jscott3201/open-control-engine/issues/1346)). `delta` of
 `MovingAverage` is at least `1e-5` s, `Td` of `Ramp` at least `1e-15` s, also where it is left out and
 works out to a thousandth of `raisingSlewRate`, and `period` of `SampleTrigger` at least `1e-37` s, the
 `small` that `tools/reference-catalog/Buildings.Controls.OBC.CDL.catalog.json` records from `Constants.mo`.
+
+Note on the derivative time of `PID` and `PIDWithReset`: in PD and PID mode the sources give `Td/Nd` to the
+input `T` of a `Derivative`, which declares a minimum of `100*eps`, `1e-13` s, and divides by the larger of
+the two. The sources so go on with a smaller quotient, and the engine is stricter: it refuses it
+([#1401](https://github.com/jscott3201/open-control-engine/issues/1401)). In P and PI mode the sources have no
+`Derivative`, and there is no such limit.
 
 Every number in that table is checkable against the checked-in
 `tools/reference-catalog/oce-blocks.registry-manifest.json`, a 136-entry ordered JSON array
@@ -246,8 +252,9 @@ instance stays authoritative. Its relationship to the primary facade is classifi
 
 `oce_api::parameter_limits()` returns the limits of single classes that a load and a parameter change
 enforce beside those rules, such as `h >= 0` of `CDL.Reals.Greater`: one `ParameterLimits` for each
-class that has any, in the same `CatalogRule` form. They are in no catalog entry, so they are not in the JSON or the
-content tag below. `oce catalog` shows both lists.
+class that has any, in the same `CatalogRule` form. One case of `CatalogRule` occurs only here:
+`RealQuotientGreaterOrEqual`, for the derivative time of the two PID controllers. The limits are in no
+catalog entry, so they are not in the JSON or the content tag below. `oce catalog` shows both lists.
 
 The catalog module exports the serialization and identity helpers:
 

@@ -38,7 +38,7 @@ fn refusal(model: &ModelGraph) -> Vec<(DiagCode, String)> {
 
 #[test]
 fn no_cell_is_the_default_two_by_two_identity() {
-    assert!(validate(&gain(2, 2, &[])).unwrap().is_empty());
+    assert!(validate(&gain(2, 2, &[])).unwrap().warnings.is_empty());
     // Its ports are the default's: three inputs are a mismatch, as for any class.
     assert_eq!(
         codes(&validate(&gain(3, 2, &[])).unwrap_err().diagnostics),
@@ -52,6 +52,7 @@ fn a_complete_matrix_of_any_shape_loads_with_its_own_counts() {
         assert!(
             validate(&gain(cols, rows, &full(rows, cols)))
                 .unwrap_or_else(|e| panic!("{rows}x{cols}: {e:?}"))
+                .warnings
                 .is_empty(),
             "{rows}x{cols}"
         );
@@ -132,9 +133,9 @@ fn the_largest_complete_matrix_loads_and_one_cell_past_the_port_width_is_refused
     // judged from the bound cells, never by walking the shape.
     let width = oce_blocks::MAX_RESOLVED_PORT_WIDTH;
     let row = gain(width, 1, &full(1, width));
-    assert!(validate(&row).unwrap().is_empty());
+    assert!(validate(&row).unwrap().warnings.is_empty());
     let column = gain(1, width, &full(width, 1));
-    assert!(validate(&column).unwrap().is_empty());
+    assert!(validate(&column).unwrap().warnings.is_empty());
     let past = gain(1, 1, &[(width + 1, 1, 1.0)]);
     let refused = refusal(&past);
     assert!(

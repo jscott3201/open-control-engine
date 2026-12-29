@@ -143,6 +143,19 @@ impl ParamRuleProjection for Names {
             vec![],
         )
     }
+    fn real_quotient_greater_or_equal(
+        dividend: &'static str,
+        divisor: &'static str,
+        _: f64,
+        mode: &'static str,
+        _: &'static [&'static str],
+    ) -> RuleNames {
+        (
+            "RealQuotientGreaterOrEqual",
+            vec![dividend, divisor, mode],
+            vec![],
+        )
+    }
     fn integer_product_less_or_equal_constant(
         left: &'static str,
         right: &'static str,
@@ -174,7 +187,7 @@ impl ParamRuleProjection for Names {
 
 /// Every `ParamRule` variant the projection names. A new variant fails to compile in `Names`
 /// first; this list then fails `every_rule_variant_is_projected_and_used_by_the_registry`.
-pub const RULE_VARIANTS: [&str; 27] = [
+pub const RULE_VARIANTS: [&str; 28] = [
     "Required",
     "Structural",
     "StructuralArrayElements",
@@ -197,6 +210,7 @@ pub const RULE_VARIANTS: [&str; 27] = [
     "RealGreaterOrEqual",
     "RealLessOrEqualConstant",
     "RealTimesIntegerInclusiveRange",
+    "RealQuotientGreaterOrEqual",
     "IntegerProductLessOrEqualConstant",
     "RealLessOrEqual",
     "RealLessOrEqualWarning",

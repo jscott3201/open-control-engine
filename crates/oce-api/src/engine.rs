@@ -213,11 +213,11 @@ impl Engine {
     ) -> Result<(), OcError> {
         // Defense in depth for every in-crate caller: `oce-graph` assumes a validated graph and keeps
         // the tick/build arenas lean, so malformed hand-built graphs stop here as typed diagnostics.
-        let validate_warnings = oce_validate::validate(&model)?;
+        let validated = oce_validate::validate(&model)?;
         self.build_validated_model_in_memory(
             model,
             model_iri,
-            validate_warnings,
+            validated.warnings,
             &mut DiagnosticCapture::new(false, DiagnosticStage::Validation),
         )
         .map(|_| ())
@@ -430,17 +430,17 @@ impl Engine {
         //    the structural/type rules. A shall-violation propagates as OcError::Validate.
         capture.enter(DiagnosticStage::AttributeUnification);
         match oce_validate::unify_attributes(&mut model) {
-            Ok(warnings) => {
-                capture.record(&warnings);
-                diagnostics.extend(warnings);
+            Ok(report) => {
+                capture.record(&report.warnings);
+                diagnostics.extend(report.warnings);
             }
             Err(error) => return Err(OcError::from(error).with_load_context(diagnostics)),
         }
         capture.enter(DiagnosticStage::Validation);
         match oce_validate::validate(&model) {
-            Ok(warnings) => {
-                capture.record(&warnings);
-                diagnostics.extend(warnings);
+            Ok(report) => {
+                capture.record(&report.warnings);
+                diagnostics.extend(report.warnings);
             }
             Err(error) => return Err(OcError::from(error).with_load_context(diagnostics)),
         }

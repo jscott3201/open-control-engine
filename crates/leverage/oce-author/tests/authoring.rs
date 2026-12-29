@@ -82,6 +82,7 @@ mod left_out_limits;
 mod library_round_trip;
 mod named_types;
 mod numeric_boundaries;
+mod pid_derivative_time;
 mod port_budget;
 mod schema_conformance;
 mod schema_pinned;

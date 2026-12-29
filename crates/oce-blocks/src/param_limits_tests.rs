@@ -4,9 +4,11 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use alloc::{format, vec};
 
+use oce_model::{ValueType, enum_descriptor};
+
 use super::{PARAM_LIMITS, ParamLimits};
 use crate::class_metadata::rule_parameters;
-use crate::{DefaultSource, ParamRule, class_parameters, lookup};
+use crate::{DefaultLiteral, DefaultSource, ParamRule, class_parameters, lookup};
 
 /// Why `rows` is not a table the parameter check can apply.
 fn faults(rows: &[ParamLimits]) -> Vec<String> {
@@ -28,6 +30,26 @@ fn faults(rows: &[ParamLimits]) -> Vec<String> {
             for (name, _) in rule_parameters(rule).into_iter().flatten() {
                 if !parameters.iter().any(|parameter| parameter.name == name) {
                     faults.push(format!("{class} has no parameter {name}"));
+                }
+            }
+            if let ParamRule::RealQuotientGreaterOrEqual { mode, members, .. } = *rule {
+                let mode = parameters.iter().find(|parameter| parameter.name == mode);
+                let mode = mode.map(|mode| (mode.value_type, mode.default));
+                let Some((
+                    ValueType::Enum(id),
+                    DefaultSource::Literal(DefaultLiteral::EnumMember(default)),
+                )) = mode
+                else {
+                    faults.push(format!("{class} has no enumeration as the mode"));
+                    continue;
+                };
+                let known = enum_descriptor(id).expect("a class").members;
+                for member in members.iter().filter(|member| !known.contains(member)) {
+                    faults.push(format!("{class} has no mode {member}"));
+                }
+                // The check does not judge a model that leaves the mode out.
+                if members.contains(&default) {
+                    faults.push(format!("{class} has the default mode in the rule"));
                 }
             }
         }
@@ -52,6 +74,19 @@ fn every_row_names_a_class_its_parameters_and_what_it_works_out() {
         min: 0.0,
     }];
     const PULSE: &str = "CDL.Logical.VariablePulse";
+    const fn quotient(mode: &'static str, members: &'static [&'static str]) -> ParamRule {
+        ParamRule::RealQuotientGreaterOrEqual {
+            dividend: "Td",
+            divisor: "Nd",
+            min: 1.0,
+            mode,
+            members,
+        }
+    }
+    const PID: &str = "CDL.Reals.PID";
+    const QUOTIENT_IN_PI: &[ParamRule] = &[quotient("controllerType", &["PD", "PI"])];
+    const QUOTIENT_IN_NO_MODE: &[ParamRule] = &[quotient("controllerType", &["PD", "DP"])];
+    const QUOTIENT_WITHOUT_A_MODE: &[ParamRule] = &[quotient("k", &["PD"])];
     let good = ParamLimits::new(PULSE, POSITIVE_PERIOD, &["minTruFalHol"]);
     assert_eq!(faults(&[good]), Vec::<String>::new());
     for (rows, fault) in [
@@ -67,6 +102,18 @@ fn every_row_names_a_class_its_parameters_and_what_it_works_out() {
         (
             vec![ParamLimits::new(PULSE, &[], &["deltaU"])],
             "CDL.Logical.VariablePulse does not work out deltaU",
+        ),
+        (
+            vec![ParamLimits::new(PID, QUOTIENT_IN_PI, &[])],
+            "CDL.Reals.PID has the default mode in the rule",
+        ),
+        (
+            vec![ParamLimits::new(PID, QUOTIENT_IN_NO_MODE, &[])],
+            "CDL.Reals.PID has no mode DP",
+        ),
+        (
+            vec![ParamLimits::new(PID, QUOTIENT_WITHOUT_A_MODE, &[])],
+            "CDL.Reals.PID has no enumeration as the mode",
         ),
     ] {
         assert_eq!(faults(&rows), [fault]);
@@ -122,5 +169,33 @@ fn the_comparison_blocks_limit_their_hysteresis_and_nothing_else() {
         assert!(row.judged_when_left_out.is_empty());
         let own = lookup(class).expect("registered").param_rules();
         assert!(own.iter().all(|rule| !rule.names_parameter("h")));
+    }
+}
+
+/// The two controllers have the one limit on the derivative time (issue #1401), in the two modes that
+/// have a derivative part. It is the bound of the rules about `Td` and `Nd` alone, `100*Constants.eps`.
+#[test]
+fn the_controllers_limit_the_derivative_time_in_the_modes_that_have_one() {
+    for class in ["CDL.Reals.PID", "CDL.Reals.PIDWithReset"] {
+        let row = PARAM_LIMITS.iter().find(|row| row.class_path == class);
+        let row = row.unwrap_or_else(|| panic!("{class} has a row"));
+        let [limit] = row.rules else {
+            panic!("{class}: {:?}", row.rules);
+        };
+        assert!(row.judged_when_left_out.is_empty());
+        let least = 100.0 * 1e-15_f64;
+        let expected = ParamRule::RealQuotientGreaterOrEqual {
+            dividend: "Td",
+            divisor: "Nd",
+            min: least,
+            mode: "controllerType",
+            members: &["PD", "PID"],
+        };
+        assert_eq!(*limit, expected);
+        assert_eq!(least.to_bits(), 1e-13_f64.to_bits());
+        let own = lookup(class).expect("registered").param_rules();
+        for name in ["Td", "Nd"] {
+            assert!(own.contains(&ParamRule::RealGreaterOrEqual { name, min: least }));
+        }
     }
 }

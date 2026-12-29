@@ -17,6 +17,13 @@ fn port(kind: &str) -> ValueType {
     }
 }
 
+/// The member of `class` with `ordinal`, which is `member`.
+fn enumeration(class: oce_model::EnumClassId, member: &str, ordinal: u32) -> Value {
+    let members = oce_model::enum_descriptor(class).expect("a class").members;
+    assert_eq!(members[ordinal as usize - 1], member);
+    Value::Enum { class, ordinal }
+}
+
 /// One block of the class of `rule` with `given`, its inputs on the boundary.
 fn model(rule: &Rule, given: &[(&str, Given)]) -> ModelGraph {
     let inputs: Vec<_> = rule.inputs.iter().map(|(_, kind)| port(kind)).collect();
@@ -30,10 +37,10 @@ fn model(rule: &Rule, given: &[(&str, Given)]) -> ModelGraph {
             Given::Integer(number) => Value::Integer(number),
             Given::Boolean(truth) => Value::Boolean(truth),
             Given::Extrapolation(member, ordinal) => {
-                let class = oce_model::EnumClassId::EXTRAPOLATION;
-                let members = oce_model::enum_descriptor(class).expect("a class").members;
-                assert_eq!(members[ordinal as usize - 1], member);
-                Value::Enum { class, ordinal }
+                enumeration(oce_model::EnumClassId::EXTRAPOLATION, member, ordinal)
+            }
+            Given::Controller(member, ordinal) => {
+                enumeration(oce_model::EnumClassId::SIMPLE_CONTROLLER, member, ordinal)
             }
         };
         (Arc::from(name), value)
@@ -82,5 +89,5 @@ fn a_model_built_in_code_is_judged_by_the_values_that_hold() {
             judged += 1;
         }
     }
-    assert_eq!(judged, 4 * 30);
+    assert_eq!(judged, 4 * 34);
 }
