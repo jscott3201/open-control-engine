@@ -11,7 +11,7 @@
 //! | --- | --- | --- |
 //! | A CXF file | `parameter-out-of-range` | loads, with the finding as a warning |
 //! | A model built in code (`src/tests/variable_pulse_model_tests.rs`) | the same | the same |
-//! | An authored file (`oce-author`'s `tests/finding_codes.rs`) | the same | `parameter-out-of-range` |
+//! | An authored file (`oce-author`'s `tests/variable_pulse_periods.rs`) | the same | `parameter-out-of-range` |
 //! | `Engine::set_param`, `Engine::set_params` | `OcError::ParamRange` | accepted, with the finding |
 
 use crate::parameter_documents::{
@@ -244,6 +244,21 @@ fn the_block_pulses_with_the_used_period_of_its_finding() {
 
 /// A hold time so long that 2.02 times it overflows. The finding of the load is the only notice of it
 /// before a run: `Checked` refuses the first frame, and `Reference` leaves the output off.
+#[test]
+fn a_hold_time_left_out_keeps_a_pulse_on_for_a_hundredth_of_the_period() {
+    // The pulse itself ends within a billionth of a period, so what keeps the output on is the
+    // hold time that the block was built with.
+    for period in [0.5, 1.0, 4.0, 3600.0] {
+        let times = [0.0, 0.004, 0.0099, 0.0101, 0.5, 1.0, 1.0099, 1.0101].map(|k| k * period);
+        let on = [true, true, true, false, false, true, true, false];
+        for hold in [None, Some(0.01 * period)] {
+            let mut engine = loaded(&file(period, hold));
+            let pulses = booleans(&mut engine, &times, JUST_ABOVE_ZERO);
+            assert_eq!(pulses, on, "a period of {period}, {hold:?}");
+        }
+    }
+}
+
 #[test]
 fn a_used_period_that_overflows_is_infinite_in_the_finding() {
     let document = file(4.0, Some(f64::MAX));
