@@ -384,6 +384,7 @@ fn assert_random_cones_follow_the_rule(on_grid: bool, a_at_start: bool) -> Reach
         bar_negated_clear,
     }
 }
+
 impl Reach {
     /// The generator reaches every case it is for: `graphs` graphs, and more of each case than
     /// these floors, which add up over the four tests to those of all 3,000 graphs.
