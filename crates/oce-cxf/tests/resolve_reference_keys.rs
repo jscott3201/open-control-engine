@@ -555,8 +555,9 @@ fn in_every_loading_fixture_the_first_reference_of_each_property_is_refused_with
     }
     // Includes three nested-boundary controls, five conditional fixtures, seven library mutants,
     // the moving-average counter of `oce-api`'s restart tests (issue #1235), the two models of
-    // its previous-time-layout tests (issues #1231 and #1232) and the five library rules of its
-    // frame-period tests (issue #1314).
-    assert_eq!(loading, 155, "loading fixtures");
+    // its previous-time-layout tests (issues #1231 and #1232), the five library rules of its
+    // frame-period tests (issue #1314) and the `LimitSlewRate` model of its replay tests
+    // (issue #1338).
+    assert_eq!(loading, 156, "loading fixtures");
     assert_eq!(covered.len(), REFERENCE_SLOTS.len(), "{covered:?}");
 }
