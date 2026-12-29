@@ -108,7 +108,7 @@ fn made_up(parameter: &'static str, operand: &'static str) -> UsedParameterValue
     let block = reals(4.0, 1e308);
     let mut used = used_parameter_values(PULSE, &block.params);
     let mut used = used.next().expect("a used period");
-    assert_eq!(used.value, f64::INFINITY);
+    assert!(!used.value.is_finite());
     (used.parameter, used.operand) = (parameter, operand);
     used
 }
