@@ -768,7 +768,10 @@ exit: 0
     {
       "enumeration": null,
       "max": null,
-      "min": null,
+      "min": {
+        "kind": "real",
+        "value": 0.0
+      },
       "path": "http://example.org#g36.source.multizone_vav_relief_fan_group.greThr.h",
       "type": "Real",
       "value": {
@@ -834,7 +837,10 @@ exit: 0
     {
       "enumeration": null,
       "max": null,
-      "min": null,
+      "min": {
+        "kind": "real",
+        "value": 0.0
+      },
       "path": "http://example.org#g36.source.multizone_vav_relief_fan_group.greThr2.h",
       "type": "Real",
       "value": {
@@ -900,7 +906,10 @@ exit: 0
     {
       "enumeration": null,
       "max": null,
-      "min": null,
+      "min": {
+        "kind": "real",
+        "value": 0.0
+      },
       "path": "http://example.org#g36.source.multizone_vav_relief_fan_group.lesThr.h",
       "type": "Real",
       "value": {
@@ -1010,7 +1019,10 @@ exit: 0
     {
       "enumeration": null,
       "max": null,
-      "min": null,
+      "min": {
+        "kind": "real",
+        "value": 0.0
+      },
       "path": "http://example.org#g36.source.multizone_vav_relief_fan_group.lesThr3.h",
       "type": "Real",
       "value": {

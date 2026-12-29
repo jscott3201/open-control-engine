@@ -129,7 +129,10 @@ exit: 0
     {
       "enumeration": null,
       "max": null,
-      "min": null,
+      "min": {
+        "kind": "real",
+        "value": 0.0
+      },
       "path": "http://example.org#g36.source.cooling_only_system_requests.greEqu.h",
       "type": "Real",
       "value": {
@@ -140,7 +143,10 @@ exit: 0
     {
       "enumeration": null,
       "max": null,
-      "min": null,
+      "min": {
+        "kind": "real",
+        "value": 0.0
+      },
       "path": "http://example.org#g36.source.cooling_only_system_requests.greEqu1.h",
       "type": "Real",
       "value": {
@@ -151,7 +157,10 @@ exit: 0
     {
       "enumeration": null,
       "max": null,
-      "min": null,
+      "min": {
+        "kind": "real",
+        "value": 0.0
+      },
       "path": "http://example.org#g36.source.cooling_only_system_requests.greThr.h",
       "type": "Real",
       "value": {
@@ -173,7 +182,10 @@ exit: 0
     {
       "enumeration": null,
       "max": null,
-      "min": null,
+      "min": {
+        "kind": "real",
+        "value": 0.0
+      },
       "path": "http://example.org#g36.source.cooling_only_system_requests.greThr1.h",
       "type": "Real",
       "value": {
@@ -195,7 +207,10 @@ exit: 0
     {
       "enumeration": null,
       "max": null,
-      "min": null,
+      "min": {
+        "kind": "real",
+        "value": 0.0
+      },
       "path": "http://example.org#g36.source.cooling_only_system_requests.greThr2.h",
       "type": "Real",
       "value": {
@@ -217,7 +232,10 @@ exit: 0
     {
       "enumeration": null,
       "max": null,
-      "min": null,
+      "min": {
+        "kind": "real",
+        "value": 0.0
+      },
       "path": "http://example.org#g36.source.cooling_only_system_requests.greThr3.h",
       "type": "Real",
       "value": {
@@ -239,7 +257,10 @@ exit: 0
     {
       "enumeration": null,
       "max": null,
-      "min": null,
+      "min": {
+        "kind": "real",
+        "value": 0.0
+      },
       "path": "http://example.org#g36.source.cooling_only_system_requests.greThr4.h",
       "type": "Real",
       "value": {
