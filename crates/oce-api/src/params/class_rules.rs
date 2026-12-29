@@ -62,7 +62,10 @@ impl Engine {
     #[must_use]
     pub fn param_findings(&self) -> Vec<Diagnostic> {
         let staged = |block: &BlockInstance| self.staged_block(block);
-        validate_model_parameters(&self.model, staged).unwrap_or_else(|refused| refused.diagnostics)
+        match validate_model_parameters(&self.model, staged) {
+            Ok(report) => report.warnings,
+            Err(refused) => refused.diagnostics,
+        }
     }
 
     /// `block` with its pending edits in place, or `None` when it has none.
@@ -95,7 +98,8 @@ impl Engine {
         params: BlockTable,
     ) -> Result<BlockTable, RefusedParameters> {
         let staged = with_params(block, params);
-        validate_changed_parameters(&staged)?;
+        // What the values advise is asked of the whole model, by `param_findings` and `resume`.
+        let _ = validate_changed_parameters(&staged)?;
         Ok(staged.params)
     }
 }

@@ -33,7 +33,7 @@ fn deliberately_wrong_value(kind: ValueType) -> Value {
 
 fn validation_diagnostics(model: &ModelGraph) -> Vec<oce_diag::Diagnostic> {
     match validate(model) {
-        Ok(warnings) => warnings,
+        Ok(report) => report.warnings,
         Err(err) => err.diagnostics,
     }
 }
@@ -203,6 +203,7 @@ fn required_scalar_parameters_accept_declared_kinds_and_real_widening() {
         assert!(
             validate(&model)
                 .expect("declared kind must load")
+                .warnings
                 .is_empty()
         );
     }

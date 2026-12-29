@@ -56,6 +56,7 @@ fn real_source_ramp_duration_is_required_and_at_least_small() {
             vec![rp("duration", 1e-37)],
         ))
         .expect("Sources.Ramp duration lower bound is inclusive")
+        .warnings
         .is_empty()
     );
 }
@@ -183,6 +184,7 @@ fn calendar_time_parameters_bind_zero_time_and_source_year_bounds() {
                 ],
             ))
             .expect("valid CalendarTime parameters pass")
+            .warnings
             .is_empty()
         );
     }
@@ -240,6 +242,7 @@ fn real_source_sin_frequency_is_required() {
             vec![rp("freqHz", 0.25)],
         ))
         .expect("Sources.Sin has no source assertion on finite frequency")
+        .warnings
         .is_empty()
     );
 }
@@ -289,6 +292,7 @@ fn psychrometric_specific_enthalpy_atmospheric_pressure_must_be_finite_positive_
             vec![(Arc::from("pAtm"), Value::Integer(101_325))],
         ))
         .expect("Integer literal can bind to Real pAtm by CDL numeric promotion")
+        .warnings
         .is_empty()
     );
 }
@@ -363,6 +367,7 @@ fn sun_rise_set_parameters_are_required_bounded_and_finite() {
             ],
         ))
         .expect("source physical coordinate bounds are inclusive")
+        .warnings
         .is_empty()
     );
 }
@@ -414,6 +419,7 @@ fn typed_source_pulse_period_and_width_rules_match_cdl_bounds() {
                 vec![rp("period", 1e-37), rp("width", 1e-37)],
             ))
             .expect("lower bounds are inclusive")
+            .warnings
             .is_empty(),
             "{class}"
         );
@@ -425,6 +431,7 @@ fn typed_source_pulse_period_and_width_rules_match_cdl_bounds() {
                 vec![rp("period", 1.0), rp("width", 1.0)],
             ))
             .expect("width upper bound is inclusive")
+            .warnings
             .is_empty(),
             "{class}"
         );

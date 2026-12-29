@@ -26,8 +26,8 @@ fn findings(n: i64, h: Value) -> Vec<Diagnostic> {
         values: values.map(|(name, value)| (Arc::from(name), value)).into(),
     };
     match validate_block_parameters(STAGE, &params) {
-        Ok(warnings) => {
-            assert_eq!(warnings, []);
+        Ok(report) => {
+            assert_eq!(report.warnings, []);
             Vec::new()
         }
         Err(error) => error.diagnostics,

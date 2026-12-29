@@ -1030,6 +1030,7 @@ prints and logs nothing, so nobody sees a warning in a report that the host drop
 | `export_cxf` | `ExportReport` | `warnings` |
 | `export_cxf_with_receipt` | `ExportReceipt` | `report().warnings`, and `diagnostics()` with the stage of each |
 | `inspect_blob` | `BlobSummary` | `decode_refusal`: `Some` when this build does not accept the blob |
+| `oce_validate::validate`, and the six other calls of that crate that can warn | `ValidateReport` | `warnings` |
 
 The compiler warns about a report that is not used (issue #1379). Take it and read it:
 
@@ -1127,8 +1128,8 @@ the findings that refused a load.
 
 ### From 0.14 to 0.15
 
-Version 0.15.0 changes how a host writes errors and reports (issues #1379 and #1387). Codes and causes
-(`source()`) are the same. Messages are the same, except for four:
+Version 0.15.0 changes how a host writes errors and reports (issues #1379, #1387 and #1392). Codes
+and causes (`source()`) are the same. Messages are the same, except for four:
 
 - `OcError::ParamRange` says what a load would refuse, with the text of the first finding: `a load would
   refuse this value of '...': ...`. In 0.14 it named the declared range for every cause.
@@ -1179,6 +1180,7 @@ message, and every other `Diagnostic` reads as in 0.14. A `DiagnosticRecord` alw
 | `oce_api::engineering::IoError { kind, field }` | `IoError { kind, field, .. }`, and `..` in `RecordError`, `IoFault`, `RecordFault`, `NumericRefusal` and `oce_bind::Error` |
 | `IoError { kind, field }`, built by the host's code | `IoError::new(kind, field)`, and `oce_api::semantic::RecordError::new` in the same way |
 | `engine.resume()?;` | `let _ = engine.resume()?;`, or better, [read the report](#read-each-report) |
+| `for warning in oce_validate::validate(&model)?`, and the same for `validate_block_parameters`, `unify_attributes` and `unify_and_validate` | `for warning in oce_validate::validate(&model)?.warnings` (issue #1392) |
 | `OcError::UnknownPoint("a".into())` in a test | a real error, from an engine that refuses |
 | `StoreError::Backend(text)` in a storage adapter | `StoreError::Backend { detail: text }` |
 | `source` in `oce_author::ImportError` and `ImportReport` | `form`: it is the form of the document, not a cause |

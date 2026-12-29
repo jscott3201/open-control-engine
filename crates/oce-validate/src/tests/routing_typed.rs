@@ -33,6 +33,7 @@ fn routing_typed_extract_signal_selector_parameters_are_checked() {
     assert!(
         validate(&integer_duplicate_valid)
             .expect("Integer duplicate selectors are source-valid when in range")
+            .warnings
             .is_empty()
     );
 }
@@ -69,6 +70,7 @@ fn routing_typed_vector_filter_mask_parameters_are_checked() {
     assert!(
         validate(&integer_sparse_default_valid)
             .expect("Integer omitted mask entries default to true")
+            .warnings
             .is_empty()
     );
 }

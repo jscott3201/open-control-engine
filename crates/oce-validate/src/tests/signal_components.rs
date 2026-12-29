@@ -30,7 +30,7 @@ fn an_explicit_opposite_end_can_rescue_a_one_sided_integer_range() {
             ),
         ];
         graph.connections.push(conn_edge(0, 1));
-        unify_attributes(&mut graph).unwrap();
+        let _ = unify_attributes(&mut graph).unwrap();
         for connector in &graph.connectors {
             let attrs = connector.attrs.as_integer().unwrap();
             assert_eq!((attrs.min, attrs.max), (Some(lo), Some(hi)));
@@ -105,7 +105,7 @@ fn the_whole_star_shares_four_fields_but_no_display_or_nominal() {
         let mut m = signal();
         m.external_inputs = order.map(ConnectorId).to_vec();
         for _ in 0..2 {
-            let warnings = unify_attributes(&mut m).unwrap();
+            let warnings = unify_attributes(&mut m).unwrap().warnings;
             assert_eq!(codes(&warnings), [DiagCode::DisplayUnitDivergence]);
             assert_eq!(warnings[0].subject.as_deref(), Some("urn:root"));
             for a in m

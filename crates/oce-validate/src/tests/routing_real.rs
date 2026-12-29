@@ -62,6 +62,7 @@ fn routing_real_extract_signal_selector_parameters_are_checked() {
     assert!(
         validate(&duplicate_valid)
             .expect("duplicate selectors are source-valid when in range")
+            .warnings
             .is_empty()
     );
 }
@@ -122,6 +123,7 @@ fn routing_real_vector_filter_mask_parameters_are_checked() {
     assert!(
         validate(&sparse_default_valid)
             .expect("omitted mask entries default to true")
+            .warnings
             .is_empty()
     );
 }

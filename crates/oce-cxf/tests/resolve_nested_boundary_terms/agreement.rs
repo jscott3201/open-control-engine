@@ -12,7 +12,7 @@ fn import(doc: &Json) -> Result<String, Vec<Diagnostic>> {
             other => panic!("expected findings, got {other:?}"),
         })?;
     assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
-    oce_validate::unify_attributes(&mut graph).map_err(|error| {
+    let _ = oce_validate::unify_attributes(&mut graph).map_err(|error| {
         let mut diagnostics = error.diagnostics;
         for d in &mut diagnostics {
             if matches!(

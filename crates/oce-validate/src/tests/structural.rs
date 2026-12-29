@@ -8,12 +8,23 @@ use super::common::*;
 #[test]
 fn t1_empty_model_validates_clean() {
     let m = ModelGraph::new();
-    assert!(validate(&m).expect("empty graph is valid").is_empty());
+    assert!(
+        validate(&m)
+            .expect("empty graph is valid")
+            .warnings
+            .is_empty()
+    );
     let mut m2 = ModelGraph::new();
-    assert!(unify_attributes(&mut m2).expect("empty unify").is_empty());
+    assert!(
+        unify_attributes(&mut m2)
+            .expect("empty unify")
+            .warnings
+            .is_empty()
+    );
     assert!(
         unify_and_validate(&mut ModelGraph::new())
             .expect("empty unify+validate")
+            .warnings
             .is_empty()
     );
 }
@@ -39,7 +50,7 @@ fn t2_minimal_valid_graph_passes_all_rules() {
         boundary_inputs: vec![],
         boundary_outputs: vec![],
     };
-    let warnings = validate(&m).expect("minimal valid graph passes");
+    let warnings = validate(&m).expect("minimal valid graph passes").warnings;
     assert!(warnings.is_empty(), "no warnings expected: {warnings:?}");
 }
 
@@ -75,7 +86,7 @@ fn input_has_exactly_one_driver_counting_the_external_boundary() {
             assert_eq!(err.diagnostics[0].subject.as_deref(), Some("connector#2"));
             assert!(err.diagnostics[0].message.contains(reason));
         } else {
-            assert!(result.expect("exactly one driver").is_empty());
+            assert!(result.expect("exactly one driver").warnings.is_empty());
         }
     }
 }
@@ -89,7 +100,12 @@ fn t7_output_with_zero_in_degree_is_fine() {
         connections: vec![],
         ..ModelGraph::new()
     };
-    assert!(validate(&m).expect("lone output is valid").is_empty());
+    assert!(
+        validate(&m)
+            .expect("lone output is valid")
+            .warnings
+            .is_empty()
+    );
 }
 
 // ---- T8–T10: Rule 2 direction + value type --------------------------------------------------
@@ -244,6 +260,7 @@ fn t23_out_of_range_connection_endpoint_is_malformed_not_a_panic() {
     assert!(
         unify_attributes(&mut m2)
             .expect("unify skips out-of-range connection")
+            .warnings
             .is_empty()
     );
 }
@@ -426,6 +443,7 @@ fn t44_resolved_signature_accepts_dynamic_vector_width() {
     assert!(
         validate(&m)
             .expect("MultiAnd nin=3 with three Boolean inputs is valid")
+            .warnings
             .is_empty()
     );
 }
@@ -471,6 +489,7 @@ fn reals_multi_reducer_resolved_signature_accepts_vector_width() {
     assert!(
         validate(&m)
             .expect("MultiSum nin=3 with three Real inputs is valid")
+            .warnings
             .is_empty()
     );
 }
@@ -521,6 +540,7 @@ fn routing_real_resolved_signatures_accept_dynamic_vector_and_matrix_widths() {
     assert!(
         validate(&extract)
             .expect("RealExtractSignal nin=3,nout=2 has 3 inputs and 2 outputs")
+            .warnings
             .is_empty()
     );
 
@@ -543,6 +563,7 @@ fn routing_real_resolved_signatures_accept_dynamic_vector_and_matrix_widths() {
     assert!(
         validate(&vector_replicator)
             .expect("RealVectorReplicator y[3,2] lowers to 6 Real outputs")
+            .warnings
             .is_empty()
     );
 
@@ -560,6 +581,7 @@ fn routing_real_resolved_signatures_accept_dynamic_vector_and_matrix_widths() {
     assert!(
         validate(&boolean_extract)
             .expect("BooleanExtractSignal nin=3,nout=2 has 3 inputs and 2 outputs")
+            .warnings
             .is_empty()
     );
 
@@ -582,6 +604,7 @@ fn routing_real_resolved_signatures_accept_dynamic_vector_and_matrix_widths() {
     assert!(
         validate(&integer_vector_replicator)
             .expect("IntegerVectorReplicator y[3,2] lowers to 6 Integer outputs")
+            .warnings
             .is_empty()
     );
 }

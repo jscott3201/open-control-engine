@@ -121,7 +121,7 @@ fn rendered_expectations() -> String {
                 );
                 // Preserve the frozen partial byte evidence only on a flat graph.
                 let (mut graph, _) = oce_cxf::import_cxf(&bytes, &Default::default()).unwrap();
-                oce_validate::unify_attributes(&mut graph).unwrap();
+                let _ = oce_validate::unify_attributes(&mut graph).unwrap();
                 graph.interface = None;
                 let report = oce_cxf::export_with_report(&graph).unwrap();
                 (
