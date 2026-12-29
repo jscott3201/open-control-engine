@@ -120,15 +120,12 @@ pub(super) fn repeats_a_kind_finding(
         if !rule.names_parameter(name) {
             return false;
         }
-        match parameter_kind_fault(&blk.class_iri, name, value) {
-            None => false,
-            Some(ParameterKindFault::WrongKind { .. })
-                if is_left_to_a_rule(&blk.class_iri, rules, name, value) =>
-            {
-                reporting_rule(rules, name) != Some(&rule)
-            }
-            Some(_) => true,
-        }
+        let Some(fault) = parameter_kind_fault(&blk.class_iri, name, value) else {
+            return false;
+        };
+        let by_a_rule = matches!(fault, ParameterKindFault::WrongKind { .. })
+            && is_left_to_a_rule(&blk.class_iri, rules, name, value);
+        !by_a_rule || reporting_rule(rules, name) != Some(&rule)
     })
 }
 

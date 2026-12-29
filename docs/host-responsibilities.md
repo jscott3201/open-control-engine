@@ -1128,7 +1128,7 @@ the findings that refused a load.
 ### From 0.14 to 0.15
 
 Version 0.15.0 changes how a host writes errors and reports (issues #1379 and #1387). Codes and causes
-(`source()`) are the same. Messages are the same, except for three:
+(`source()`) are the same. Messages are the same, except for four:
 
 - `OcError::ParamRange` says what a load would refuse, with the text of the first finding: `a load would
   refuse this value of '...': ...`. In 0.14 it named the declared range for every cause.
@@ -1137,6 +1137,11 @@ Version 0.15.0 changes how a host writes errors and reports (issues #1379 and #1
 - The warning about a `VariablePulse` with a [short period](#a-short-period-of-variablepulse) (issue #1343)
   ends with the period that is used: ``...; the block would run on `period` = 0.0808 instead``. In 0.14 it
   gave only the period that was entered. An authored file is refused with the same text.
+- The finding about an `h` of `CDL.Integers.Stage` outside its limits (issue #1346) gives them divided by
+  `n`: ``must satisfy 0.001/n <= h <= 0.5/n, which is 0.0002 <= h <= 0.1; got 0.2``. In 0.14 it gave
+  `h*n`.
+
+A parameter of the wrong kind has one finding where some had two or three in 0.14 (issue #1346).
 
 It also refuses more: `LimitSlewRate` with a rate of zero, of the wrong sign or too small
 ([limits](#parameter-values-that-are-checked-from-0150), issue #1338), and `PID` or `PIDWithReset`
@@ -1145,7 +1150,9 @@ with one output limit on the wrong side of the default of the other
 of zero or below, or below about `1e-35` s, where `minTruFalHol` is left out
 ([below](#a-short-period-of-variablepulse), issue #1343), and `Greater`, `GreaterThreshold`, `Less` and
 `LessThreshold` with a hysteresis `h` below 0 ([limits](#parameter-values-that-are-checked-from-0150),
-issue #1344). A document that loaded in 0.14 can fail here with `parameter-out-of-range` or
+issue #1344), and `MovingAverage`, `Ramp` and `SampleTrigger` with a value below the smallest one of their
+source, and an `h` of `Stage` one rounding step outside its limits
+([limits](#parameter-values-that-are-checked-from-0150), issue #1346). A document that loaded in 0.14 can fail here with `parameter-out-of-range` or
 `non-finite-parameter`.
 
 The text of `{:?}` differs for these three, and for each error that has another field now or another name
@@ -1252,7 +1259,7 @@ Make them with `Engine::set_params` (issue #1370). It takes a list of paths and 
 of the changes or none. It judges only the values that hold at the end, together with the changes
 already pending, so no order counts and nothing in between is judged. This is the way to give a
 `TimeTable` a new table, to move both thresholds of a hysteresis, or to change `n` and `h` of a
-`CDL.Integers.Stage`, where `0.001 <= h * n <= 0.5` must hold:
+`CDL.Integers.Stage`, where `0.001/n <= h <= 0.5/n` must hold:
 
 ```rust
 let report = engine.set_params(&[
@@ -1395,6 +1402,22 @@ The engine also checks the hold time of `CDL.Logical.VariablePulse` where the mo
 then `0.01 * period` and must be at least `1e-37` s, so a `period` of zero or below is refused at a load
 and at a parameter change. Up to 0.14 such a block stayed off while `u` was 0 or below and was on almost
 all the time at every `u` above 0, so a check at `u` = 0 looked healthy.
+
+Three more classes have a smallest value
+([#1346](https://github.com/jscott3201/open-control-engine/issues/1346)):
+
+- `delta` of `CDL.Reals.MovingAverage` is at least `1e-5` s. Up to 0.14 a shorter one ran as `1e-5` s
+  without a message, so `delta = 1e-5` gives the same output.
+- `Td` of `CDL.Reals.Ramp` is at least `1e-15` s. A given one was held to that before 0.15.0 too. One that
+  is left out is a thousandth of `raisingSlewRate` and is held to it now, so a rate below `1e-12` needs a
+  `Td` of its own. Up to 0.14 such a block ran with a `Td` of `1e-15` s.
+- `period` of `CDL.Logical.Sources.SampleTrigger` is at least `1e-37` s. A longer period can still be too
+  short for the times of your frames: the engine then refuses the frame, not the load, as it did before.
+
+The hysteresis `h` of `CDL.Integers.Stage` had its limits before. The engine now compares `h` with
+`0.001/n` and `0.5/n`, as the source writes them, and not `h * n` with 0.001 and 0.5. For some `n` the
+closest Real outside a limit was accepted, because the product rounded to the limit. Each limit itself is
+accepted, as before.
 
 ### A short period of `VariablePulse`
 

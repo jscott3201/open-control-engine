@@ -141,7 +141,7 @@ fn a_running_engine_refuses_a_list_by_its_first_path_whatever_else_is_wrong_with
     assert_eq!(engine.state_snapshot().unwrap().into_bytes(), before);
 }
 
-/// `0.001 <= h * n <= 0.5` holds for both pairs and for no mix of them.
+/// `0.001/n <= h <= 0.5/n` holds for both pairs and for no mix of them.
 #[test]
 fn a_stage_goes_from_one_stage_to_a_thousand_in_one_call() {
     let stage = |n: i64, h: f64| {

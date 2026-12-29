@@ -267,7 +267,8 @@ fn positive_param_rules_surface_attrs_and_reject_zero_at_rest() {
         .expect("period param must be present");
     assert!(period_value.bit_eq(&Value::Real(1.0)));
     assert_eq!(period_attrs.value_type, ValueType::Real);
-    assert_eq!(period_attrs.min, Some(0.0));
+    // The limit beside the class rule `period > 0`.
+    assert_eq!(period_attrs.min, Some(1e-37));
     assert_eq!(period_attrs.max, None);
 
     eng.halt().unwrap();

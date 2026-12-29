@@ -1156,7 +1156,7 @@ exit: 0
       "max": null,
       "min": {
         "kind": "real",
-        "value": 0.0
+        "value": 0.00001
       },
       "path": "http://example.org#g36.source.multizone_vav_relief_fan_group.movMea.delta",
       "type": "Real",

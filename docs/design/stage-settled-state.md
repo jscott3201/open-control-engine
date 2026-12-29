@@ -135,7 +135,7 @@ either: a firing would need the second condition false and the third true.
 So at one instant the `when` fires **at most once**, and **at most two evaluations change
 anything**. A tool's event iteration takes one more, which changes nothing and ends it. The rule
 computes exactly those two, so what it stores is the fixed point of the equations, for every
-model the validator admits (`h * n` in `[0.001, 0.5]`, so `h > 0`; `holdDuration >= 0`) and every
+model the validator admits (`0.001/n <= h <= 0.5/n`, so `h > 0`; `holdDuration >= 0`) and every
 non-NaN `u`, infinities included. A consequence the tests pin: a repeated timestamp with the same
 `u` leaves `Stage`'s state bit-identical, which is not so today. *As built:* the seeded sweep of
 `blocks/integers_stage_settled_tests.rs` checks the block against a literal event iteration of
