@@ -42,6 +42,8 @@ expected_error::comparable!(oce_api::BlobError, oce_api::ReplayError);
 mod frame_schedule;
 #[path = "support/frame_trace.rs"]
 mod frame_trace;
+#[path = "support/left_out_cases.rs"]
+mod left_out_cases;
 #[path = "support/moving_average.rs"]
 mod moving_average;
 #[path = "support/parameter_documents.rs"]
@@ -162,6 +164,7 @@ mod latch_clear_state;
 #[path = "support/latch_frames.rs"]
 mod latch_frames;
 mod leaf_guard_types;
+mod left_out_parameters;
 mod library_rule_frame_period;
 mod library_rule_state_continuation;
 mod line_support_point_warning;

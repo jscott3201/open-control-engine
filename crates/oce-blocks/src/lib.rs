@@ -859,6 +859,9 @@ pub enum TimeTableValues {
 /// Rules are static metadata for resolved block parameters: `oce-validate` uses them at load time,
 /// and `oce-api` mirrors the single-parameter bounds into tune-at-rest metadata. They intentionally
 /// describe only CDL semantics, not storage or host UI policy.
+///
+/// The check reads the literal default of a parameter that a model leaves out where a rule compares
+/// two parameters ([`compared_defaults`]).
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ParamRule {
