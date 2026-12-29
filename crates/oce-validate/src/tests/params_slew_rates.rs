@@ -18,8 +18,8 @@ fn slew_rate_findings(
 ) -> Vec<String> {
     let model = one_block_model(class, inputs, &[ValueType::Real], params);
     match validate(&model) {
-        Ok(warnings) => {
-            assert!(warnings.is_empty(), "{warnings:?}");
+        Ok(report) => {
+            assert!(report.warnings.is_empty(), "{report:?}");
             Vec::new()
         }
         Err(err) => err

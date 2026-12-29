@@ -88,7 +88,8 @@ fn warning_on(subject: &str) -> Diagnostic {
 #[test]
 fn a_zero_hold_loads_with_one_warning_that_names_the_instance_and_the_latches() {
     let warnings = validate(&one_stage("http://example.org#S.sta", 2, Value::Real(0.0)))
-        .expect("CDL admits a zero hold: the model loads");
+        .expect("CDL admits a zero hold: the model loads")
+        .warnings;
     assert_eq!(warnings, [warning_on("http://example.org#S.sta")]);
     assert_eq!(warnings[0].severity, Severity::Warning);
     assert_eq!(warnings[0].code.as_str(), "stage-zero-hold");
@@ -105,7 +106,9 @@ fn every_stage_count_warns_at_a_zero_hold_one_stage_included() {
     // frame) in `open_modelica_stage.rs`.
     for n in [1, 2, 3, 4, 8, 1_000, i64::from(i32::MAX), i64::MAX] {
         assert_eq!(
-            validate(&one_stage("urn:sta", n, Value::Real(0.0))).expect("loads"),
+            validate(&one_stage("urn:sta", n, Value::Real(0.0)))
+                .expect("loads")
+                .warnings,
             [warning_on("urn:sta")],
             "n = {n}"
         );
@@ -118,7 +121,9 @@ fn every_spelling_of_zero_warns_alike() {
     // parameter is the Real 0 (a hand-built model can carry one; the CXF reader writes a Real).
     for hold in [Value::Real(0.0), Value::Real(-0.0), Value::Integer(0)] {
         assert_eq!(
-            validate(&one_stage("urn:sta", 2, hold.clone())).expect("loads"),
+            validate(&one_stage("urn:sta", 2, hold.clone()))
+                .expect("loads")
+                .warnings,
             [warning_on("urn:sta")],
             "{hold:?}"
         );
@@ -142,7 +147,9 @@ fn a_positive_hold_does_not_warn_however_small() {
         Value::Integer(1),
     ] {
         assert_eq!(
-            validate(&one_stage("urn:sta", 2, hold.clone())).expect("loads"),
+            validate(&one_stage("urn:sta", 2, hold.clone()))
+                .expect("loads")
+                .warnings,
             [],
             "{hold:?}"
         );
@@ -255,9 +262,9 @@ fn several_instances_warn_once_each_in_the_pinned_order() {
         warning_on("http://example.org#S.b"),
         warning_on("http://example.org#S.c"),
     ];
-    let warnings = validate(&model(&blocks)).expect("loads");
+    let warnings = validate(&model(&blocks)).expect("loads").warnings;
     assert_eq!(warnings, expected);
-    assert_eq!(validate(&model(&blocks)).expect("again"), warnings);
+    assert_eq!(validate(&model(&blocks)).expect("again").warnings, warnings);
     // Declared in another order, the named instances keep theirs.
     let reordered = [
         blocks[1].clone(),
@@ -265,14 +272,19 @@ fn several_instances_warn_once_each_in_the_pinned_order() {
         blocks[0].clone(),
         blocks[3].clone(),
     ];
-    assert_eq!(validate(&model(&reordered)).expect("loads"), expected);
+    assert_eq!(
+        validate(&model(&reordered)).expect("loads").warnings,
+        expected
+    );
 }
 
 #[test]
 fn a_nested_instance_is_named_by_its_flattened_path() {
     let path = "http://example.org#Plant.ahu.coolingStages.sta";
     assert_eq!(
-        validate(&one_stage(path, 3, Value::Real(0.0))).expect("loads"),
+        validate(&one_stage(path, 3, Value::Real(0.0)))
+            .expect("loads")
+            .warnings,
         [warning_on(path)]
     );
 }
@@ -284,7 +296,8 @@ fn the_warning_sits_beside_other_parameter_warnings_in_the_pinned_order() {
         (STAGE, Some("urn:b.sta"), stage_table(2, Value::Real(0.0))),
         ("CDL.Reals.Hysteresis", Some("urn:a.hys"), hysteresis),
     ]))
-    .expect("both are warnings");
+    .expect("both are warnings")
+    .warnings;
     let found: Vec<(DiagCode, Option<&str>)> = warnings
         .iter()
         .map(|diag| (diag.code, diag.subject.as_deref()))
@@ -302,15 +315,21 @@ fn the_warning_sits_beside_other_parameter_warnings_in_the_pinned_order() {
 fn the_standalone_parameter_check_reports_what_the_load_gate_reports() {
     for (n, hold) in [(1, Value::Real(0.0)), (4, Value::Real(-0.0))] {
         let params = stage_table(n, hold);
-        let alone = validate_block_parameters(STAGE, &params).expect("loads");
+        let alone = validate_block_parameters(STAGE, &params)
+            .expect("loads")
+            .warnings;
         assert_eq!(alone, [warning_on("block#0")]);
         assert_eq!(
-            validate(&model(&[(STAGE, None, params)])).expect("loads"),
+            validate(&model(&[(STAGE, None, params)]))
+                .expect("loads")
+                .warnings,
             alone
         );
     }
     assert_eq!(
-        validate_block_parameters(STAGE, &stage_table(2, Value::Real(1.0))).expect("loads"),
+        validate_block_parameters(STAGE, &stage_table(2, Value::Real(1.0)))
+            .expect("loads")
+            .warnings,
         []
     );
 }
@@ -331,7 +350,9 @@ fn a_zero_hold_on_another_class_does_not_warn() {
         ),
     ] {
         assert_eq!(
-            validate_block_parameters(class, &params).expect("loads"),
+            validate_block_parameters(class, &params)
+                .expect("loads")
+                .warnings,
             [],
             "{class}"
         );
@@ -342,7 +363,8 @@ fn a_zero_hold_on_another_class_does_not_warn() {
             "CDL.Integers.StageWithHold",
             &stage_table(2, Value::Real(0.0))
         )
-        .expect("only the class-independent checks run"),
+        .expect("only the class-independent checks run")
+        .warnings,
         []
     );
 }
@@ -361,7 +383,7 @@ fn zero_hold_warnings_fill_the_budget_and_one_byte_more_refuses_the_model() {
         );
         BUDGET / 512
     ]);
-    let warnings = validate(&graph).expect("exactly the budget");
+    let warnings = validate(&graph).expect("exactly the budget").warnings;
     assert_eq!(warnings.len(), BUDGET / 512);
     assert!(warnings.iter().all(|d| d == &warning_on(&subject)));
     graph.blocks.last_mut().unwrap().instance_iri = Some(longer.as_str().into());
@@ -393,7 +415,9 @@ fn many_zero_hold_instances_fill_the_budget_at_the_count_their_text_gives() {
         model(&blocks)
     };
 
-    let warnings = validate(&stages(count)).expect("every warning fits");
+    let warnings = validate(&stages(count))
+        .expect("every warning fits")
+        .warnings;
     let expected: Vec<_> = (0..count).map(|k| warning_on(&subject(k))).collect();
     assert_eq!(warnings, expected);
 

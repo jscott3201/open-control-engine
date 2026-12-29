@@ -49,7 +49,9 @@ fn divergent_model() -> ModelGraph {
 
 /// The text one divergent pair's warning spends.
 fn divergence_text() -> usize {
-    let warnings = unify_attributes(&mut divergent_model()).expect("a warning");
+    let warnings = unify_attributes(&mut divergent_model())
+        .expect("a warning")
+        .warnings;
     assert_eq!(codes(&warnings), [DiagCode::DisplayUnitDivergence]);
     text(&warnings[0])
 }
@@ -112,7 +114,9 @@ fn wide_flat_conflicts_count_distinct_labels_but_quote_only_four() {
 
 #[test]
 fn warnings_that_fill_the_budget_exactly_pass_and_one_byte_more_refuses_the_model() {
-    let warnings = unify_attributes(&mut warning_of_size(BUDGET)).expect("exactly the budget");
+    let warnings = unify_attributes(&mut warning_of_size(BUDGET))
+        .expect("exactly the budget")
+        .warnings;
     assert_eq!(warnings.len(), 1);
     assert_eq!(text(&warnings[0]), BUDGET);
     let mut over = warning_of_size(BUDGET + 1);
@@ -139,7 +143,7 @@ fn the_budget_is_spent_by_every_listed_diagnostic_together() {
         model.connections.push(conn_edge(id, id + 1));
         let result = unify_attributes(&mut model);
         if over == 0 {
-            let both = result.expect("together, exactly");
+            let both = result.expect("together, exactly").warnings;
             assert_eq!(both.len(), 2);
             assert_eq!(both.iter().map(text).sum::<usize>(), BUDGET);
         } else {

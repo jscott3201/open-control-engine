@@ -39,7 +39,7 @@ fn tables(cells: &[&str]) -> ModelGraph {
 /// Every diagnostic `validate` gives `model`, errors and warnings alike.
 fn diagnostics(model: &ModelGraph) -> Vec<Diagnostic> {
     match validate(model) {
-        Ok(warnings) => warnings,
+        Ok(report) => report.warnings,
         Err(error) => error.diagnostics,
     }
 }

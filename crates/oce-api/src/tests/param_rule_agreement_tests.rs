@@ -466,7 +466,8 @@ fn a_parameter_change_gets_the_findings_a_load_of_the_same_values_gets() {
                             reshaping.insert(format!("{class}.{name}"));
                             tally.reload += 1;
                         }
-                        Ok(load) => {
+                        Ok(report) => {
+                            let load = report.warnings;
                             change.unwrap_or_else(|error| panic!("{label}: {error:?}"));
                             assert_eq!(engine.param_findings(), load, "{label}");
                             if load.is_empty() {
@@ -596,7 +597,7 @@ fn the_findings_of_several_blocks_are_those_of_a_load_in_its_order() {
         found.push(engine.param_findings());
         assert_eq!(
             found.last().unwrap(),
-            &oce_validate::validate(&edited).unwrap(),
+            &oce_validate::validate(&edited).unwrap().warnings,
             "after {name} of block {block}"
         );
     }

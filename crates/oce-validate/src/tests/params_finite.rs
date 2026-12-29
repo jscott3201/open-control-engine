@@ -177,6 +177,7 @@ fn integer_promoted_real_parameter_is_never_non_finite() {
     assert!(
         validate(&model)
             .expect("an Integer literal on a Real gain is finite")
+            .warnings
             .is_empty()
     );
     // Past 2^53 the Integer is not exact as a Real: refused for its range, never as non-finite

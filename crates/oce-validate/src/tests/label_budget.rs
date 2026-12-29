@@ -67,7 +67,7 @@ fn a_propagated_label_counts_once_for_every_connector_that_carries_it() {
     for literal in [0, 2, 4] {
         for reversed in [false, true] {
             let mut model = star("kg/s2", "Qty", "dU", 4, literal, reversed);
-            unify_attributes(&mut model).expect("within the budget");
+            let _ = unify_attributes(&mut model).expect("within the budget");
             assert_eq!(
                 document_label_bytes(&model),
                 42,
@@ -91,7 +91,7 @@ fn declared_outputs_count_and_attribute_sets_without_text_do_not() {
         max: Some(3),
     });
     model.connectors.push(integer);
-    unify_attributes(&mut model).expect("within the budget");
+    let _ = unify_attributes(&mut model).expect("within the budget");
     // Output 3 (K, T, C), input 2 (K, T), declared output 2 (K, T, propagated), integer 0.
     assert_eq!(document_label_bytes(&model), 7);
 }
@@ -113,7 +113,7 @@ fn labels_past_the_budget_are_refused_whatever_their_spelling_or_order_and_roll_
             let unit = "u".repeat(half);
             let quantity = "q".repeat(half);
             let mut model = star(&unit, &quantity, "d", 8, literal, reversed);
-            unify_and_validate(&mut model).unwrap_or_else(|e| panic!("{what}: {e:?}"));
+            let _ = unify_and_validate(&mut model).unwrap_or_else(|e| panic!("{what}: {e:?}"));
             assert_eq!(document_label_bytes(&model), fits, "{what}");
             check_label_budget(&model).unwrap_or_else(|e| panic!("{what}: {e:?}"));
 
@@ -122,7 +122,8 @@ fn labels_past_the_budget_are_refused_whatever_their_spelling_or_order_and_roll_
             let mut model = star(&unit, &quantity, "d", 8, literal, reversed);
             let before = document_label_bytes(&model);
             let mut unified = model.clone();
-            unify_attributes(&mut unified).expect("unification itself does not count labels");
+            let _ =
+                unify_attributes(&mut unified).expect("unification itself does not count labels");
             let alone = check_label_budget(&unified).expect_err("past the budget");
             let error = unify_and_validate(&mut model).expect_err("past the budget");
             assert_eq!(
@@ -203,7 +204,7 @@ fn a_validator_refusal_is_reported_before_the_label_budget() {
 #[test]
 fn a_model_within_the_budget_passes_the_check_and_it_never_mutates() {
     let mut model = star("K", "T", "C", 3, 1, false);
-    unify_attributes(&mut model).expect("unifies");
+    let _ = unify_attributes(&mut model).expect("unifies");
     let before = format!("{model:?}");
     check_label_budget(&model).expect("within the budget");
     assert_eq!(format!("{model:?}"), before);

@@ -140,7 +140,7 @@ fn nested_bound_survives_exactly_one_parse_and_evaluation() {
                 assert_eq!(errors[0].code, DiagCode::BoundMismatch);
                 assert_eq!(errors[0].subject.as_deref(), Some("http://example.org#F.u"));
             } else {
-                validation.expect("equal bounds");
+                let _ = validation.expect("equal bounds");
             }
             continue;
         }
@@ -256,7 +256,7 @@ fn thousands_of_nested_ports_form_one_signal_and_refuse_once() {
             .count(),
         1
     );
-    oce_validate::unify_attributes(&mut graph).expect("every declaration agrees");
+    let _ = oce_validate::unify_attributes(&mut graph).expect("every declaration agrees");
 
     let conflicting = fan_out(COUNT, "degC", true);
     let (mut graph, _) = crate::import_cxf(&conflicting, &options).unwrap();
@@ -272,7 +272,7 @@ fn thousands_of_nested_ports_form_one_signal_and_refuse_once() {
 fn undeclared_nested_ports_connect_the_leaf_declarations_to_the_root() {
     let bytes = fan_out(64, "K", false);
     let (mut graph, _) = crate::import_cxf(&bytes, &crate::ResolveOptions::default()).unwrap();
-    oce_validate::unify_attributes(&mut graph).unwrap();
+    let _ = oce_validate::unify_attributes(&mut graph).unwrap();
     assert_eq!(
         graph.boundary_inputs[0].attrs.as_real().unwrap().unit(),
         "K"
@@ -288,7 +288,7 @@ fn one_long_source_is_retained_once_and_shared_across_fan_out() {
     doc["@graph"][1]["kind"] = serde_json::json!({"@id":kind});
     let bytes = serde_json::to_vec(&doc).unwrap();
     let (mut graph, _) = crate::import_cxf(&bytes, &Default::default()).unwrap();
-    oce_validate::unify_and_validate(&mut graph).unwrap();
+    let _ = oce_validate::unify_and_validate(&mut graph).unwrap();
     let source = graph.boundary_inputs[0]
         .attrs
         .as_real()

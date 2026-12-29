@@ -32,7 +32,7 @@ fn whole_model_param_codes(class_path: &str, params: &ParamTable) -> Vec<DiagCod
         instance_iri: None,
     });
     let diags = match validate(&model) {
-        Ok(warnings) => warnings,
+        Ok(report) => report.warnings,
         Err(error) => error.diagnostics,
     };
     diags
@@ -49,7 +49,7 @@ fn whole_model_param_codes(class_path: &str, params: &ParamTable) -> Vec<DiagCod
 
 fn codes(class_path: &str, params: &ParamTable) -> Vec<DiagCode> {
     match validate_block_parameters(class_path, params) {
-        Ok(warnings) => warnings.into_iter().map(|diag| diag.code).collect(),
+        Ok(report) => report.warnings.into_iter().map(|diag| diag.code).collect(),
         Err(error) => error
             .diagnostics
             .into_iter()
@@ -62,11 +62,15 @@ fn codes(class_path: &str, params: &ParamTable) -> Vec<DiagCode> {
 fn valid_tables_pass_with_their_warnings() {
     let params = table(&[("nin", Value::Integer(3))]);
     assert_eq!(
-        validate_block_parameters("CDL.Reals.MultiSum", &params).unwrap(),
+        validate_block_parameters("CDL.Reals.MultiSum", &params)
+            .unwrap()
+            .warnings,
         []
     );
     let equal_bounds = table(&[("uLow", Value::Real(1.0)), ("uHigh", Value::Real(1.0))]);
-    let warnings = validate_block_parameters("CDL.Reals.Hysteresis", &equal_bounds).unwrap();
+    let warnings = validate_block_parameters("CDL.Reals.Hysteresis", &equal_bounds)
+        .unwrap()
+        .warnings;
     assert!(!warnings.is_empty(), "equal hysteresis bounds warn");
     assert!(warnings.iter().all(|diag| !diag.is_error()));
 }
@@ -117,7 +121,9 @@ fn each_refusal_carries_the_load_gates_code() {
 #[test]
 fn unknown_classes_get_only_the_class_independent_checks() {
     assert_eq!(
-        validate_block_parameters("CDL.Reals.NoSuchBlock", &table(&[])).unwrap(),
+        validate_block_parameters("CDL.Reals.NoSuchBlock", &table(&[]))
+            .unwrap()
+            .warnings,
         []
     );
     let error = validate_block_parameters(
