@@ -281,5 +281,13 @@ fn origin(blk: &BlockInstance, value: &DerivedParameterValue) -> String {
 mod tests;
 
 #[cfg(test)]
+#[path = "one_finding_tests.rs"]
+mod one_finding_tests;
+
+#[cfg(test)]
+#[path = "stage_hysteresis_tests.rs"]
+mod stage_hysteresis_tests;
+
+#[cfg(test)]
 #[path = "left_out_defaults_tests.rs"]
 mod left_out_defaults_tests;
