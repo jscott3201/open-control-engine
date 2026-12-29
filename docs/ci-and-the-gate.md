@@ -112,16 +112,13 @@ first Rust block to be byte-identical to `crates/oce-api/examples/quickstart.rs`
 execution of that example. The facade compiler contract and its controls share the job because
 they build the same facade; they do not read the README.
 
-The **preview lane** (`docs-preview`) checks the production guide and public
-rustdoc together. It runs for `docs/**`, `site/**`, `scripts/docs/**`,
-`website/src/drafts.json` and every
-change selecting any of the three lanes above. This includes `website/**`,
-examples, workspace manifests, locks, shared tooling and both gate workflows.
-The `docs_only` output describes Rust test selection: a guide chapter can
-require preview without requiring those tests. A fragment alone skips preview.
-Every `release-gate.yml` run requires preview, including promotions.
-Both jobs check the tested SHA and **Unreleased** identity, cache only npm
-downloads, and neither upload nor publish the result. The book checks stay on.
+The **section lane** is one job, `docs-section` (issue #1376), which builds and tests the engine's
+[documentation section](#the-documentation-section). It runs for `docs/**`, `site/**`,
+`scripts/docs/**` and every change selecting any of the three lanes above: the section holds the
+public Rust reference, and its pages name files of the whole repository. The `docs_only` output
+describes Rust test selection, so a guide page can require the section without requiring those
+tests. The other docs-only paths, a fragment for example, leave it out. Every `release-gate.yml`
+run builds the section too.
 
 The first job, `classify changed paths`, lists what the PR changes with plain git — the tested merge
 commit against its base parent, renames as a deletion plus an addition — and classifies it with
@@ -129,26 +126,22 @@ commit against its base parent, renames as a deletion plus an addition — and c
 nor the leverage allowlist, and is not the root README, counts as an engine change.
 
 - **docs-only** paths: `changelog.d/**`, `docs/**`, `site/**`, `scripts/docs/**`,
-  the regular file `website/src/drafts.json`, a root-level `*.md`,
-  the root `LICENSE-MIT` and `LICENSE-APACHE`,
+  a root-level `*.md`, the root `LICENSE-MIT` and `LICENSE-APACHE`,
   `.agents/project-facts.md`, `.github/ISSUE_TEMPLATE/**` and `.github/pull_request_template.md` —
   except the root `README.md` (next) and documentation a test reads
   (`docs/cxf-composite-subset.md`, read by an `oce-cxf` test, and `docs/design/vectors.md`, whose
   worked example an `oce-verify` test compares with its fixture: the note is the specification of
   the vector format, so an edit to it runs the engine lanes), which counts as an engine change. A
   fixture scans the crates for documentation reads so the exception list cannot fall behind.
-  Only the guide consumes the draft list. Preview validates unique slugs, compares
-  chapters, drafts and assets against the complete docs inventory and checks that
-  drafts have no published pages. Deleting the list, replacing it with a symlink
-  or changing any other website file (including `src/chapters.mjs`) selects the
-  engine lane. The local `docs` proof row still needs preview separately.
+  The local `docs` proof row does not build the section; run
+  [`section.mjs`](#the-documentation-section) for that.
 - **the root `README.md`**, and only that file (`crates/*/README.md` is an engine path,
   `crates/leverage/**/README.md` a leverage path, `docs/README.md` docs-only): it selects the README
-  and preview lanes. Its always-on readers include docs staging, which copies its
+  and section lanes. Its always-on readers include docs staging, which copies its
   Quickstart into the book, the documentation checker contracts compare its verification section
   with the evidence pages, and the product contract check reads its pointer and its Rust example.
   The classifier fixture (`scripts/ci/test-classify-changes.sh`) holds that list: it scans the
-  crates, scripts and website for root `README.md` readers and checks that each runs
+  crates and scripts for root `README.md` readers and checks that each runs
   always or in a lane selected by the README alone.
 - **leverage** paths: `crates/leverage/**`. Those under `crates/leverage/oce-cadence/` also set
   the classifier's `cadence` output, on which the bare-metal cell is filtered; every engine change
@@ -162,8 +155,8 @@ nor the leverage allowlist, and is not the root README, counts as an engine chan
   `.githooks/**`, `.gitattributes`, an unrecognised root file. Adding a leverage crate or changing
   its dependencies changes `Cargo.lock`, so it runs everything.
 
-The table covers the three original lanes. Add the parallel preview job as
-described above; the historical timings predate it.
+The table covers the three original lanes. The section job runs beside them as described above, and
+[its own section](#the-documentation-section) has its duration; the timings here predate it.
 
 | Change class | Jobs that run | Jobs skipped | Expected wall-clock |
 | --- | --- | --- | --- |
@@ -196,6 +189,80 @@ by CI on the night after it merges; before the merge, the author's own
 contract, its diagnostic controls and the executed Quickstart — are the `facade contract and
 Quickstart` job, which runs for every engine change (it is the README lane), and the gate-script
 coverage check and its fixtures are in `gate behavior fixtures`.
+
+### The documentation section
+
+The engine keeps its texts: the guide in `docs/guide/`, the chapters beside it, and
+`docs/site.json`, which lists every file of `docs/`. The site around them is
+[open-control-docs](https://github.com/jscott3201/open-control-docs). The job `docs-section` of
+`pr-gate.yml` calls that repository's workflow `section.yml` at a full commit. It checks out the
+site at that same commit and this repository at the pull request's merge commit, and builds and tests
+the engine's section alone. The check is named `documentation section / build and test the section`,
+and `CI OK` waits for it. The job took 175 s in run 52516839581 (2026-12-29), the first here; the
+job that it replaced took a median of 316 s over 12 runs.
+
+It refuses, with a message that names the file: a broken link or heading, a name in braces that it
+does not know, a path in `{{file: …}}` or `{{include: …}}` that does not exist, and a file of
+`docs/` that is not in the list, or is in it twice or only there. It compares every chapter with its
+Markdown, builds the public Rust reference, and opens the pages in a browser at five widths and in
+both themes.
+
+**Which commit of the engine it builds** is the one of the event, because `section.yml` checks the
+project out without a ref and takes none from its caller:
+
+| Event | Engine commit built |
+| --- | --- |
+| pull request, release pull request | the merge commit |
+| push to `main` | the pushed commit |
+| dispatch | the head of the dispatched ref |
+| schedule | the default branch at the time of the event |
+
+The other jobs of a nightly run check out `development` by name (`CHECKOUT_REF`). Today that is the
+default branch, so all of them test the integration branch. **If the default branch ever changes**,
+the nightly section follows it without a message, to `main` for example. Before that change,
+`section.yml` in open-control-docs needs an input for the ref that its checkout of the project takes,
+and `docs-section` in `release-gate.yml` has to pass `CHECKOUT_REF`'s value to it.
+
+**It runs code of the pull request**: Cargo with the crates' build scripts and macros, and
+`scripts/docs/check_integrity.py`, `scripts/docs/stage.py`, `scripts/product_contract/check.py` and
+`scripts/authority_claims/render.py` with its `model.py`. Keep those files while the site calls
+them. So the job has a token that can only read, no secret and no cache, and the workflow runs on
+`pull_request`, never on `pull_request_target`. `check-workflow-gates.sh` holds the whole definition
+of the job, in `pr-gate.yml` and in `release-gate.yml`.
+
+**On your machine**, `section.mjs` of that repository does the same for the commit that your checkout
+is at. It reads from `pr-gate.yml` which commit of the site to use. It needs Git, Node 26, Python 3,
+rustup and what a headless Chromium needs, and a checkout without uncommitted files. It runs code of
+the commit with your rights, so use a container for a stranger's pull request:
+
+```bash
+git clone https://github.com/jscott3201/open-control-docs ../open-control-docs
+npm --prefix ../open-control-docs ci
+node ../open-control-docs/section.mjs engine .
+```
+
+**Who moves the commit.** The lead session, in a pull request of its own, after a merge on `main` of
+open-control-docs that the engine needs: a feature that a text waits for, or a new rule for the
+pages. It is the commit on `main` there, not the last one of the branch, and it changes in
+`pr-gate.yml` and `release-gate.yml` together, or `check-workflow-gates.sh` fails. GitHub would also
+run a commit of a branch or a fork under that repository's name, so the reviewer looks it up:
+
+```bash
+git -C ../open-control-docs fetch origin
+git -C ../open-control-docs merge-base --is-ancestor <commit> origin/main && echo on main
+```
+
+Dependabot cannot move it yet: it proposes nothing for a repository without a version tag, and
+open-control-docs has none before its first documentation release.
+
+**What only the site checks**, when its pin moves to a commit of this repository, because a pull
+request here could not change both sides: the exact commands and code blocks of the start pages,
+fixed sentences and the start page's digest, the library pins of the README against the guide, the
+order of search results, and the reviewed order of the crates in the Rust reference. The same goes
+for the look and the navigation, which belong to the site and not to a text: the theme's colours and
+fonts, the keyboard journey, the search journey, reading without scripts, and the journey from the
+guide to the Rust reference and back. Nothing is published before that pin moves. Before issue #1376
+the site was in this repository, in `website/`, and those five ran on every pull request that built it.
 
 ### What runs after the merge
 
@@ -232,7 +299,7 @@ merge") made that the interval between merges.
 | on manual dispatch | yes, on the dispatched ref | yes, on the dispatched ref |
 | on a `development` → `main` release PR | no | yes |
 | on a push to `main` | no | yes |
-| jobs | `std build and nextest (Windows x86_64, debug)`, `Merge gate OK` | that cell, the four determinism cells and `determinism cross-cell comparison` (two legs), the workspace suite in debug codegen in three slices (`test-suite`, three legs), `gate (full)` (which runs the workspace suite in release codegen and the doctests), cargo-deny with advisories, fmt, file-size cap, no-secret scan, the database-free check, the golden-gen firewall, clippy, build, rustdoc, cargo-machete, the gate fixtures, `CI OK` |
+| jobs | `std build and nextest (Windows x86_64, debug)`, `Merge gate OK` | that cell, the four determinism cells and `determinism cross-cell comparison` (two legs), the workspace suite in debug codegen in three slices (`test-suite`, three legs), `gate (full)` (which runs the workspace suite in release codegen and the doctests), cargo-deny with advisories, fmt, file-size cap, no-secret scan, the database-free check, the golden-gen firewall, clippy, build, rustdoc, cargo-machete, the gate fixtures, the [documentation section](#the-documentation-section) (`docs-section`), the render of the published book (`docs-book`, which does its work for a release PR, a push to `main` and a dispatch on `main`, and ends at once otherwise), the [library canary](#library-canary) (`library-canary`, on schedule and dispatch only), `CI OK` |
 | required status | no | `CI OK`, on `main` |
 
 `check-workflow-gates.sh` pins that table: each workflow's events and branch filters exactly, each
@@ -282,20 +349,21 @@ heavy set, which does not include the strict-bit matrix or the macOS cell; a man
 the `pr-gate` run on the pull request's head SHA: name the workflow when checking
 (`gh pr checks <N>` prints each check's run). That is a procedure, not a control; GitHub #552
 tracks making it one. A scheduled run checks out the `development` tip as each job
-starts; a merge landing during such a run can hand the fan-in cells built from two commits, which
-fails the comparison instead of passing it. `check-workflow-gates.sh` pins the triggers, the
+starts, except in `docs-section`, which builds
+[the default branch at the time of the event](#the-documentation-section); a merge landing during
+such a run can hand the fan-in cells built from two commits, which fails the comparison instead of passing it. `check-workflow-gates.sh` pins the triggers, the
 checkout refs and both concurrency lines of both files.
 
 **How a skip passes `CI OK`.** Each lane-filtered job has exactly one job-level `if:`,
-`needs.changes.outputs.<lane> == 'true'` with lane `core`, `leverage`, `readme` or `preview` (a job filtered on
+`needs.changes.outputs.<lane> == 'true'` with lane `core`, `leverage`, `cadence`, `readme` or `section` (a job filtered on
 `gate_scripts` or `docs_only` fails the checker, and `ci_ok.py` refuses a lane map that names
 either), and `CI OK` (`scripts/ci/ci_ok.py`) accepts its
-`skipped` result only when that output was `false`. `core` implies the other three, and `ci_ok.py`
+`skipped` result only when that output was `false`. `core` implies the others, and `ci_ok.py`
 refuses a classification that says otherwise. A pull request that adds a lane cannot show its own
 filter working, because it changes CI files and so runs every lane; `test_ci_ok.py` therefore
 composes the real classifier with the workflow's own lane map and checks, for a README-only, a
 README-and-leverage, a leverage-only, a docs-only and an engine change, which filtered jobs run
-and that `CI OK` passes, and that a failed README job fails it. A job skipped while its lane ran — the shape of
+and that `CI OK` passes, and that a failed README job or a failed section fails it. A job skipped while its lane ran — the shape of
 a job that never started because something it needs failed — fails, as does any skip of an
 always-on job, any failure or cancellation, and a failed or self-contradictory classification.
 `check-workflow-gates.sh` keeps `CI OK`'s lane map equal to the jobs' `if:` lines, pins each named
@@ -310,13 +378,8 @@ changes it and CI then runs them. It leaves out the facade compiler contract, wh
 README-lane job in CI but reads only the facade's source. `bash .agents/gate.sh docs` is the mirror
 of a docs-only PR: the always-on checks alone, with no cargo build. `bash .agents/gate.sh` runs
 the three Rust lanes ([the local proof](#the-local-proof) says which a PR owes).
-Run `bash .agents/gate.sh preview` separately on a clean commit, even with
-`full`: it reinstalls locked website dependencies, installs Chromium and runs
-the production build, content parity, public-scope, compatibility, link and
-browser checks. The local job compares against HEAD. Pull requests (including
-promotions), pushes and dispatches check the event SHA. A scheduled release gate
-checks the immutable commit the checkout step resolved for `development`, since
-that branch can advance after the event or differ from the default branch.
+No mode of the script builds the [documentation section](#the-documentation-section), `full`
+included.
 
 **Cache.** PR runs save `Swatinem/rust-cache` entries into their own PR scope only, so nothing a
 PR does seeds the cache scope other PRs read. Runs on `development` do, since they execute on the
@@ -413,22 +476,24 @@ is starting. This holds under nextest (a process per test) and `cargo test` (a t
 because each run claims its directory. The scripts keep their own `cargo run`: their bytes are
 bound into the recorded evidence. A new test that runs either tool claims one too.
 
-**mdBook.** Until Astro cutover, development PRs, pushes, nightly runs and routine local
-checks validate staged sources without rendering the legacy book. Preview compares the
-production guide with staged Markdown. In `release-gate.yml`, PRs into `main`, pushes to
-`main` and dispatches on `main` additionally require the same checkout's rendered book
-and cross-renderer comparison in `docs-preview` under `CI OK`. Other dispatches run the
-ordinary preview. `docs-pages.yml` independently rebuilds on matching main pushes and
-main dispatches. Only a verified book reaches the upload and protected deployment.
-Both paths require rendered authority controls, a warning-free build, all expected pages
-and generated link and anchor checks. A warning blocks release; fix it before promotion.
+**mdBook.** Until the documentation site replaces it, the published book is an mdBook render, which
+`docs-pages.yml` builds and deploys on matching pushes to `main` and on dispatches there.
+Development PRs, pushes, nightly runs and routine local checks validate the staged sources without
+rendering it. PRs into `main`, pushes to `main` and dispatches on `main` also render and check it in
+`release-gate.yml`'s `docs-book` job, under `CI OK`, so a book that cannot be published stops the
+release before the merge; on every other event that job ends at once with success. Both paths run
+`scripts/docs/release-book.sh`, which requires rendered authority controls, a warning-free build,
+all expected pages and generated link and anchor checks. Only a verified book reaches the upload and
+protected deployment. A warning blocks release; fix it before promotion. To render it by hand, run
+`bash scripts/docs/release-book.sh local`. The comparison of the site with this book is made in
+open-control-docs, at its pin.
 
 mdBook warns when its search index passes 10,000,000 bytes. To stay below that, three
 historical design notes are left out of that index: the two largest,
 [commissioning](design/commissioning.md) and [vectors](design/vectors.md), and the
 [one-frame pulse note](design/pulse-event-inputs.md). They remain in navigation, print and
 direct links. The rendered check verifies the index against every other published chapter.
-Astro's search policy is independent: the guide leaves every design note out of its search.
+The site's search policy is independent: it leaves every design note out of its search.
 
 `scripts/docs/release-book.sh` gets mdBook only from `scripts/docs/install-mdbook.sh`,
 which downloads the pinned upstream release archive, checks its SHA-256 against
@@ -1015,7 +1080,7 @@ is caught by the next scheduled run, not by its own gate.
 push to `development`: `merge-gate.yml` does, with the Windows cell
 ([what runs after the merge](#what-runs-after-the-merge)). The three workflows are disjoint by
 event and base branch, so no two fire on one event. It re-runs the light correctness gates against
-the tip it tests, runs the determinism matrix again, and adds five things no pull request runs:
+the tip it tests, runs the determinism matrix and the documentation section again, and adds what no pull request runs:
 
 | Step | What it covers | Where |
 | --- | --- | --- |
@@ -1025,6 +1090,7 @@ the tip it tests, runs the determinism matrix again, and adds five things no pul
 | workspace nextest, release codegen | release panic-freedom, `debug_assert` paths stripped; the `ci` runner policy, inherited by the `ci-release-workspace` profile | `release-gate.yml`, `gate` job: the script's `full` mode runs it, and the job requires the `ci-release-workspace` JUnit report afterwards |
 | determinism matrix, four native cells | the three-crate subset and the blob round trip under release codegen on x86_64 and aarch64, beside the debug cells; the fan-in compares debug against release (portable and target-bound bytes, blobs, round-trip recordings) and repeats the cross-architecture checks | `pr-gate.yml` (per PR) and `release-gate.yml`, `determinism-matrix` and `determinism-compare` jobs |
 | Windows cell | the workspace build and suite on Windows, without the strict-bit binaries | `merge-gate.yml` and `release-gate.yml`, `std-build-windows` job |
+| published book | on release PRs, pushes to `main` and dispatches there, the render that `docs-pages.yml` publishes ([mdBook](#what-runs-after-the-merge)) | `release-gate.yml`, `docs-book` job |
 
 The release-codegen workspace suite builds once, in `gate (full)` (issue #545). `test-suite` runs the debug
 suite and requires the `ci` JUnit report; `gate (full)` clears the
@@ -1253,10 +1319,58 @@ with the full CDLA-Permissive-2.0 text for the bundled Mozilla trust roots (GitH
    `CHANGELOG.md`, the fragment deletions and README and roadmap updates together. Land the
    close-out PR on `development`. If more fragments land, include them before promotion.
 
-   **Block promotion** until the clean tree passes the
-   [documentation audit and identity rehearsal](../website/README.md#local-release-identity-audit).
+   **Block promotion** until the documentation audit of the clean tree passes. Compare the changes
+   since the last tag and the changelog with the user tasks, supported versions, installation,
+   examples, CLI and public `oce-api` behaviour, migrations and limitations, and correct premature
+   claims. Check the library's revision and content id separately from the version to upgrade from.
+   Build [the documentation section](#the-documentation-section) of the exact commit and read its
+   pages, on a narrow and a wide screen and in both themes. Run the guide's commands and the
+   Quickstart:
+
+   ```bash
+   cargo nextest run -p oce-cli --test guide_commands --locked --profile ci --no-tests=fail
+   bash .github/scripts/check-quickstart-runs.sh
+   ```
+
+   **Block promotion** also until a project outside this checkout builds against the candidate commit
+   and gives the Quickstart's output. It proves that the facade resolves through git at that commit,
+   with the newest dependencies that its manifests allow and nothing from the checkout's build
+   configuration. Push the candidate first, since Cargo fetches it from GitHub. Then, from the root of
+   a clean checkout of it:
+
+   ```bash
+   (
+     set -euo pipefail
+     repository=https://github.com/jscott3201/open-control-engine
+     test -z "$(git status --porcelain)"
+     commit=$(git rev-parse HEAD)
+     fixture=crates/oce-cxf/tests/fixtures/g36/ahu_economizer.jsonld
+     consumer=$(mktemp -d)
+     echo "consumer: $consumer"
+     mkdir -p "$consumer/src" "$consumer/$(dirname "$fixture")"
+     cp rust-toolchain.toml "$consumer/"
+     cp crates/oce-api/examples/quickstart.rs "$consumer/src/main.rs"
+     cp "$fixture" "$consumer/$fixture"
+     printf '%s\n' '[package]' 'name = "release-consumer"' 'version = "0.0.0"' 'edition = "2024"' '' \
+       '[dependencies]' "oce-api = { git = \"$repository\", rev = \"$commit\" }" > "$consumer/Cargo.toml"
+     cargo run --locked -p oce-api --example quickstart > "$consumer/expected.txt"
+     (cd "$consumer" && cargo run > actual.txt)
+     grep -F "git+$repository?rev=$commit#$commit" "$consumer/Cargo.lock"
+     cat "$consumer/actual.txt"
+     test "$(grep -c '^frame ' "$consumer/actual.txt")" -eq 5
+     diff "$consumer/expected.txt" "$consumer/actual.txt"
+     echo "PASS: the consumer at $commit gives the Quickstart's output"
+   )
+   ```
+
+   The step passes only if the last line is `PASS: …`. Read the five frames too: as the
+   [README](../README.md#quickstart) says, `oa_temperature_delta` falls from 6 to 2. The source is the
+   README's own, which `readme_quickstart` holds byte for byte. The `consumer` folder can go afterwards.
+
    Attach evidence to the PR. Require independent content/UX and technical reviews
-   and owner acceptance. Repeat on any tree change.
+   and owner acceptance. Repeat on any tree change. The guide against a clone of the release and a
+   small project that depends on its tag are tested in open-control-docs, by `npm run commands` when
+   its pin moves to the tag.
 
 2. Open the release PR from `development` into `main`. Once `release-gate.yml` reports `CI OK`
    on the release head, merge it **by merge commit** so `main` contains the milestone history.

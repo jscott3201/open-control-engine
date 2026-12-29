@@ -35,7 +35,7 @@ def outputs(
         "readme": core if readme is None else readme,
         "gate_scripts": gate_scripts,
         "docs_only": docs_only,
-        "preview": "true",
+        "section": "true",
         "cadence": core if cadence is None else cadence,
     }
 
@@ -354,7 +354,7 @@ class RealWorkflow(unittest.TestCase):
             ("crates/leverage/oce-cadence/Cargo.toml", "crates/leverage/oce-cli/src/lib.rs"),
         ):
             data, ran = self.run_for(*paths)
-            self.assertEqual(ran, {"leverage-lane", "no-std-build", "docs-preview"}, paths)
+            self.assertEqual(ran, {"leverage-lane", "no-std-build", "docs-section"}, paths)
             report = ci_ok.check(data, self.lanes)
             self.assertIn("no-std-build: success", report)
             self.assertIn(
@@ -362,7 +362,7 @@ class RealWorkflow(unittest.TestCase):
             )
         data, ran = self.run_for("README.md", "crates/leverage/oce-cadence/src/lib.rs")
         self.assertEqual(
-            ran, {"leverage-lane", "no-std-build", "facade-contract", "docs-preview"}
+            ran, {"leverage-lane", "no-std-build", "facade-contract", "docs-section"}
         )
         ci_ok.check(data, self.lanes)
 
@@ -373,7 +373,7 @@ class RealWorkflow(unittest.TestCase):
             "crates/leverage/oce-cadence-tools/src/lib.rs",
         ):
             data, ran = self.run_for(path)
-            self.assertEqual(ran, {"leverage-lane", "docs-preview"}, path)
+            self.assertEqual(ran, {"leverage-lane", "docs-section"}, path)
             self.assertIn(
                 "no-std-build: skipped by the lane filter (cadence=false)",
                 ci_ok.check(data, self.lanes),
@@ -387,13 +387,13 @@ class RealWorkflow(unittest.TestCase):
             with self.assertRaisesRegex(ci_ok.CheckError, "'no-std-build'"):
                 ci_ok.check(data, self.lanes)
 
-    def test_readme_only_change_runs_quickstart_and_preview(self):
+    def test_readme_only_change_runs_quickstart_and_section(self):
         for paths in (
             ("README.md",),
             ("README.md", "docs/ci-and-the-gate.md", "CHANGELOG.md"),
         ):
             data, ran = self.run_for(*paths)
-            self.assertEqual(ran, {"facade-contract", "docs-preview"}, paths)
+            self.assertEqual(ran, {"facade-contract", "docs-section"}, paths)
             report = ci_ok.check(data, self.lanes)
             self.assertIn("facade-contract: success", report)
             self.assertIn(
@@ -407,68 +407,72 @@ class RealWorkflow(unittest.TestCase):
         data, ran = self.run_for(
             "README.md", "crates/leverage/oce-cli/src/lib.rs", "CHANGELOG.md"
         )
-        self.assertEqual(ran, {"facade-contract", "leverage-lane", "docs-preview"})
+        self.assertEqual(ran, {"facade-contract", "leverage-lane", "docs-section"})
         ci_ok.check(data, self.lanes)
 
     def test_leverage_without_the_readme_skips_the_readme_job(self):
         data, ran = self.run_for("crates/leverage/oce-cli/src/lib.rs")
-        self.assertEqual(ran, {"leverage-lane", "docs-preview"})
+        self.assertEqual(ran, {"leverage-lane", "docs-section"})
         self.assertIn(
             "facade-contract: skipped by the lane filter (readme=false)",
             ci_ok.check(data, self.lanes),
         )
 
-    def test_fragment_skips_preview(self):
+    def test_fragment_skips_the_section(self):
         data, ran = self.run_for("changelog.d/change.md")
         self.assertEqual(ran, set())
         ci_ok.check(data, self.lanes)
 
-    def test_preview_required_without_rust_tests(self):
-        for path in (
-            "website/src/drafts.json",
-            "docs/ci-and-the-gate.md",
-            "site/index.md",
-            "scripts/docs/stage.py",
+    def test_documentation_change_waits_for_the_section_and_no_rust_job(self):
+        # Issue #1376. The calling job reports the result of the workflow it calls: `failure` for a
+        # broken page, `cancelled` for its time limit, and `skipped` if it never started.
+        self.assertEqual(self.lanes["docs-section"], "section")
+        for paths in (
+            ("docs/guide/install.md",),
+            ("docs/design/new-note.md", "docs/site.json"),
+            ("site/index.md",),
+            ("scripts/docs/stage.py",),
         ):
-            data, ran = self.run_for(path)
-            self.assertEqual(ran, {"docs-preview"})
-            ci_ok.check(data, self.lanes)
-            for result in ("skipped", "cancelled", "failure"):
-                data["docs-preview"] = {"result": result}
-                with self.assertRaisesRegex(ci_ok.CheckError, "docs-preview"):
-                    ci_ok.check(data, self.lanes)
-            del data["docs-preview"]
-            with self.assertRaisesRegex(ci_ok.CheckError, "docs-preview"):
-                ci_ok.check(data, self.lanes)
-
-    def test_draft_registration_keeps_every_unfiltered_check_and_preview(self):
-        for note in ("vocabulary-curation", "brick-binding"):
-            path = f"docs/design/{note}.md"
-            before, ran = self.run_for(path, "website/src/chapters.mjs")
-            self.assertEqual(ran, set(self.lanes))
-            ci_ok.check(before, self.lanes)
-            data, ran = self.run_for(path, "website/src/drafts.json")
-            self.assertEqual(ran, {"docs-preview"})
+            data, ran = self.run_for(*paths)
+            self.assertEqual(ran, {"docs-section"}, paths)
             ci_ok.check(data, self.lanes)
             for job in set(self.needed) - set(self.lanes):
                 with self.assertRaises(ci_ok.CheckError, msg=job):
                     ci_ok.check({**data, job: {"result": "skipped"}}, self.lanes)
+            for result, message in (
+                ("failure", "'docs-section': 'failure'"),
+                ("cancelled", "'docs-section': 'cancelled'"),
+                ("skipped", "'docs-section': 'skipped while section=true'"),
+            ):
+                data["docs-section"] = {"result": result}
+                with self.assertRaisesRegex(ci_ok.CheckError, message):
+                    ci_ok.check(data, self.lanes)
+            del data["docs-section"]
+            with self.assertRaisesRegex(ci_ok.CheckError, "docs-section"):
+                ci_ok.check(data, self.lanes)
 
-    def test_preview_output_cannot_be_missing_malformed_or_deny_a_code_lane(self):
+    def test_failed_section_fails_every_change_that_runs_it(self):
+        for path in ("README.md", "crates/leverage/oce-cli/src/lib.rs", "crates/oce-api/src/lib.rs"):
+            data, ran = self.run_for(path, docs_section="failure")
+            self.assertIn("docs-section", ran)
+            with self.assertRaisesRegex(ci_ok.CheckError, "'docs-section': 'failure'"):
+                ci_ok.check(data, self.lanes)
+
+    def test_section_output_cannot_be_missing_malformed_or_deny_a_code_lane(self):
         for value in (None, "yes", "false"):
-            data, _ = self.run_for("README.md", docs_preview="skipped")
+            data, _ = self.run_for("README.md", docs_section="skipped")
             fields = data["changes"]["outputs"]
             if value is None:
-                del fields["preview"]
+                del fields["section"]
             else:
-                fields["preview"] = value
-            with self.assertRaisesRegex(ci_ok.CheckError, "preview"):
+                fields["section"] = value
+            with self.assertRaisesRegex(ci_ok.CheckError, "section"):
                 ci_ok.check(data, self.lanes)
 
     def test_engine_change_runs_every_filtered_job(self):
         for paths in (
-            ("website/src/drafts.json", "website/src/chapters.mjs"),
-            ("website/src/drafts.json", "crates/oce-api/src/lib.rs"),
+            ("website/src/drafts.json",),
+            ("docs/site.json", "crates/oce-api/src/lib.rs"),
             ("README.md", "crates/oce-api/src/lib.rs"),
             ("crates/oce-api/README.md",),
             ("README.md", ".github/workflows/pr-gate.yml"),

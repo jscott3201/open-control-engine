@@ -10,10 +10,12 @@ Reads two environment variables the `ci-ok` job sets:
 
 A job passes when its result is ``success``. A job may instead be ``skipped`` only when it is in
 ``JOB_LANES`` and its lane output is exactly ``false``: the filter skipped it. Only ``core``,
-``leverage``, ``cadence``, ``preview`` and ``readme`` are filters (``readme``, issue #503, gates the job that runs the
+``leverage``, ``cadence``, ``section`` and ``readme`` are filters (``readme``, issue #503, gates the job that runs the
 checks reading the root README; ``core`` implies it, as it implies ``leverage``). ``cadence``
 (issue #1270) gates the bare-metal job: it is true for a change to ``oce-cadence``, a leverage
-crate, and for every core change, so it requires ``leverage`` and ``core`` implies it.
+crate, and for every core change, so it requires ``leverage`` and ``core`` implies it. ``section``
+(issue #1376) gates the job that builds the documentation section: every change that is not
+docs-only requires it, and a docs-only change may.
 ``gate_scripts`` and ``docs_only`` are classifier outputs no job is
 filtered on (``gate (light)``, the one job ``gate_scripts`` gated, was retired by issue #502), so a
 ``JOB_LANES`` entry naming either is refused; both must still be reported and consistent with the
@@ -31,7 +33,7 @@ import os
 import sys
 
 CODE_LANES = ("core", "leverage", "readme", "cadence")
-FILTERS = (*CODE_LANES, "preview")
+FILTERS = (*CODE_LANES, "section")
 LANES = (*FILTERS, "gate_scripts", "docs_only")
 
 
@@ -82,8 +84,8 @@ def lane_outputs(needs: dict) -> dict[str, str]:
         values[lane] for lane in CODE_LANES
     ):
         raise CheckError("docs_only=true contradicts a code lane")
-    if values["docs_only"] == "false" and values["preview"] != "true":
-        raise CheckError("non-docs changes require preview=true")
+    if values["docs_only"] == "false" and values["section"] != "true":
+        raise CheckError("non-docs changes require section=true")
     return values
 
 

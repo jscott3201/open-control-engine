@@ -31,6 +31,3 @@ if grep -E 'WARN|ERROR' target/docs-book/render.log; then
 fi
 python3 scripts/docs/check_staged.py target/docs-book --rendered
 python3 scripts/docs/check_links.py target/docs-book/book --site-prefix /open-control-engine/
-if [[ $1 == promotion ]]; then
-  npm --prefix website run parity -- --rendered
-fi

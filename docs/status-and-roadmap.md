@@ -411,7 +411,8 @@ arm64 cells under one required `CI OK` status ([CI and the gate](ci-and-the-gate
 Use the exact commit shown in a development preview. Different commits can
 print the same version. For a release build, use the matching tag. The
 [published book](https://jscott3201.github.io/open-control-engine/) follows
-`main`; the local preview pairs the guide and Rust reference with one checkout.
+`main`; a [local build of the section](ci-and-the-gate.md#the-documentation-section) pairs the guide
+and Rust reference with one checkout.
 
 Until the next release, `development` prints 0.14.0. The first change to a format's
 bytes or meaning moves it to 0.15.0, and from then on it refuses 0.14.0 blobs and
