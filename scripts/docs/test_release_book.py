@@ -33,7 +33,6 @@ git() { echo revision; }
 record() { echo "$*" >> calls; [[ "$*" != "$FAIL" ]]; }
 bash() { record "$@"; }
 python3() { record "$@"; }
-npm() { record "$@"; }
 """)
 
     def invoke(self, mode, event, ref, base="", failure="", sha="revision"):
@@ -68,11 +67,10 @@ npm() { record "$@"; }
             "scripts/docs/check_staged.py target/docs-book --rendered",
             "scripts/docs/check_links.py target/docs-book/book --site-prefix /open-control-engine/",
         ]
-        promotion = [*commands, "--prefix website run parity -- --rendered"]
         for event, ref, base, expected in (
-            ("pull_request", "refs/pull/1/merge", "main", promotion),
-            ("push", main, "", promotion),
-            ("workflow_dispatch", main, "", promotion),
+            ("pull_request", "refs/pull/1/merge", "main", commands),
+            ("push", main, "", commands),
+            ("workflow_dispatch", main, "", commands),
             ("schedule", main, "", []),
             ("workflow_dispatch", dev, "", []),
             ("workflow_dispatch", "refs/tags/main", "", []),
@@ -92,7 +90,7 @@ npm() { record "$@"; }
         ):
             self.assertNotEqual(self.invoke("promotion", event, ref, base)[0], 0)
         self.assertNotEqual(self.invoke("promotion", "push", main, sha="wrong")[0], 0)
-        for command in [*promotion, "warning"]:
+        for command in [*commands, "warning"]:
             with self.subTest(failure=command):
                 failure = "render" if command.startswith("render ") else command
                 status, calls = self.invoke(

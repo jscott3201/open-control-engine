@@ -36,10 +36,11 @@
 #   * readme — the `facade-contract` job (issue #503). Runs when the root README.md changes and for
 #     every core change. The root README.md alone is not a core change: the job runs the two checks
 #     that read it and are not always-on (the Quickstart byte-pin and the executed Quickstart), and
-#     its other readers run always or in the preview lane, which readme implies.
-#   * preview — production guide and public Rust reference. Includes every core and README
-#     change, both content trees, staging, examples and shared inputs (issue #1083).
-#     Verify the event SHA, including the merge commit on a pull request.
+#     its other readers run always.
+#   * section — the `docs-section` job (issue #1376): open-control-docs builds and tests the
+#     engine's section of the documentation site from this pull request's merge commit. Runs for
+#     docs/, site/ and scripts/docs/, and for every core, leverage and README change, because the
+#     section holds the public Rust reference and its pages name files of the whole repository.
 #   * cadence — the `no-std-build` job (issue #1270). It is not a lane of its own: it runs for
 #     crates/leverage/oce-cadence/**, the one leverage crate built to be embedded, and for every
 #     core change, so a leverage pull request that touches that crate gets the bare-metal check
@@ -76,7 +77,8 @@
 #     matrix selector and `${{ !cancelled() }}` on an evidence upload (check-workflow-gates.sh).
 #   * A runner type that is unavailable leaves its cells queued, so `CI OK` never reports and the
 #     PR cannot merge. There is no fallback to emulation and no silent skip.
-#   * Every job has `timeout-minutes: 45`, so a stalled download or hung step fails the job instead
+#   * Every job but `docs-section` (20 minutes, set in the workflow it calls) has
+#     `timeout-minutes: 45`, so a stalled download or hung step fails the job instead
 #     of waiting for the platform's six-hour limit. Artifact uploads set `overwrite: true`, so a
 #     re-run of all jobs re-uploads the same names into the same run.
 #   * Jobs with the same build shape in this file, merge-gate.yml and release-gate.yml share a
@@ -143,7 +145,7 @@ jobs:
       leverage: ${{ steps.classify.outputs.leverage }}
       cadence: ${{ steps.classify.outputs.cadence }}
       readme: ${{ steps.classify.outputs.readme }}
-      preview: ${{ steps.classify.outputs.preview }}
+      section: ${{ steps.classify.outputs.section }}
       gate_scripts: ${{ steps.classify.outputs.gate_scripts }}
       docs_only: ${{ steps.classify.outputs.docs_only }}
     steps:
@@ -166,26 +168,20 @@ jobs:
             bash scripts/ci/classify-changes.sh --all | tee -a "$GITHUB_OUTPUT"
           fi
 
-  docs-preview:
-    name: production guide and public Rust reference
+  # The engine's section of the documentation site, built and tested by the workflow of
+  # open-control-docs, whose files come from the same commit as the workflow. The commit is on
+  # `main` there; docs/ci-and-the-gate.md ("The documentation section") says who moves it and when.
+  # A build runs code of the pull request, so the job gets a token that can only read and no secret.
+  # A job that calls a workflow cannot set `timeout-minutes`: the called job has its own, 20 minutes.
+  docs-section:
+    name: documentation section
     needs: changes
-    if: needs.changes.outputs.preview == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: '26.14.0'
-          cache: npm
-          cache-dependency-path: website/package-lock.json
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.13.18'
-      - uses: dtolnay/rust-toolchain@9ca9f0b320e19763058bc9531663c225d20db487 # 1.97.1
-      - run: bash scripts/ci/verify-preview.sh "$GITHUB_SHA"
+    if: needs.changes.outputs.section == 'true'
+    permissions:
+      contents: read
+    uses: jscott3201/open-control-docs/.github/workflows/section.yml@7efed4b289651f95f26b0351af1a3445038800c1
+    with:
+      section: engine
 
   fmt:
     name: fmt
@@ -1132,7 +1128,7 @@ jobs:
   # The facade compiler contract, and the published Quickstart: byte-pinned to the README, then
   # executed. This job is the README lane (issue #503): it runs for every engine change (core
   # implies readme) and when the root README.md changes, and it holds every check that reads the
-  # root README outside the always-on and preview jobs. The byte-pin can fail on a README
+  # root README outside the always-on jobs. The byte-pin can fail on a README
   # edit: `readme_quickstart` compares the README's first Rust block with
   # crates/oce-api/examples/quickstart.rs, the copy that compiles, and the last step runs that
   # example. The determinism cells run the same test as part of the oce-api suite; it is named here
@@ -1203,7 +1199,7 @@ jobs:
 
   # The single required status for branch protection on `development`. It reports on every run
   # (`always()`), needs every other job, and runs scripts/ci/ci_ok.py: a job passes on `success`, or
-  # on `skipped` only when it is listed in JOB_LANES (core, leverage, cadence, readme or preview) and
+  # on `skipped` only when it is listed in JOB_LANES (core, leverage, cadence, readme or section) and
   # its lane output from `changes` is 'false'.
   # A skip while its lane ran, a skip of an unfiltered job, any failure or cancellation, and a
   # failed or inconsistent `changes` job all fail. check-workflow-gates.sh asserts that `needs:`
@@ -1230,7 +1226,7 @@ jobs:
       - portable-snapshot-compare
       - crate-tests
       - docs
-      - docs-preview
+      - docs-section
       - strict-bit-matrix
       - strict-bit-compare
       - clippy
@@ -1268,6 +1264,6 @@ jobs:
             rustdoc=core
             deny=core
             facade-contract=readme
-            docs-preview=preview
+            docs-section=section
             leverage-lane=leverage
         run: python3 scripts/ci/ci_ok.py

@@ -123,7 +123,7 @@ PR's changed paths with plain git and `scripts/ci/classify-changes.sh`, fail-clo
 is not documentation or under `crates/leverage/` runs the determinism lane — every job that
 compiles the engine — and so does any change to a gate script, workflow or tool config. No per-PR
 job executes `.agents/gate.sh` any more (`gate (light)` did; `gate (full)` in `release-gate.yml`
-runs it nightly). A `crates/leverage/**` change runs the leverage and preview jobs beside the
+runs it nightly). A `crates/leverage/**` change runs the leverage and section jobs beside the
 always-on checks (fmt, file-size, no-secret, docs, gate fixtures, the package/authority/product
 contract and changelog checks); an engine change runs it too. A change under
 `crates/leverage/oce-cadence/` also runs the bare-metal cell (the classifier's `cadence` output,
@@ -138,13 +138,14 @@ checks that are in no always-on job: the `readme_quickstart` byte-pin of the Qui
 `crates/oce-api/examples/quickstart.rs`, and the executed example. An engine change runs that job
 too. Only the root file: `crates/*/README.md` is still an engine path. If you add a test or script
 that reads the root README, `scripts/ci/test-classify-changes.sh` fails until its `README_CHECKS`
-table names an always-on, README or preview job that runs it.
+table names an always-on or README job that runs it.
 
-Run `bash .agents/gate.sh preview` separately from the nested rows on a clean
-commit. Both workflows require this read-only production guide and public rustdoc
-check: every release gate, and PRs touching `docs/`, `site/`, `scripts/docs/`,
-`website/src/drafts.json` or selecting any Rust lane (including all other
-website files and the root README).
+The documentation site is `open-control-docs`, a repository of its own (issue #1376); this one keeps
+the texts and `docs/site.json`. The job `docs-section` calls its workflow at a full commit and builds
+the engine's section from the pull request, read-only: on every release gate, and on PRs touching
+`docs/`, `site/`, `scripts/docs/` or selecting any Rust lane or the README lane. No gate mode builds
+it. [The documentation section](../docs/ci-and-the-gate.md#the-documentation-section) has the local
+command, who moves the commit, and the scripts of this repository that the site runs.
 
 `CI OK` accepts a skip only when the job's lane output was `false`. Locally,
 `bash .agents/gate.sh leverage` mirrors a PR confined to `crates/leverage/`, the docs and the root
@@ -829,10 +830,10 @@ cargo nextest run -p oce-graph -p oce-validate -p oce-model -p oce-cxf -p oce-st
 ```
 
 The nested gate modes mirror the `docs` job's source, staging, authority and link checks.
-Preview compares the production guide against staged Markdown. Until cutover, release PRs,
-main pushes and main dispatches also require rendered mdBook parity under `CI OK`. The
+The section compares the chapters with their Markdown. Until the site replaces the mdBook, release
+PRs, main pushes and main dispatches also render and check the book under `CI OK` (`docs-book`). The
 path-filtered `docs-pages.yml` independently verifies the book before publishing from `main`.
-See [CI and the gate](../docs/ci-and-the-gate.md#what-runs-when) and `website/README.md` for rehearsal.
+See [CI and the gate](../docs/ci-and-the-gate.md#what-runs-when).
 
 ## Tests that build a tool workspace offline need the prefetch
 

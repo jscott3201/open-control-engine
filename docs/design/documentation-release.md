@@ -5,7 +5,10 @@ the approved blue Astro/Starlight presentation. Keep [product contracts](../prod
 and engineering Markdown authoritative. Link generated rustdoc for exact symbols.
 One navigation, search and release review avoids maintaining two versions of the same
 journey. Keep mdBook live through parity and owner sign-off; retire its renderer after
-cutover. Follow the [confirmed archive, facade and correction policies](https://github.com/jscott3201/open-control-engine/issues/1075#issuecomment-7721592593).
+cutover. The site is in [open-control-docs](https://github.com/jscott3201/open-control-docs)
+since #1376, and a pull request here
+[builds the engine's section with it](../ci-and-the-gate.md#the-documentation-section); what this
+note says of the site's files and tests applies there. Follow the [confirmed archive, facade and correction policies](https://github.com/jscott3201/open-control-engine/issues/1075#issuecomment-7721592593).
 
 ## Migration acceptance matrix
 
@@ -19,7 +22,7 @@ and all transitive assets. Check it against the assembled site and extend it eac
 | Evidence and obstacle | Required proof before switching |
 | --- | --- |
 | `scripts/docs/stage.py` copies all docs, but its generated `SUMMARY.md` selects only 29 of 34 design notes at `ed0e3bfb`. | Replace the summary with a reviewed source → canonical route, aliases, title, section and status manifest. Require one canonical route per published source. Keep published historical designs browsable in a labelled archive. Review new notes before publication; drafts stay repository-only. Fail on missing, duplicate or unclassified sources. |
-| `website/src/content.config.ts` loads guide content. Engineering files have their own H1, tables, `rust,ignore` fences, SVGs and generated HTML entities. | Load canonical `.md` as Markdown, **not MDX**. Derive title metadata without duplicating the H1 or losing its ID. Keep MDX for authored guides. Compare rendered text, tables, fence language/ignore semantics, diagrams and alt text. Preserve staging ownership, path/symlink checks and `check_integrity.py`’s source-byte proof. |
+| The site's `src/content.config.ts` loads guide content. Engineering files have their own H1, tables, `rust,ignore` fences, SVGs and generated HTML entities. | Load canonical `.md` as Markdown, **not MDX**. Derive title metadata without duplicating the H1 or losing its ID. Keep MDX for authored guides. Compare rendered text, tables, fence language/ignore semantics, diagrams and alt text. Preserve staging ownership, path/symlink checks and `check_integrity.py`’s source-byte proof. |
 | `test_authority_literals.py` exercises actual mdBook helper expansion. No active include directives were found in the corpus. | Don’t add a generic include transform. Port literal, entity, link and sentinel fixtures to the real Astro build: helper-like text must stay inert, with no file reads, markup or extra links. Keep positive controls that detect changed output. Retain authority projection checks and the README fence ↔ compiled Quickstart guard. |
 | Staging rewrites `../` links to SHA blobs and unique source items to lines. `check_links.py` reads `book.toml` and skips absolute URLs. | Resolve parsed links relative to the source, never inside code. Map published Markdown and assets locally; preserve query/hash and use existing declaration resolution for repository links. Derive the prefix from one config. Crawl the assembled output including absolute same-site URLs; check fragments in the destination, with positive and negative controls. |
 | Guide routes use trailing slashes; old bookmarks target files. | Preserve **every live `docs/*.html` and `docs/design/*.html` URL**, including `docs/index.html`. Emit real HTML aliases from the same source, including `quickstart.html#embed-the-engine` and `404.html#document-not-found-404`. Preserve root `oce-title`, `choose-path`, `evidence-not-adjectives` and renamed heading IDs on meaningful sections. Test direct entry, refresh and no-script links. |
@@ -35,7 +38,8 @@ manifest: commit, tree, version, tools, locks, features and output digests. Pin 
 library revision and content ID and the upgrade-from version independently. Assert
 rendered links, commands and migration labels against those pins. **Every PR preview
 is unreleased**, even if the version already has a tag elsewhere. Use the tested merge
-SHA for links, detached checkout and `rev` pins. Run its Quickstart and a consumer;
+SHA for links, detached checkout and `rev` pins. Run its Quickstart; the consumer is
+a step [before each release](#before-each-release);
 validate proposed tag spelling without claiming an existing release.
 
 Build fresh public, locked, default-feature rustdoc for the supported entry point
@@ -44,12 +48,11 @@ Cargo metadata (PC-002); resolve supporting workspace types locally without prom
 support. Retain search and source assets.
 Never ship CI’s private-item docs or assume crates.io or docs.rs availability.
 
-`docs-pages.yml` misses `website/` and can publish on a matching `main` push before
-tagging. The development gate checks staged sources and runs browser coverage on
-website changes; [legacy rendering](../ci-and-the-gate.md) gates promotion and publication.
+`docs-pages.yml` can publish on a matching `main` push before tagging. The development gate checks
+staged sources and builds the section, browser coverage included; [legacy rendering](../ci-and-the-gate.md) gates promotion and publication.
 Keep classification, including Rust-consumed Markdown
-exceptions. Require read-only preview validation under `CI OK` for changes to either
-content tree, examples, API or builder, and on every promotion in `release-gate.yml`.
+exceptions. Require the read-only section build under `CI OK` for changes to either
+content tree, examples or API, and on every promotion in `release-gate.yml`.
 Keep cheap content checks always on; measure cold/warm assembly cost, cache dependencies only, pin actions,
 Node, browser and Rust, and review lockfile changes and advisories.
 
@@ -60,8 +63,7 @@ Run both renderers only during migration. Before retiring mdBook, port:
 * `scripts/authority_claims/test_check.py`’s staging rewrite, both workflow path
   filter assertions and mdBook stub; prove real gate failure propagation still holds.
 * `scripts/ci/test-classify-changes.sh`’s README reader → job → exact command table
-  for staging and evidence checks. Cover new website readers in its scan; require
-  always-on or README-lane jobs.
+  for staging and evidence checks; require always-on or README-lane jobs.
 
 After live acceptance remove obsolete staging, installer, cache and gate steps.
 Change PR gate first, then `.agents/gate.sh` with full proof; dispatch changed release
@@ -74,12 +76,16 @@ and `CONTRIBUTING.md`’s release checklist between changelog assembly and promo
 
 1. Reconcile changes since the last tag with user tasks, supported versions, installation,
    CLI/API examples, migrations, library pins and limitations. Remove premature claims.
-2. Regenerate all surfaces. Verify identity, links, CLI success/refusal/recovery, Quickstart
-   and standalone consumer outputs. Run the matrix, keyboard, accessibility, mobile and
-   desktop checks in both themes, including a genuine nested 404.
+2. Regenerate all surfaces. Verify identity, links, CLI success/refusal/recovery and Quickstart
+   output. The standalone consumer is a manual, blocking step of
+   [Cutting a release](../ci-and-the-gate.md#cutting-a-release), with its commands there: a project
+   outside the checkout builds against the candidate commit and gives the Quickstart's output. Run
+   the matrix, keyboard, accessibility, mobile and desktop checks in both themes, including a genuine nested 404.
 3. Attach manifest, run links, results, screenshots and independent technical and
-   content/UX reviews to the release PR. Repeat on tree changes. Require owner approval
-   and rehearse restoring the archived book-only deployment before first cutover.
+   content/UX reviews to the release PR. Repeat on tree changes. Require owner approval.
+   Restoring the archived book-only deployment has to be rehearsed before first cutover. The
+   rehearsal is no longer in this repository; its replacement is tracked in a follow-up issue,
+   which must be done before the site replaces the book.
 
 ## Publish and recover
 
@@ -91,7 +97,8 @@ recheck refs before deploying the single tested bundle. Only deployment gets Pag
 write and identity permissions. Never deploy a preview or development build.
 
 For the [legacy mdBook](https://github.com/jscott3201/open-control-engine/issues/1073#issuecomment-7757515111),
-a verified local or branch copy and restore rehearsal suffice.
+a verified local or branch copy and a restore rehearsal suffice. No such rehearsal exists
+at present: see step 3 of [Before each release](#before-each-release).
 
 Release maintainers retain every deployed Astro bundle, manifest and frozen legacy assets
 indefinitely in write-once, digest-addressed project object storage independent of CI

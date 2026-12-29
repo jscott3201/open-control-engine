@@ -26,7 +26,7 @@
 #                 byte-pin of its Quickstart against the compiled example
 #                 (crates/oce-api/tests/readme_quickstart.rs) and the executed Quickstart. The root
 #                 README.md alone sets neither `core` nor `leverage`: it is not engine input, and
-#                 every other reader runs always or on preview (test-classify-changes.sh holds
+#                 every other reader runs always (test-classify-changes.sh holds
 #                 that enumeration). Only the root file: crates/*/README.md is still `core` and
 #                 crates/leverage/**/README.md still `leverage`.
 #   gate_scripts  the gate's own definition changed: the gate script itself, the CI scripts,
@@ -34,8 +34,11 @@
 #                 a change runs the whole determinism lane. Informational since issue #502: no job
 #                 is gated on it (`gate (light)` was; release-gate.yml's `gate (full)` executes
 #                 .agents/gate.sh nightly instead).
-#   preview       guide, staging and public API inputs. Cover the whole workspace, including
-#                 leverage examples, manifests and fixtures, without widening Rust test lanes.
+#   section       the section lane (issue #1376): open-control-docs builds the engine's section of
+#                 the documentation site from the pull request. Any path under docs/, site/ or
+#                 scripts/docs/, and every change that is not docs-only: the section holds the
+#                 public Rust reference, and its pages name files of the whole repository. It
+#                 widens no Rust test lane. The other docs-only paths leave it out.
 #   docs_only     every path is a documentation path that no Rust test lane reads
 #                 (informational; nothing is gated on it). The root README.md is not one.
 #
@@ -73,9 +76,6 @@ is_docs_path() {
   is_test_read_doc "$path" && return 1
   [ "$path" = "$ROOT_README" ] && return 1
   case "$path" in
-    # Only inert development registrations. A deletion or symlink loses the
-    # exemption; preview also requires a regular file and exact corpus coverage.
-    website/src/drafts.json) [ -f "$path" ] && [ ! -L "$path" ]; return ;;
     docs/* | site/* | scripts/docs/* | changelog.d/*) return 0 ;;
     .agents/project-facts.md | .github/pull_request_template.md | .github/ISSUE_TEMPLATE/*) return 0 ;;
     */*) return 1 ;;
@@ -107,7 +107,7 @@ is_gate_script_path() {
 }
 
 emit() {
-  printf 'core=%s\nleverage=%s\nreadme=%s\ngate_scripts=%s\ndocs_only=%s\npreview=%s\ncadence=%s\n' \
+  printf 'core=%s\nleverage=%s\nreadme=%s\ngate_scripts=%s\ndocs_only=%s\nsection=%s\ncadence=%s\n' \
     "$1" "$2" "$3" "$4" "$5" "$6" "$7"
 }
 
@@ -125,7 +125,7 @@ leverage=false
 readme=false
 gate_scripts=false
 docs_only=true
-preview=false
+section=false
 cadence=false
 count=0
 
@@ -133,7 +133,7 @@ while IFS= read -r path || [ -n "$path" ]; do
   [ -n "$path" ] || continue
   count=$((count + 1))
   case "$path" in
-    docs/* | site/* | scripts/docs/* | website/src/drafts.json) preview=true ;;
+    docs/* | site/* | scripts/docs/*) section=true ;;
   esac
   if is_gate_script_path "$path"; then
     gate_scripts=true
@@ -167,5 +167,5 @@ if [ "$core" = true ]; then
   cadence=true
 fi
 
-[ "$docs_only" = false ] && preview=true
-emit "$core" "$leverage" "$readme" "$gate_scripts" "$docs_only" "$preview" "$cadence"
+[ "$docs_only" = false ] && section=true
+emit "$core" "$leverage" "$readme" "$gate_scripts" "$docs_only" "$section" "$cadence"

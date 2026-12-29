@@ -50,10 +50,8 @@
 #                                    #               again, so it is now the way to reproduce a
 #                                    #               red release cell on one host.
 #
-# FOUR FOCUSED MODES, each one cell and not a proof row:
+# THREE FOCUSED MODES, each one cell and not a proof row:
 #
-#   bash .agents/gate.sh preview     # preview     — clean production guide and public rustdoc;
-#                                    #               independent of the five nested Rust rows.
 #   bash .agents/gate.sh nostd       # nostd       — the bare-metal cell alone (pr-gate.yml's
 #                                    #               `no-std-build` job): the no_std core, the
 #                                    #               firmware image's build and size budget; light,
@@ -98,9 +96,12 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 MODE="${1:-light}"
 case "$MODE" in
-  docs | leverage | light | determinism | full | preview | nostd | qemu | roundtrip) ;;
+  docs | leverage | light | determinism | full | nostd | qemu | roundtrip) ;;
   *)
-    echo "usage: bash .agents/gate.sh [docs|leverage|light|determinism|full|preview|nostd|qemu|roundtrip]" >&2
+    if [ "$MODE" = preview ]; then
+      echo "preview is gone: section.mjs of https://github.com/jscott3201/open-control-docs builds the documentation section; docs/ci-and-the-gate.md#the-documentation-section has the command" >&2
+    fi
+    echo "usage: bash .agents/gate.sh [docs|leverage|light|determinism|full|nostd|qemu|roundtrip]" >&2
     exit 2
     ;;
 esac
@@ -275,10 +276,8 @@ blob_round_trip() {
 }
 
 # ── Focused modes: run one independent cell ──
-if [ "$MODE" = preview ] || [ "$MODE" = nostd ] || [ "$MODE" = qemu ] || [ "$MODE" = roundtrip ]; then
-  if [ "$MODE" = preview ]; then
-    step 'production guide and public Rust reference' bash scripts/ci/verify-preview.sh "$(git rev-parse HEAD)"
-  elif [ "$MODE" = nostd ]; then
+if [ "$MODE" = nostd ] || [ "$MODE" = qemu ] || [ "$MODE" = roundtrip ]; then
+  if [ "$MODE" = nostd ]; then
     bare_metal_cell
   elif [ "$MODE" = roundtrip ]; then
     blob_round_trip
@@ -316,7 +315,7 @@ fi
 # README.md.
 engine_lane() { [ "$MODE" = light ] || [ "$MODE" = determinism ] || [ "$MODE" = full ]; }
 # The leverage lane and the README lane: the two jobs that compile without the engine lane.
-# `docs` skips them. The independent preview job can still build public rustdoc.
+# `docs` skips them.
 compiled_lanes() { [ "$MODE" != docs ]; }
 # The release-codegen steps (issue #545): the determinism subset and the strict-bit step under
 # `--cargo-profile release`. pr-gate.yml runs both in native cells on every determinism-lane PR
@@ -688,7 +687,6 @@ proof_row_report() {
   echo '    touches as well: cargo nextest run -p <crate> --locked --profile ci --no-tests=fail'
 }
 proof_row_report
-echo '  · production guide and public rustdoc are a separate check: `bash .agents/gate.sh preview`.'
 
 cat <<'COVERAGE'
 
@@ -709,6 +707,11 @@ NOT COVERED BY THIS SCRIPT — a green run here does not prove these pass:
     cells on every PR (both architectures, debug and release codegen), two
     capture processes each, then the eight-capture comparison. Local
     synthetic controls and macOS observations are NOT native Linux evidence.
+  · the documentation section (`docs-section`, per PR for docs/, site/,
+    scripts/docs/ and every change that is not docs-only, and nightly): the
+    site around the pages is open-control-docs, and its `section.mjs` runs
+    the same build here. docs/ci-and-the-gate.md, "The documentation
+    section", has the command.
   · the macOS arm64 platform cell (per PR) and the Windows platform cell
     (merge-gate.yml, after each merge): they need those OSes; CI only.
   · executing the firmware images on their targets. `light`, `determinism`
@@ -745,7 +748,9 @@ if [ "$MODE" = docs ]; then
   cat <<'DOCS'
   · anything that compiles: the leverage lane, the README lane (the
     Quickstart byte-pin and its execution) and the engine lane. A `docs` run
-    mirrors a docs-only PR, which compiles nothing in CI either. If a path
+    mirrors the always-on jobs of a docs-only PR. CI compiles one thing more
+    for a change in docs/, site/ or scripts/docs/: the public Rust reference,
+    in the documentation section (above). If a path
     outside the documentation changed, or documentation a test reads
     (scripts/ci/classify-changes.sh lists it), run the mode
     `bash scripts/ci/proof-row.sh` names.
