@@ -118,6 +118,75 @@ fn the_time_of_a_frame_on_a_held_value_hides_a_dead_subscription() {
     }
 }
 
+/// The tracker of the frames that stands beside those of the inputs: the time of each accepted frame
+/// is a sighting. Returns the flags.
+fn tracked_frames(rig: &mut Rig, times: &[f64]) -> Vec<bool> {
+    let mut flags = Vec::new();
+    for &time in times {
+        flags.push(rig.frame(time));
+        assert_eq!(rig.last_frame_time, Some(time), "the engine accepts it");
+        rig.tracker.sighted(time).unwrap();
+    }
+    flags
+}
+
+#[test]
+fn a_tracker_of_the_frames_shows_a_stall_that_the_notifications_hide() {
+    let mut input = reported(180.0);
+    let mut frames = reported(180.0);
+    input.tracker.sighted(0.0).unwrap();
+    // The first frame of the new tracker has no accepted frame to be measured from.
+    assert!(input.frame(0.0));
+    assert_eq!(tracked_frames(&mut frames, &[0.0, 60.0]), [false, true]);
+    // The notifications go on every minute. No frame runs from 60 s to 600 s.
+    for minute in 1..=10 {
+        input.tracker.sighted(60.0 * f64::from(minute)).unwrap();
+    }
+    // The input's own flag, and that of the frames: false at the first frame and at the next one.
+    let after = [600.0, 660.0, 720.0];
+    assert!(input.frame(after[0]));
+    assert_eq!(tracked_frames(&mut frames, &after), [false, false, true]);
+    // Seeded from the tracker that it replaces, a new one has no false first frame.
+    let mut seeded = reported_from(780.0, 180.0);
+    seeded
+        .tracker
+        .sighted(frames.tracker.last_sighting().unwrap())
+        .unwrap();
+    assert_eq!(tracked_frames(&mut seeded, &[780.0, 840.0]), [true; 2]);
+}
+
+#[test]
+fn a_tracker_of_the_frames_accepts_a_dropped_frame_up_to_the_gap() {
+    // The frame due at 120 s is dropped, which leaves 120 s between two accepted frames.
+    let mut frames = reported(180.0);
+    assert_eq!(
+        tracked_frames(&mut frames, &[0.0, 60.0, 180.0, 240.0]),
+        [false, true, true, true]
+    );
+    // Exactly the gap after the last accepted frame, and the next time after that.
+    for (time, flag) in [(420.0, true), (420.0_f64.next_up(), false)] {
+        let mut frames = reported(180.0);
+        assert_eq!(
+            tracked_frames(&mut frames, &[0.0, 60.0, 240.0, time])[2..],
+            [true, flag]
+        );
+    }
+}
+
+#[test]
+fn a_polled_input_shows_a_stall_for_certain_only_where_it_is_polled_for_the_frame() {
+    // Frames at 0 s and 200 s under a gap of 180 s. The reading of the second is as old as it says.
+    for (age, flag) in [(0.0, false), (19.0, false), (20.0, true), (50.0, true)] {
+        let mut polls = reported(180.0);
+        assert!(polled(&mut polls, Some(0.0), 0.0));
+        assert_eq!(polled(&mut polls, Some(200.0 - age), 200.0), flag, "{age}");
+    }
+    // A lost poll at the first frame after the stall does not hide it.
+    let mut lost = reported(180.0);
+    assert!(polled(&mut lost, Some(0.0), 0.0));
+    assert!(!polled(&mut lost, None, 200.0));
+}
+
 #[test]
 fn sightings_that_come_while_the_frames_stall_do_not_show_the_stall() {
     // Notifications and re-reads go on every minute. No frame runs from 0 s to 600 s.
@@ -131,8 +200,8 @@ fn sightings_that_come_while_the_frames_stall_do_not_show_the_stall() {
 }
 
 /// A check with an allowance of 15 s, and a clock that loses `lost` seconds after a sighting at
-/// 100 s. The next frame reads 160 s. Returns its flag.
-fn flag_after_a_loss(gap: f64, lost: i128, seeded: bool) -> bool {
+/// 100 s. The next frame reads `frame` seconds. Returns its flag.
+fn flag_after_a_loss(gap: f64, lost: i128, frame: i32, seeded: bool) -> bool {
     let mut rig = reported_from(60.0, gap);
     if seeded {
         // The engine was replaced: the old tracker's sighting is all that the new one has.
@@ -145,20 +214,23 @@ fn flag_after_a_loss(gap: f64, lost: i128, seeded: bool) -> bool {
     }
     let mut check = ClockCheck::new(15 * SECOND as u64);
     assert!(!check.lost_time(100 * SECOND, 0));
-    if check.lost_time(160 * SECOND, (60 + lost) * SECOND) {
+    let read = i128::from(frame);
+    if check.lost_time(read * SECOND, (read - 100 + lost) * SECOND) {
         rig.tracker.report(Break::ClockStep);
     }
-    rig.frame(160.0)
+    rig.frame(f64::from(frame))
 }
 
 #[test]
 fn a_loss_within_the_allowance_is_silence_that_a_maximum_gap_does_not_count() {
     for seeded in [false, true] {
         // 75 s of silence read as 60 s. One second more is found.
-        assert!(flag_after_a_loss(60.0, 15, seeded));
-        assert!(!flag_after_a_loss(60.0, 16, seeded));
-        // Declared smaller by the allowance, the gap holds a rule to its minute.
-        assert!(!flag_after_a_loss(45.0, 15, seeded));
+        assert!(flag_after_a_loss(60.0, 15, 160, seeded));
+        assert!(!flag_after_a_loss(60.0, 16, 160, seeded));
+        // Declared smaller by the allowance, the gap ends at a true silence of 60 s: the frame that
+        // reads 145 s comes 60 s after the sighting, and the one that reads 146 s comes 61 s after.
+        assert!(flag_after_a_loss(45.0, 15, 145, seeded));
+        assert!(!flag_after_a_loss(45.0, 15, 146, seeded));
     }
 }
 
@@ -173,8 +245,11 @@ fn a_step_back_is_no_regression_until_the_new_engine_has_run_a_frame() {
     let mut seeded = reported(180.0);
     seeded.tracker.sighted(0.0).unwrap();
     assert!(seeded.frame(50.0));
+    // From its first accepted frame on, it finds one.
+    assert!(!seeded.frame(40.0));
     // A frame before the sighting is still found.
     let mut earlier = reported_from(-60.0, 180.0);
     earlier.tracker.sighted(0.0).unwrap();
-    assert!(!earlier.frame(-10.0));
+    let verdict = earlier.verdict(-10.0).unwrap();
+    assert!(!verdict.continuous && verdict.breaks.contains(Break::ClockStep));
 }

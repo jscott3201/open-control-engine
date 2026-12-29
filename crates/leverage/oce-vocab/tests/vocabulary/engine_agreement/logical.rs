@@ -296,14 +296,16 @@ fn a_period_below_the_hold_limit_is_replaced() {
         pulse,
         "from 2 to 2.02 times minTruFalHol it is raised without one",
     );
-    claim(pulse, "a load refuses a period of 0 or less");
-    // A hold of 1 s gives a period of 2.02 s in every case, and half of it is on.
-    for (period, warns) in [
-        (-1.0, true),
-        (0.0, true),
-        (1.0, true),
-        (2.0, false),
-        (2.01, false),
+    claim(pulse, "a load refuses a period below 1e-35 s");
+    // A hold of 1 s gives a period of 2.02 s, or the given one where that is longer. Half of it is on.
+    for (period, used, warns) in [
+        (-1.0, 2.02, true),
+        (0.0, 2.02, true),
+        (1.0, 2.02, true),
+        (2.0, 2.02, false),
+        (2.01, 2.02, false),
+        (2.03, 2.03, false),
+        (3.0, 3.0, false),
     ] {
         let params = [("period", real(period)), ("minTruFalHol", real(1.0))];
         let mut engine = Engine::new();
@@ -316,21 +318,24 @@ fn a_period_below_the_hold_limit_is_replaced() {
             .filter_map(|finding| finding.replaced())
             .map(|value| (value.given(), value.used()))
             .collect();
-        let want = if warns { vec![(period, 2.02)] } else { vec![] };
+        let want = if warns { vec![(period, used)] } else { vec![] };
         assert_eq!(replaced, want, "period {period}");
         for (t, y) in [
             (0.0, true),
-            (1.0, true),
-            (1.015, false),
-            (2.01, false),
-            (2.025, true),
+            (used / 2.0 - 0.002, true),
+            (used / 2.0 + 0.002, false),
+            (used - 0.002, false),
+            (used + 0.002, true),
         ] {
             assert_boolean(&frame(&mut engine, t, &[("u", real(0.5))], "y"), y);
         }
     }
     // Left out, the hold follows the period, and has a minimum of its own.
-    let _ = loaded(pulse, &[("period", real(1.0))]);
-    for period in [0.0, -1.0] {
+    let smallest = 1e-35_f64;
+    for period in [smallest, 1.0] {
+        let _ = loaded(pulse, &[("period", real(period))]);
+    }
+    for period in [smallest.next_down(), 0.0, -1.0] {
         let params = [("period", real(period))];
         assert!(
             matches!(

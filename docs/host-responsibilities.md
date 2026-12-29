@@ -511,7 +511,7 @@ whatever the times say.
 | Cause | How it shows |
 | --- | --- |
 | Missed poll, no frame ran | An empty window between two accepted frames. Under a maximum gap, only if the gap is exceeded; report `Refused` to read false without waiting. |
-| Missed poll, the frame ran on a held or default value | Not in the times: duty 4. For a rule that states [the longest gap it accepts](#a-rule-that-states-the-longest-gap-it-accepts), a silence longer than that gap. |
+| Missed poll, the frame ran on a held or default value | Not in the times: duty 4. For a frame on the held value, under a rule that states [the longest gap it accepts](#a-rule-that-states-the-longest-gap-it-accepts), a silence longer than that gap. |
 | Lapsed subscription | Not in the times under a cadence: duty 4. Under reported sightings, a silence longer than the gap. |
 | Clock step backwards | A time before one the tracker holds. A step that no such time shows: duty 1. |
 | Restart or restore | A new tracker over an engine that holds a frame. Under a tracker that lives on: duty 3. |
@@ -525,7 +525,7 @@ true without the duty, on a 60 s cadence at the quarter unless it says otherwise
 | 1 | Reports `ClockStep` whenever its clock loses time while it runs: a step back, a stop, or a wrong reading ahead that is corrected later. It checks **the very reading that stamps the frame** against a second clock ([below](#which-clocks-keep-time)). Comparing a reading with the previous one is not enough. | Frame at 60. The frame due at 120 is lost while the clock loses a minute. The next one reads 120: true. |
 | 2 | Runs its timer on the clock that stamps the frames when its jitter is not below `T/2 - J`; at `Tolerance::Half` every host must. A host that starts a free-running timer again declares its cadence again, with a new tracker. | At the half: frames at 0 and 60, a restart, frames at 151 (false) and 211 (true). The one due at 271 is dropped, and the next, at 329, reads true. |
 | 3 | Reports `Restore` whenever it restores the engine under a tracker that keeps running, also when it puts back state words alone. | Frames at 0 and 60, saved. The clock loses 120 s, and the frame due at 180 reads 60 again: false. The saved state comes back, whose last time is also 60. The next frame reads 120: true. |
-| 4 | Reports `MissedPoll` or `LapsedSubscription` before **every** frame that runs on a held or stale value, not once. An input that arrives by change of value is held by design: it gets its own tracker with reported sightings. **One exception:** for a rule that states [the longest gap it accepts](#a-rule-that-states-the-longest-gap-it-accepts), a lost poll is not reported as `MissedPoll`. | The poll fails at 60 and at 120, reported at 60 only: 120 reads true. |
+| 4 | Reports `MissedPoll` or `LapsedSubscription` before **every** frame that runs on a held or stale value, not once. An input that arrives by change of value is held by design: it gets its own tracker with reported sightings. **One exception:** for a rule that states [the longest gap it accepts](#a-rule-that-states-the-longest-gap-it-accepts), a lost poll whose frame runs on the last value is not reported as `MissedPoll`. | The poll fails at 60 and at 120, reported at 60 only: 120 reads true. |
 | 5 | Keeps the order of a frame (below): nothing else touches the engine from the marks to the `accept`. | A restore or a re-seed between the marks and the execution is never detected, at that frame or at any later one. |
 | 6 | After a re-anchor inside a frame, takes the marks and the verdict again before it submits the frame again. The re-anchor call does not exist yet (issue #1167). | The frame submitted again unchanged carries the first verdict's true across the interval nobody evaluated. |
 | 7 | Calls `accept` only for a frame the engine accepted, and for every such frame. | At a new time the marks show the mistake. At a time equal to the last one nothing does, and the pending causes are gone. |
@@ -656,38 +656,61 @@ step.
 ### A rule that states the longest gap it accepts
 
 The card of a rule can state the longest gap between two readings that the rule accepts. For such a
-rule a tracker of the frames beside the reported one is stricter than it has to be: one dropped frame
-breaks the flag, although no reading was missed for longer than the gap. Use the recipe below. The
-advice above stays for a rule that needs every scheduled frame. The library's design note says
+rule the frames' own tracker, on a `Cadence` or on `MaxGap::frames`, is stricter than it has to be: one
+dropped frame breaks the flag, although no reading was missed for longer than the gap. Use the recipe
+below. The advice above to take the frames' own tracker into the flag stays only for a rule that needs
+every scheduled frame; the clock-check allowance and the seeding of a new tracker apply here too. The
+library's design note says
 [which rules state a gap and how it is worked out](https://github.com/jscott3201/open-control-library/blob/development/docs/design/event-counters-v2.md#the-longest-gap).
+
+For every input, polled or not:
+
+- **One `FrameContinuity` on `MaxGap::reported(start, gap)` for each input**, with the longest gap of
+  the rule, less the allowance of the [clock check](#which-clocks-keep-time) where the host has one.
+  This is the declared gap below. The flag is true when all the trackers read true.
+- **Report a refused frame that you do not run again as `Refused`, to every tracker.** A tracker may
+  have been given a reading for that frame, and no accepted frame used it.
+- **The other [duties](#the-causes-and-the-hosts-duties) stay**, with the one exception for a lost poll
+  that comes next.
 
 For an input that the host polls:
 
-- **One `FrameContinuity` on `MaxGap::reported(start, gap)` for each input**, with the longest gap of
-  the rule. The flag is true when the trackers of all the inputs read true.
 - **Before the verdict of a frame, give `sighted` the time of the reading that this frame uses, and
   only when the reading is new.** A value polled for the frame carries the frame's own time.
-- **No tracker of the frames.** While the frames stall no frame uses a reading, so there is no
-  sighting, and the next one shows the gap.
 - **Do not report a lost poll as `MissedPoll`.** Run the frame on the last value, never on a default:
   the gap measures the loss. A report makes the next frame read false, which can reset the rule at
-  every lost poll. This is the exception to [duty 4](#the-causes-and-the-hosts-duties). The other
-  duties stay.
-- **Report a refused frame that you do not run again as `Refused`.** Its reading was given to the
-  tracker, and no accepted frame used it.
-- **Choose both periods from the gap, with some margin.** Where polls and frames run on separate
-  timers, one lost poll gives a gap of up to one frame period plus two poll periods, and jitter adds
-  to that. Fast polls alone do not help: with polls every 30 s and frames every 300 s, the readings
-  that frames use are still about 300 s apart.
+  every lost poll. This is the exception to [duty 4](#the-causes-and-the-hosts-duties).
+- **No tracker of the frames, where every input of the rule is polled.** While the frames stall no
+  frame uses a reading, so there is no sighting, and the next one shows the gap.
+- **Choose both periods from the declared gap, with some margin.** Where polls and frames run on
+  separate timers, one lost poll gives a gap of up to one frame period plus two poll periods, and
+  jitter adds to that. Fast polls alone do not help: with polls every 30 s and frames every 300 s, the
+  readings that frames use are still about 300 s apart.
 
 For a value that arrives only on a change, give `sighted` the time of each notification and of each
-re-read that got an answer. A re-read that differs from the held value counts as well, and its value
-replaces the held one. A re-read without an answer, and a reading that arrived too late to be used,
+re-read that was answered with the value. Read the value again at least once in each declared gap. A
+re-read that differs from the held value counts as well, and its value replaces the held one. A
+re-read without an answer, or answered with an error, and a reading that arrived too late to be used,
 give no sighting. Never give the time of a frame for a value that is only held. Where the frames run
-behind the clock, give each sighting before the verdict of the first frame at or after its time, not
-when it arrives: a sighting later than the next frame counts as a clock step.
+behind the clock, give each sighting after the verdicts of the frames before its time and before that
+of the first frame at or after it, in the order of their times: a sighting later than the next frame
+counts as a clock step.
 
-Such sightings can go on while the frames stall, and then they do not show the stall.
+**Where an input of the rule arrives only on a change, the host must also track the frames.**
+Notifications and re-reads can go on while the frames stall, and then they do not show the stall: a
+value that changed and changed back in that time reached no frame.
+
+- **Keep one more `FrameContinuity` on `MaxGap::reported(start, gap)`**, with the same declared gap, and
+  take its verdict into the flag. Each time the engine has accepted a frame, give this tracker the
+  time of that frame with `sighted`. It is a tracker of the frames, not of a value, so this does not
+  touch the rule that a held value never gets the time of a frame.
+- **What it does.** One dropped frame within the gap keeps the flag true. After a stall longer than the
+  gap, the next frame reads false, and so does the one after it. The first frame of a new tracker
+  reads false too, unless the host seeds it from the tracker that it replaces.
+- **When a polled input stands in for it.** If another input of the rule is polled for each frame, so
+  that its reading carries the frame's own time, the tracker of that input shows the stall already.
+  If its polls run on a timer of their own, it can miss a stall that is longer than the gap by no
+  more than the age of the reading. Then keep the tracker of the frames.
 
 ### Which clocks keep time
 

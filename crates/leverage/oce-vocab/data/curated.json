@@ -872,7 +872,7 @@
           "evidence": "Pinned Logical/VariablePulse.mo and crates/oce-blocks/src/logical_variable_pulse.rs; engine_agreement::logical::a_period_below_the_hold_limit_is_replaced",
           "kind": "pitfall",
           "subject": "minTruFalHol",
-          "text": "The block pulses with the larger of period and 2.02 * minTruFalHol. A period below 2 * minTruFalHol, also 0 or less, draws a warning with both periods; from 2 to 2.02 times minTruFalHol it is raised without one. Left out, minTruFalHol is 0.01 * period, and a load refuses a period of 0 or less."
+          "text": "The block pulses with the larger of period and 2.02 * minTruFalHol. A period below 2 * minTruFalHol, also 0 or less, draws a warning with both periods; from 2 to 2.02 times minTruFalHol it is raised without one. Left out, minTruFalHol is 0.01 * period, and a load refuses a period below 1e-35 s."
         }
       ]
     },
