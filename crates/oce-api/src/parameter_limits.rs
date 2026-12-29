@@ -12,7 +12,7 @@ use oce_blocks::{DefaultSource, PARAM_LIMITS, ParamLimits, class_parameters};
 use crate::CatalogRule;
 use crate::catalog_adapter::RuleAdapter;
 
-/// What a load and a parameter change hold one class to, beside its [`crate::CatalogEntry::param_rules`].
+/// The limits of one class that are not in its [`crate::CatalogEntry::param_rules`].
 ///
 /// ```compile_fail,E0639
 /// use oce_api::ParameterLimits;
@@ -58,14 +58,17 @@ pub struct WorkedOutLimit {
     pub formula: &'static str,
 }
 
-/// Every limit that a load and a parameter change enforce beside the catalog's rules, at most one
-/// row for each class.
+/// The limits of single classes that a load and a parameter change enforce beside the catalog's
+/// rules, at most one row for each class.
 ///
 /// **These limits are not part of the catalog.** [`crate::catalog()`], [`crate::CATALOG_JSON`] and
 /// the tag of [`crate::catalog_content_id`] do not hold them, so a row can be added without moving
 /// the tag, a content id or a class signature. Two engines with one catalog tag can therefore
 /// differ in the values that they refuse; compare this list too where that matters. A class
 /// without a row has no such limit. [`crate::ParamAttrs`] has the bounds of both lists.
+///
+/// Some checks of a load are in neither list: that a value is finite, that an Integer on a Real
+/// parameter is exact, the size of the whole model, and the start of a run in Checked execution.
 ///
 /// The first call allocates the rows once. It reads no engine and is never called by a tick.
 ///
@@ -81,8 +84,8 @@ pub struct WorkedOutLimit {
 ///
 /// # Panics
 ///
-/// If a row of the engine's table names a parameter that its class does not work out. The engine's
-/// tests refuse such a table.
+/// Never with the table that the engine has. A row that names a parameter which its class does not work
+/// out would panic at the first call, and a test of this crate reads every row.
 #[must_use]
 pub fn parameter_limits() -> &'static [ParameterLimits] {
     static LIMITS: OnceLock<Vec<ParameterLimits>> = OnceLock::new();

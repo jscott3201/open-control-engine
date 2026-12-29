@@ -59,7 +59,7 @@ impl ParamLimits {
 }
 
 /// The one limit of the four comparison blocks: a hysteresis of zero or more (issue #1344).
-/// `-0.0 >= 0` holds in the source as it does here, so `-0.0` is inside the limit.
+/// `-0.0` is inside it, because `-0.0 >= 0` is true.
 const HYSTERESIS_NOT_NEGATIVE: &[ParamRule] = &[ParamRule::RealGreaterOrEqual {
     name: "h",
     min: 0.0,
@@ -72,7 +72,9 @@ pub const PARAM_LIMITS: &[ParamLimits] = &[
     // a `period` of zero or below is refused there (issue #1343).
     ParamLimits::new("CDL.Logical.VariablePulse", &[], &["minTruFalHol"]),
     // `Greater.mo`, `GreaterThreshold.mo`, `Less.mo` and `LessThreshold.mo` declare `h` with
-    // `final min=0` and assert `h >= 0`. It is 0 where a model leaves it out.
+    // `final min=0`, which is what the rows hold a model to. Their assertion of `h >= 0` is in the
+    // inner block that exists only at `h >= 1E-10`, so it never sees a negative `h`. It is 0 where a
+    // model leaves it out.
     ParamLimits::new("CDL.Reals.Greater", HYSTERESIS_NOT_NEGATIVE, &[]),
     ParamLimits::new("CDL.Reals.GreaterThreshold", HYSTERESIS_NOT_NEGATIVE, &[]),
     ParamLimits::new("CDL.Reals.Less", HYSTERESIS_NOT_NEGATIVE, &[]),

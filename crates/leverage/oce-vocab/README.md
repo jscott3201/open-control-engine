@@ -216,8 +216,8 @@ These are engine frame observations, not continuous-time simulations.
 The pinned `GreaterThreshold` and `LessThreshold` declarations require
 nonnegative `h` and enable hysteresis at `h >= 1e-10`. The engine enables
 it for any positive `h`: at `5e-11`, returning to the threshold after a
-true frame keeps the output true. A load refuses a negative `h`, as the
-source does. Zero, of either sign, gives the memoryless comparison.
+true frame keeps the output true. A load refuses a negative `h`, which the
+declared `final min=0` excludes. Zero, of either sign, gives the memoryless comparison.
 
 The [Routing cases](tests/vocabulary/engine_agreement/routing.rs) distinguish
 configuration errors from runtime warnings for Boolean, Integer and Real signals.
@@ -304,14 +304,33 @@ there; issue #879). A Real bound is spelled as Rust prints the `f64`, which
 reads back to the same bits. The twelve rule kinds about a value's type (`Required`, `Boolean`,
 `Real`, `EnumMembers`), an array's shape (`IntegerArrayElements`, `RealArrayElements`,
 `BooleanArrayElements`, `RealMatrixElements`, `TimeTableMatrix`, `TimeTableOffset`) and port
-structure (`Structural`, `StructuralArrayElements`) render nothing: the type, the default, the
-template name (`k_<i>`) and the resolved ports say that. Ports have no range: the catalog has no
-rule about a port's value.
+structure (`Structural`, `StructuralArrayElements`) render nothing. The type, the default, the
+template name (`k_<i>`) and the resolved ports show most of what they ask for. Ports have no range:
+the catalog has no rule about a port's value.
+
+**So no line does not mean that a load accepts every value.** These checks refuse a value and give no
+line:
+
+- its type: a value that cannot be read or is of another type, an unknown enumeration member, an Integer
+  above 2^53 in magnitude on a Real parameter;
+- a value that is not finite, given or worked out (`RealFinite` and `RealFiniteGreaterThan` do give a
+  line);
+- the shape of an array or a matrix: an element outside its length, a cell left out, too many
+  cells, or a time table of one column;
+- the cells of a time table: times that decrease or do not fit `timeScale`, `period` or
+  `extrapolation`; in an Integer or Boolean table also a first time other than 0, and an output cell
+  that is no Integer, or no 0 or 1;
+- the start in Checked execution, which is the default: a `MultiMax` or `MultiMin` with `nin` 0, and
+  values from which a block works out a start state that is not finite;
+- the size of the whole model, which a large array or table can exceed.
+
+The warning `stage-zero-hold`, about a `holdDuration` of 0, gives no line either.
 
 Every `CatalogRule` is named in one total `match`, so a new rule kind does not compile until it
 is rendered or listed with the twelve. `tests/vocabulary/ranges.rs` pins one catalog example per
 kind and checks every kind of line against the engine at its boundary: `class_ports` accepts the
 bound and refuses the next `f64` past it, and a load warns exactly where a `warns` line says.
+It also pins refusals that give no line, a time table with decreasing times among them.
 105 of the 187 parameters have a range. `oce-cli`'s `tests/enforced_limits.rs` holds every row of
 `parameter_limits()` to a load.
 

@@ -2,8 +2,10 @@
 //! (issue #1344).
 //!
 //! `Greater.mo`, `GreaterThreshold.mo`, `Less.mo` and `LessThreshold.mo` declare `h` with
-//! `final min=0` and assert `h >= 0`. Before, the engine loaded a negative value without a finding
-//! and ran the block as if `h` were 0, so its output switched at every crossing.
+//! `final min=0`, and a load refuses what that declaration excludes. (Their assertion of `h >= 0`
+//! is in the inner block that exists only at `h >= 1E-10`, so it never sees a negative `h`.)
+//! Before, the engine loaded a negative value without a finding and ran the block as if `h` were
+//! 0, so its output switched at every crossing.
 //!
 //! | Path | `h` below 0 | NaN or infinite |
 //! | --- | --- | --- |
@@ -13,11 +15,13 @@
 //! | `Engine::set_param`, `Engine::set_params` | the finding of a load, in `OcError::ParamRange` and under `ParamRefusalCause::Range` | the same two, with `non-finite-parameter` |
 //! | A compiled program | accepted, and the block runs as with 0 | `BlobError::NonFiniteParameter` |
 //!
-//! No engine writes a program with such a value, because the model it comes from does not load; the
-//! programs here are assembled in the test.
+//! A compiled program is not held to the limits (the trust model in `docs/compiled-schedule-blob.md`).
+//! One written by a build before this limit can carry a negative `h`, and its block runs without
+//! memory, as it did there. A build of the same engine version reads it; any other version refuses it
+//! with `BlobError::EngineVersionMismatch`. The programs here are assembled in the test.
 //!
-//! **`-0.0` is allowed.** The source asks for `h >= 0`, and `-0.0 >= 0` is true. The block runs as
-//! with 0, and the value keeps its sign bit where it is read back.
+//! **`-0.0` is allowed.** The source declares a minimum of 0, and `-0.0 >= 0` is true. The block
+//! runs as with 0, and the value keeps its sign bit where it is read back.
 //!
 //! The limit is in `oce_blocks::PARAM_LIMITS` and not in the class rules, so no content id, class
 //! signature or catalog tag moved with it. The pins of all classes (`blob_goldens.rs`,

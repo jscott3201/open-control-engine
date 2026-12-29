@@ -107,8 +107,9 @@ links:
 ```
 
 Under each parameter and port: its description, then the declared `unit` and `quantity` where
-the CDL source declares one, then (parameters only) `range:` with the limits that a load enforces
-on the value, joined by `; `. A section with nothing in it prints `(none)`. Lines are never wrapped.
+the CDL source declares one, then (parameters only) `range:` with the bounds and relations that a
+load enforces on the value, joined by `; `. Not every check gives a line: the key `range` below says
+which do not. A section with nothing in it prints `(none)`. Lines are never wrapped.
 
 **Warning findings.** Every finding of `validate` is an error but one: stage 2 reports the
 engine's `stage-zero-hold` (a `CDL.Integers.Stage` at `holdDuration = 0`, which CDL admits, whose
@@ -886,13 +887,28 @@ from the facade's catalog; the meanings come from the block vocabulary
   source declares, in Modelica spelling (`s`, `K`, `1`; `Time`). `unit` and `quantity` are `""`
   where the source declares none, which is most ports. A port's text is its connector's: `u_1`,
   `u_2` and `u_3` of a `MultiSum` all carry the vector connector `u`'s.
-- **`range`** is a list of strings, one per limit that a load enforces on the parameter's value,
-  `[]` when there is none: a bound (`Ti >= 1e-13`), a relation, listed for both parameters
-  (`uLow <= uHigh`), a relation the engine only warns about (`uLow == uHigh warns`; `validate`
-  reports every such warning as an error) and an element bound (`1 <= extract_<i> <= nin`). It
-  is rendered from the engine's own rules on every run, never read from the vocabulary's data, so
-  it cannot drift from the rules that a load enforces. Ports have no `range`: the engine has no
-  rule about a port's value.
+- **`range`** is a list of strings, one per bound or relation that a load enforces on the
+  parameter's value, `[]` when there is none: a bound (`Ti >= 1e-13`), a relation, listed for both
+  parameters (`uLow <= uHigh`), a relation the engine only warns about (`uLow == uHigh warns`;
+  `validate` reports every such warning as an error) and an element bound
+  (`1 <= extract_<i> <= nin`). It is rendered from the engine's own rules on every run, never read
+  from the vocabulary's data, so a line cannot drift from the rule that a load enforces. Ports have
+  no `range`: the engine has no rule about a port's value.
+- **An empty `range` does not mean that a load accepts every value.** These checks refuse a value and
+  give no line, for a parameter with lines too:
+  - its type: a value that cannot be read or is of another type, an unknown enumeration member, an
+    Integer above 2^53 in magnitude on a Real parameter;
+  - a value that is not finite, given or worked out (a few parameters have a line that says so);
+  - the shape of an array or a matrix: an element outside its length, a cell left out, too many
+    cells, or a time table of one column;
+  - the cells of a time table: times that decrease or do not fit `timeScale`, `period` or
+    `extrapolation`; in an Integer or Boolean table also a first time other than 0, and an output cell
+    that is no Integer, or no 0 or 1;
+  - the start in Checked execution, which is the default: a `MultiMax` or `MultiMin` with `nin` 0, and
+    values from which a block works out a start state that is not finite;
+  - the size of the whole model, which a large array or table can exceed.
+
+  The warning `stage-zero-hold`, about a `holdDuration` of 0, gives no line either.
 - **`(not part of the catalog tag)`** ends a line of `range` about a limit that a load enforces
   beside the catalog's rules: `h >= 0.0 (not part of the catalog tag)`. Two engines with the same
   catalog tag can differ in these limits, so compare the lines too where that matters. Such a line

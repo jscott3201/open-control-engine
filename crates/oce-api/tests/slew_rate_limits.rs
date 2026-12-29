@@ -14,7 +14,9 @@
 //! | `Engine::set_param`, `Engine::set_params` | `OcError::ParamRange` | `OcError::ParamRange` |
 //! | A compiled program | accepted, and the block runs on the limit | `BlobError::NonFiniteParameter` |
 //!
-//! No engine writes a program with such a value, because the model it comes from does not load; the
+//! A compiled program is not held to the limits (the trust model in `docs/compiled-schedule-blob.md`).
+//! One written by a build before these limits can carry a value outside them. A build of the same
+//! engine version reads it; any other version refuses it with `BlobError::EngineVersionMismatch`. The
 //! programs here are assembled in the test.
 //!
 //! A `Td` that the model leaves out takes a multiple of `raisingSlewRate`, and for `LimitSlewRate`

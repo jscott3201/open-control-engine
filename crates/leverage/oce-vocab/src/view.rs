@@ -93,10 +93,11 @@ pub struct ParameterVocab<'a> {
     pub unit: &'a str,
     /// The declared Modelica quantity, or `""`.
     pub quantity: &'a str,
-    /// The constraints that a load places on the value, one line each, in rule order
-    /// (`uLow <= uHigh`, `uLow == uHigh warns`); empty when there is none. Rendered from
-    /// `oce_api::catalog()` and `oce_api::parameter_limits()` when the view is built
-    /// ([`crate::parameter_range`]), never stored.
+    /// The bounds and relations that a load enforces on the value, one line each, in rule order
+    /// (`uLow <= uHigh`, `uLow == uHigh warns`); empty when there is none. A load can refuse a value
+    /// without a line, for its type, an array's shape or the cells of a time table, for example:
+    /// [`crate::parameter_range`] lists these checks. Rendered from `oce_api::catalog()` and
+    /// `oce_api::parameter_limits()` when the view is built, never stored.
     pub range: Vec<String>,
 }
 

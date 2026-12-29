@@ -6,8 +6,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use oce_api::{
-    CatalogRule, ClassPortsError, DiagCode, Engine, Value, catalog, class_ports, enumeration_types,
-    parameter_limits,
+    CatalogRule, ClassPortsError, DiagCode, Engine, OcError, Value, catalog, class_ports,
+    enumeration_types, parameter_limits,
 };
 use oce_vocab::{
     NOT_IN_CATALOG_TAG, class_vocab, parameter_base_name, parameter_range, vocabulary,
@@ -337,6 +337,114 @@ fn accepted(class_path: &str, table: &[(&str, Value)]) -> bool {
             false
         }
         Err(other) => panic!("{class_path} {table:?}: {other}"),
+    }
+}
+
+/// A line is a bound or a relation, so a refusal of another kind has none, and an empty range does not
+/// say that every value loads. `parameter_range` and the two READMEs list these kinds; each but the
+/// size of the whole model has a case here.
+#[test]
+fn a_refusal_that_is_no_bound_or_relation_gives_no_line() {
+    let whole = Value::Integer;
+    let real_table = "CDL.Reals.Sources.TimeTable";
+    let times = |last| {
+        vec![
+            ("table_1_1", real(0.0)),
+            ("table_1_2", real(1.0)),
+            ("table_2_1", real(5.0)),
+            ("table_2_2", real(1.0)),
+            ("table_3_1", real(last)),
+            ("table_3_2", real(0.0)),
+        ]
+    };
+    let step = |first, output| {
+        vec![
+            ("period", real(9.0)),
+            ("table_1_1", real(first)),
+            ("table_1_2", real(output)),
+        ]
+    };
+    let constant = "CDL.Reals.Sources.Constant";
+    let sum = |last| vec![("nin", whole(2)), ("k_1", real(1.0)), (last, real(1.0))];
+    let gain = |last| vec![("K_1_1", real(1.0)), (last, real(1.0))];
+    let outside = DiagCode::ParameterOutOfRange;
+    let kind = DiagCode::ParameterKindMismatch;
+    for (class_path, parameter, sound, refused, code) in [
+        (real_table, "table", times(9.0), times(3.0), outside),
+        (
+            "CDL.Integers.Sources.TimeTable",
+            "table",
+            step(0.0, 2.0),
+            step(0.0, 0.5),
+            outside,
+        ),
+        (
+            "CDL.Integers.Sources.TimeTable",
+            "table",
+            step(0.0, 2.0),
+            step(1.0, 2.0),
+            outside,
+        ),
+        (
+            "CDL.Logical.Sources.TimeTable",
+            "table",
+            step(0.0, 1.0),
+            step(0.0, 2.0),
+            outside,
+        ),
+        ("CDL.Reals.MultiSum", "k", sum("k_2"), sum("k_3"), outside),
+        (
+            "CDL.Reals.MatrixGain",
+            "K",
+            gain("K_1_2"),
+            gain("K_2_2"),
+            outside,
+        ),
+        (
+            constant,
+            "k",
+            vec![("k", whole(1 << 53))],
+            vec![("k", whole((1 << 53) + 1))],
+            outside,
+        ),
+        (
+            constant,
+            "k",
+            vec![("k", real(1.0))],
+            vec![("k", Value::Boolean(true))],
+            kind,
+        ),
+        (
+            constant,
+            "k",
+            vec![("k", real(f64::MAX))],
+            vec![("k", real(f64::INFINITY))],
+            DiagCode::NonFiniteParameter,
+        ),
+    ] {
+        assert!(
+            class_ports(class_path, &sound).is_ok(),
+            "{class_path} {sound:?}"
+        );
+        let error = class_ports(class_path, &refused).expect_err("refused");
+        let ClassPortsError::InvalidParameters { diagnostics, .. } = error else {
+            panic!("{class_path} {refused:?}: {error}");
+        };
+        let codes: Vec<DiagCode> = diagnostics.iter().map(|found| found.code).collect();
+        assert_eq!(codes, [code], "{class_path} {refused:?}");
+        assert_eq!(parameter_range(class_path, parameter), Vec::<String>::new());
+    }
+    // A Checked load refuses an extremum of nothing, which the bounds of `nin` allow.
+    for class_path in ["CDL.Reals.MultiMax", "CDL.Reals.MultiMin"] {
+        assert_eq!(range(class_path, "nin"), ["nin >= 0", "nin <= 1048576"]);
+        let load =
+            |nin| Engine::new().load_cxf(&one_block(class_path, &[("nin", whole(nin))], None));
+        assert!(load(1).is_ok(), "{class_path}");
+        let error = load(0).expect_err("refused");
+        assert!(
+            matches!(error, OcError::CheckedLoad { .. }),
+            "{class_path}: {error}"
+        );
     }
 }
 
