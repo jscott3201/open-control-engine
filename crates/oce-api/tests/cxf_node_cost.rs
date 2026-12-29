@@ -170,43 +170,71 @@ fn a_node_is_held_in_496_bytes() {
     assert_eq!(std::mem::size_of::<oce_cxf::Node>(), 496);
 }
 
+// What a node costs the read is a fixed size whatever it writes: one test for each shape of node
+// (issue #1461), all at the ceiling a node of 672 bytes, as before issue #875, fails.
+//
+// The first three take the issue's 10,000, 20,000 and 40,000 nodes. A node costs the parse's node
+// array: room for 98,304 nodes at once while the array grows to 65,536 for 40,000 nodes, about
+// 2.46 nodes' room a node (1,219 bytes); then a node's own strings and the read's tables, which
+// come after the array has stopped growing.
+//
+// The two chains take 5,000, 10,000 and 20,000: a loaded block costs far more time than a node
+// that nothing references, and since the array grows by doubling, half the nodes have the same
+// room each. `a_document_of_the_budget_loads_and_one_node_more_is_refused_before_any_is_built`
+// and the first three hold the read at the larger sizes.
+
 #[test]
-fn a_node_costs_the_read_a_fixed_size_whatever_it_writes() {
-    // 10,000, 20,000 and 40,000 nodes, the issue's sizes. A node costs the parse's node array:
-    // room for 98,304 nodes at once while the array grows to 65,536 for 40,000 nodes, about 2.46
-    // nodes' room a node (1,219 bytes); then a node's own strings and the read's tables, which
-    // come after the array has stopped growing. A node of 672 bytes, as before issue #875, fails
-    // every ceiling.
-    warm_up();
+fn a_node_with_a_relative_id_costs_the_read_a_fixed_size() {
     // The issue's shape, refused at expansion. [measured: 1,222 to 1,223 bytes a node; 1,656
     // before issue #875; base: 3,184]
+    warm_up();
     assert_per_node(
         "relative @ids",
         per_node(relative_ids, |n| n, 10_000, false),
         1_260,
     );
+}
+
+#[test]
+fn an_empty_node_costs_the_read_a_fixed_size() {
     // `{}`, refused for its missing `@id`. [measured: 1,218, 406 times the document; 1,651
     // before issue #875; base: 3,287, 1,095 times]
+    warm_up();
     assert_per_node("{}", per_node(empty_nodes, |n| n, 10_000, false), 1_260);
-    // Nodes that are only an `@id`, beside the minimal loop: they load. [measured: 1,223 to
-    // 1,227; 1,655 to 1,659 before issue #875; base: 4,252]
+}
+
+#[test]
+fn a_node_that_is_only_an_id_costs_the_read_a_fixed_size() {
+    // Beside the minimal loop: they load. [measured: 1,223 to 1,227; 1,655 to 1,659 before issue
+    // #875; base: 4,252]
+    warm_up();
     assert_per_node(
         "@id only",
         per_node(orphans, |n| n + MODEL_NODES, 10_000, true),
         1_260,
     );
+}
+
+#[test]
+fn a_node_of_a_wired_block_costs_the_read_a_fixed_size() {
     // `AddParameter` blocks, four nodes each, wired in a chain: they load. [measured: 1,471 to
     // 1,473; 1,762 to 1,765 before issue #875; base: 4,897]
+    warm_up();
     assert_per_node(
         "AddParameter chain",
-        per_node(|n| chain(n, false), |n| 4 * n + 3, 2_500, true),
+        per_node(|n| chain(n, false), |n| 4 * n + 3, 1_250, true),
         1_520,
     );
-    // The same with a `unit`, a `quantity`, a `min` and a `max` on every port, four boxes on the
+}
+
+#[test]
+fn a_node_of_a_block_with_port_attributes_costs_the_read_a_fixed_size() {
+    // The chain with a `unit`, a `quantity`, a `min` and a `max` on every port, four boxes on the
     // heap for each port node. [measured: 1,603 to 1,606; 1,951 to 1,953 before issue #875]
+    warm_up();
     assert_per_node(
         "AddParameter chain with attributes",
-        per_node(|n| chain(n, true), |n| 4 * n + 3, 2_500, true),
+        per_node(|n| chain(n, true), |n| 4 * n + 3, 1_250, true),
         1_660,
     );
 }

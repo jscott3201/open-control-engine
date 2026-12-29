@@ -21,6 +21,44 @@
 //! `sampled_window` places AHU-0004's named restarts: inside the counting window, inside a sample
 //! interval, while the alarm delay runs, and across an outage.
 
+/// `$check(name)` as one test for each scenario of AHU-0004, named after it, so that nextest runs
+/// them side by side: every restart loads the rule again, about 950 loads for the thirteen
+/// (issue #1461). A scenario without a test, or a test without a scenario, fails the last one.
+macro_rules! for_each_counting_scenario {
+    ($check:expr) => {
+        for_each_counting_scenario! { $check;
+            stable_state
+            startup_pulse_is_inert
+            four_transitions_per_hour
+            sustained_thrash
+            seven_per_hour_stays_clear
+            eight_per_hour_trips
+            thrash_stops_before_delay
+            burst_ages_out_of_window
+            warmup_rate_never_asserts
+            aging_drop_coincides_with_maturity
+            eight_changes_spanning_window_less_one_sample
+            eight_changes_spanning_exactly_window
+            long_run_alarm_clears_and_returns
+        }
+    };
+    ($check:expr; $($name:ident)+) => {
+        $(
+            #[test]
+            fn $name() {
+                $check(stringify!($name));
+            }
+        )+
+
+        #[test]
+        fn every_scenario_of_the_rule_has_its_test() {
+            let all = scenarios(&AHU_0004);
+            let names: Vec<&str> = all.iter().map(|scenario| scenario.name.as_str()).collect();
+            assert_eq!(names, [$(stringify!($name)),+]);
+        }
+    };
+}
+
 mod moving_average_window;
 mod sampled_window;
 
@@ -451,37 +489,51 @@ fn assert_single_restart(rule: &Rule, scenario: &Scenario, a: &[Row], point: Opt
     }
 }
 
-fn assert_single_restart_at_every_tick(rule: &Rule, scenarios: &[Scenario]) {
-    for scenario in scenarios {
-        let a = uninterrupted(rule, scenario);
-        for point in std::iter::once(None).chain((0..scenario.ticks).map(Some)) {
-            assert_single_restart(rule, scenario, &a, point);
-        }
+fn assert_single_restart_at_every_tick(rule: &Rule, scenario: &Scenario) {
+    let a = uninterrupted(rule, scenario);
+    for point in std::iter::once(None).chain((0..scenario.ticks).map(Some)) {
+        assert_single_restart(rule, scenario, &a, point);
     }
+}
+
+/// Run B restarts after load and after every tick, the last one included.
+fn assert_restart_after_every_tick(rule: &Rule, scenario: &Scenario) {
+    let a = uninterrupted(rule, scenario);
+    let every: Vec<_> = std::iter::once(None)
+        .chain((0..=scenario.ticks).map(Some))
+        .collect();
+    let b = interrupted(rule, scenario, &every);
+    assert_identical(rule, scenario, "restart after every tick", &a, &b);
 }
 
 #[test]
 fn persistence_rule_single_restart_at_every_tick_continues_identically() {
-    assert_single_restart_at_every_tick(&AHU_0016, &scenarios(&AHU_0016));
-}
-
-#[test]
-fn counting_rule_single_restart_at_every_tick_continues_identically() {
-    assert_single_restart_at_every_tick(&AHU_0004, &scenarios(&AHU_0004));
-}
-
-#[test]
-fn restart_after_every_tick_continues_identically() {
-    for rule in [&AHU_0016, &AHU_0004] {
-        for scenario in &scenarios(rule) {
-            let a = uninterrupted(rule, scenario);
-            let every: Vec<_> = std::iter::once(None)
-                .chain((0..=scenario.ticks).map(Some))
-                .collect();
-            let b = interrupted(rule, scenario, &every);
-            assert_identical(rule, scenario, "restart after every tick", &a, &b);
-        }
+    for scenario in &scenarios(&AHU_0016) {
+        assert_single_restart_at_every_tick(&AHU_0016, scenario);
     }
+}
+
+#[test]
+fn persistence_rule_restart_after_every_tick_continues_identically() {
+    for scenario in &scenarios(&AHU_0016) {
+        assert_restart_after_every_tick(&AHU_0016, scenario);
+    }
+}
+
+mod counting_rule_single_restart_at_every_tick_continues_identically {
+    use super::*;
+
+    for_each_counting_scenario!(|name| {
+        assert_single_restart_at_every_tick(&AHU_0004, scenario(&scenarios(&AHU_0004), name));
+    });
+}
+
+mod counting_rule_restart_after_every_tick_continues_identically {
+    use super::*;
+
+    for_each_counting_scenario!(|name| {
+        assert_restart_after_every_tick(&AHU_0004, scenario(&scenarios(&AHU_0004), name));
+    });
 }
 
 #[test]

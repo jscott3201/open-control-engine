@@ -52,6 +52,8 @@ mod state_restore_validation_tests;
 mod state_skipped_total_tests;
 mod state_tests;
 mod state_time_boundary_tests;
+#[path = "../../tests/support/text_budget.rs"]
+mod text_budget;
 mod time_table_edits_tests;
 mod variable_pulse_model_tests;
 mod watch_tests;

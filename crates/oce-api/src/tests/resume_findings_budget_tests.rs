@@ -1,50 +1,34 @@
 //! `resume` refuses the warnings that a load would refuse for their amount (issue #1354): past the
 //! 8 MiB budget on diagnostic text it leaves the engine stopped, with every change pending.
 
-use std::sync::Arc;
-
-use oce_model::ValueType;
-
-use super::common::{Mb, advance, identified, rp};
+use super::common::advance;
+use super::text_budget::{PULSES, TOO_LONG, most_that_fit};
 use crate::{DiagCode, Engine, EngineStateError, OcError, RunMode, Value};
 
-/// The hold that every block is loaded with, and one that its period of `7e307` is too short for.
-/// The warning prints both numbers with all their digits.
+/// The hold that every block of [`PULSES`] is loaded with.
 const LOADED: f64 = 0.04;
-const TOO_LONG: f64 = 8e307;
+
+/// A stopped engine with `count` blocks and the paths of their hold times.
+fn stopped(count: usize) -> (Engine, Vec<String>) {
+    let mut engine = Engine::new();
+    let (report, _) = engine
+        .load_cxf(PULSES.document(count).as_bytes())
+        .expect("loads");
+    assert!(report.warnings.is_empty());
+    engine.halt().unwrap();
+    (engine, (0..count).map(|block| PULSES.path(block)).collect())
+}
 
 #[test]
 fn resume_past_the_text_budget_keeps_every_change_pending_and_works_once_they_are_taken_back() {
-    let mut builder = Mb::new();
-    let mut inputs = Vec::new();
-    for _ in 0..10_500 {
-        let (_, input, _) = builder.block(
-            "CDL.Logical.VariablePulse",
-            &[ValueType::Real],
-            &[ValueType::Boolean],
-            vec![rp("period", 7e307), rp("minTruFalHol", LOADED)],
-        );
-        inputs.push(input[0]);
-    }
-    let mut model = builder.finish();
-    model.external_inputs = inputs;
-    // A name of 104 bytes for each block: the budget counts the subject too.
-    for block in &mut model.blocks {
-        block.instance_iri = Some(Arc::from(format!("urn:{:0>100}", block.id.0)));
-    }
-    let mut engine = Engine::new();
-    engine
-        .build_model_in_memory(identified(model), Some("urn:many"))
-        .unwrap();
+    let (mut one, path) = stopped(1);
+    one.set_param(&path[0], Value::Real(TOO_LONG)).unwrap();
+    let warnings = one.resume().unwrap().warnings;
+    assert_eq!(warnings.len(), 1);
+
+    // One block more than have room for their warnings.
+    let (mut engine, holds) = stopped(most_that_fit(&warnings[0]) + 1);
     let before = engine.state_snapshot().unwrap().into_bytes();
-    engine.halt().unwrap();
-    let holds: Vec<String> = engine
-        .params()
-        .to_vec()
-        .into_iter()
-        .map(|(path, ..)| path)
-        .filter(|path| path.ends_with(".minTruFalHol"))
-        .collect();
     let set_all = |engine: &mut Engine, value: f64| {
         for path in &holds {
             engine.set_param(path, Value::Real(value)).unwrap();
