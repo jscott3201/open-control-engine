@@ -9,7 +9,7 @@ use super::change_list_load_agreement_tests::{
     assert_resumes_like_a_load, image, list, loaded, unconnected,
 };
 use super::common::{advance, rp};
-use super::text_budget::{LIMITERS, text_of};
+use super::text_budget::{LEFT_OUT, LIMITERS, text_of};
 use crate::params::SEARCHES;
 use crate::{Engine, ExecutionMode, OcError, ParamRefusalCause, RefusedParams, RunMode};
 
@@ -484,15 +484,18 @@ fn an_error_with_many_or_long_causes_has_a_bounded_size() {
         error
     };
     // A listed cause takes its findings, its path and 128 bytes more, and the first that reaches
-    // the budget is the last one listed. One block more is the fewest that leave a cause out.
+    // the budget is the last one listed. Every block after it is judged and counted.
     let one = refuse_every_limit(1);
     let findings: usize = one.diagnostics().iter().map(text_of).sum();
     let listed = MAX_DIAGNOSTIC_TEXT_BYTES.div_ceil(findings + LIMITERS.path(0).len() + 128);
-    let error = refuse_every_limit(listed + 1);
+    let error = refuse_every_limit(listed + LEFT_OUT);
     let OcError::ParamsRefused { source: refusal } = &error else {
         panic!("{error:?}");
     };
-    assert_eq!((refusal.refusals().len(), refusal.omitted()), (listed, 1));
+    assert_eq!(
+        (refusal.refusals().len(), refusal.omitted()),
+        (listed, LEFT_OUT)
+    );
     assert!(held(refusal) <= MAX_DIAGNOSTIC_TEXT_BYTES + 1024);
     assert_eq!(error.diagnostics().len(), listed * one.diagnostics().len());
 }

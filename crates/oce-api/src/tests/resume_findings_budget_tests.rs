@@ -2,7 +2,7 @@
 //! 8 MiB budget on diagnostic text it leaves the engine stopped, with every change pending.
 
 use super::common::advance;
-use super::text_budget::{PULSES, TOO_LONG, most_that_fit};
+use super::text_budget::{LEFT_OUT, PULSES, TOO_LONG, most_that_fit};
 use crate::{DiagCode, Engine, EngineStateError, OcError, RunMode, Value};
 
 /// The hold that every block of [`PULSES`] is loaded with.
@@ -26,8 +26,8 @@ fn resume_past_the_text_budget_keeps_every_change_pending_and_works_once_they_ar
     let warnings = one.resume().unwrap().warnings;
     assert_eq!(warnings.len(), 1);
 
-    // One block more than have room for their warnings.
-    let (mut engine, holds) = stopped(most_that_fit(&warnings[0]) + 1);
+    // More blocks than have room for their warnings.
+    let (mut engine, holds) = stopped(most_that_fit(&warnings[0]) + LEFT_OUT);
     let before = engine.state_snapshot().unwrap().into_bytes();
     let set_all = |engine: &mut Engine, value: f64| {
         for path in &holds {
@@ -47,6 +47,8 @@ fn resume_past_the_text_budget_keeps_every_change_pending_and_works_once_they_ar
         codes.collect::<Vec<_>>()
     };
     assert_eq!(codes(&refused), [DiagCode::ResourceLimitExceeded]);
+    let counted = format!("{LEFT_OUT} more diagnostic(s) are not listed");
+    assert!(refused.diagnostics()[0].message.starts_with(&counted));
     assert_eq!(engine.param_findings(), refused.diagnostics());
     assert_eq!(engine.mode(), RunMode::Halted);
     assert!(all_are(&engine, TOO_LONG), "every change is pending");

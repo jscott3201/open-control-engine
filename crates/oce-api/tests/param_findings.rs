@@ -5,7 +5,7 @@
 use oce_api::{DiagCode, Diagnostic, Engine, ExecutionMode, OcError, RunMode, Value};
 
 use crate::parameter_documents::{Shape, document, load, loaded, value};
-use crate::text_budget::{PULSES, TOO_LONG, most_that_fit};
+use crate::text_budget::{LEFT_OUT, PULSES, TOO_LONG, most_that_fit};
 
 const PULSE: Shape<'static> = Shape {
     class: "CDL.Logical.VariablePulse",
@@ -129,8 +129,7 @@ fn most_warned_blocks() -> usize {
     most_that_fit(warning)
 }
 
-/// With one block more than this, the next test's list is refused, so its model is the smallest
-/// that passes the budget.
+/// The other side of the boundary that the next test's count of findings left out starts at.
 #[test]
 fn a_list_of_changes_whose_warnings_just_fit_the_budget_lists_them_all_and_resumes() {
     let blocks = most_warned_blocks();
@@ -147,13 +146,15 @@ fn a_list_of_changes_whose_warnings_just_fit_the_budget_lists_them_all_and_resum
 /// `resume` `warnings`.
 #[test]
 fn a_list_of_changes_with_too_many_warnings_reports_an_error_and_cannot_be_resumed() {
-    let blocks = most_warned_blocks() + 1;
+    let blocks = most_warned_blocks() + LEFT_OUT;
     let (mut engine, findings) = too_long_holds(blocks);
     let [error] = findings.as_slice() else {
         panic!("one finding, got {}", findings.len());
     };
     assert!(error.is_error());
     assert_eq!(error.code, DiagCode::ResourceLimitExceeded);
+    let counted = format!("{LEFT_OUT} more diagnostic(s) are not listed");
+    assert!(error.message.starts_with(&counted), "{}", error.message);
 
     // The changes are pending, and `resume` refuses them with the same error.
     let last = engine.get_param(&PULSES.path(blocks - 1)).unwrap();

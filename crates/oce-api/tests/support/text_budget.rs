@@ -39,6 +39,10 @@ pub(crate) const LIMITERS: Blocks = Blocks {
     changed: "uMax",
 };
 
+/// How many findings a model past the budget has more than its list holds. With one, a count that
+/// stops at the first finding left out looks like a count of them all.
+pub(crate) const LEFT_OUT: usize = 3;
+
 /// The bytes of the budget that `finding` takes: its message and its subject.
 pub(crate) fn text_of(finding: &Diagnostic) -> usize {
     finding.message.len() + finding.subject.as_deref().map_or(0, str::len)

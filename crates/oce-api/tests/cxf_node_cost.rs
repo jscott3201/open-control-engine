@@ -218,7 +218,7 @@ fn a_node_that_is_only_an_id_costs_the_read_a_fixed_size() {
 #[test]
 fn a_node_of_a_wired_block_costs_the_read_a_fixed_size() {
     // `AddParameter` blocks, four nodes each, wired in a chain: they load. [measured: 1,481 to
-    // 1,486; 1,769 to 1,774 before issue #875; base: 4,897]
+    // 1,486; 1,762 to 1,765 before issue #875; base: 4,897]
     warm_up();
     assert_per_node(
         "AddParameter chain",
@@ -230,7 +230,7 @@ fn a_node_of_a_wired_block_costs_the_read_a_fixed_size() {
 #[test]
 fn a_node_of_a_block_with_port_attributes_costs_the_read_a_fixed_size() {
     // The chain with a `unit`, a `quantity`, a `min` and a `max` on every port, four boxes on the
-    // heap for each port node. [measured: 1,649 to 1,653; 1,937 to 1,942 before issue #875]
+    // heap for each port node. [measured: 1,649 to 1,653; 1,951 to 1,953 before issue #875]
     warm_up();
     assert_per_node(
         "AddParameter chain with attributes",
