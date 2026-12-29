@@ -100,18 +100,31 @@ pub(crate) fn check_block(blk: &BlockInstance, limits: &[ParamLimits], diags: &m
     if has_non_finite {
         return;
     }
-    // Every parameter the catalog types holds a value of its kind (issue #734). The class
-    // rules below judge the kind of the parameters they name; this fills the rest.
-    params_kinds::check_parameter_kinds(blk, entry.param_rules(), diags);
     let limits = limits
         .iter()
         .find(|row| row.class_path == blk.class_iri.as_ref());
     let used = used_parameter_values(&blk.class_iri, &blk.params);
     let overflowing: Vec<_> = used.filter(|used| !used.value.is_finite()).collect();
-    judge_rules(blk, entry.param_rules(), limits, &overflowing, diags);
-    refuse_overflowing_used(blk, &overflowing, diags);
+    judge_values(blk, entry.param_rules(), limits, &overflowing, diags);
     // Advisory, beside the class rules and not one of them (issue #879).
     super::stage_hold::check_stage_zero_hold(blk, diags);
+}
+
+/// Judge the finite values of `blk`: their kinds, then the class rules `own` and the `limits` beside
+/// them, then the values in `overflowing`, which it would run on in place of given ones. The last check
+/// asks what the others found, so the order is part of the result.
+fn judge_values(
+    blk: &BlockInstance,
+    own: &[ParamRule],
+    limits: Option<&ParamLimits>,
+    overflowing: &[UsedParameterValue],
+    diags: &mut Findings,
+) {
+    // Every parameter the catalog types holds a value of its kind (issue #734). The class
+    // rules below judge the kind of the parameters they name; this fills the rest.
+    params_kinds::check_parameter_kinds(blk, own, diags);
+    judge_rules(blk, own, limits, overflowing, diags);
+    refuse_overflowing_used(blk, overflowing, diags);
 }
 
 /// Judge the class rules `own` and the limits beside them, so that one wrong value gives one

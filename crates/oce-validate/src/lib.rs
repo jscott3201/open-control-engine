@@ -254,8 +254,9 @@ impl RefusedParameters {
     /// from what they are compared with. An error about a value that the block works out
     /// ([`oce_blocks::derived_parameter_values`]) was read from the parameter it is worked out from
     /// too. An error about a value that the block runs on in place of a given one
-    /// ([`oce_blocks::used_parameter_values`]) was read from its operand alone. `false` for a parameter
-    /// that no error is about.
+    /// ([`oce_blocks::used_parameter_values`]) was read from its operand alone. The error about a
+    /// parameter that is given twice was read from that parameter. `false` for a parameter that no error
+    /// is about.
     #[must_use]
     pub fn reads(&self, name: &str) -> bool {
         self.at_fault.reads(name)

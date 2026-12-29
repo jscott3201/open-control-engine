@@ -9,7 +9,7 @@ use oce_blocks::{
 use oce_diag::Diagnostic;
 use oce_model::{BlockId, BlockInstance, ModelGraph, ParamTable, Value};
 
-use super::{check_block, judge_rules, params_kinds, refuse_overflowing_used};
+use super::{check_block, judge_values};
 use crate::findings::Findings;
 use crate::{validate_changed_parameters, validate_model_parameters};
 
@@ -96,9 +96,7 @@ fn judged(
     overflowing: &[UsedParameterValue],
 ) -> Vec<String> {
     let mut found = Findings::default();
-    params_kinds::check_parameter_kinds(block, own, &mut found);
-    judge_rules(block, own, limits, overflowing, &mut found);
-    refuse_overflowing_used(block, overflowing, &mut found);
+    judge_values(block, own, limits, overflowing, &mut found);
     let text = |found: &Diagnostic| format!("{}: {}", found.code.as_str(), found.message);
     found.iter().map(text).collect()
 }
@@ -143,6 +141,23 @@ fn an_operand_that_a_rule_refuses_has_that_one_finding() {
     };
     let found = judged(&block, &[warning, period], None, &used);
     assert_eq!(found.len(), 2, "{found:?}");
+}
+
+/// A warning is no error: with it alone, the block would load and overflow.
+#[test]
+fn a_warning_about_the_operand_leaves_the_overflow_its_error() {
+    let warning = ParamRule::RealLessOrEqualWarning {
+        lower: "minTruFalHol",
+        upper: "period",
+    };
+    let used = [made_up("period", "minTruFalHol")];
+    let found = judged(&reals(4.0, 1e308), &[warning], None, &used);
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert!(
+        found[0].starts_with("parameter-out-of-range: "),
+        "{found:?}"
+    );
+    assert!(found[1].starts_with("non-finite-parameter: parameter `minTruFalHol`"));
 }
 
 /// The kind check gives that finding, or the class rule that it leaves the kind to.

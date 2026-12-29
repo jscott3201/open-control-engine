@@ -56,8 +56,8 @@ pub struct UsedParameterValue {
 ///
 /// Nothing for a class that replaces no value, for a parameter that `params` leaves out or gives a
 /// value of another kind, and for a class that is not registered. Judges nothing: a value that the
-/// parameter check refuses gets an answer too. A value can be infinite where the given ones are finite.
-/// Total; never panics.
+/// parameter check refuses gets an answer too. Where `params` gives two values for one name, the first
+/// counts. A value can be infinite where the given ones are finite. Total; never panics.
 ///
 /// ```
 /// use oce_blocks::used_parameter_values;
