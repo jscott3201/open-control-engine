@@ -20,7 +20,7 @@ import json
 import re
 import subprocess
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -29,13 +29,18 @@ MAX_LIST_BYTES = 100_000
 MAX_ENTRIES = 1_000
 MAX_FILE_BYTES = 1_000_000
 MAX_SITE_LENGTH = 200
+MAX_PATH_LENGTH = 200
 
 COMMIT = re.compile(r"[0-9a-f]{40}")
 DIGEST = re.compile(r"[0-9a-f]{64}")
 # Letters, digits and - _ . between slashes. No part starts with a dot, so none is . or .. either.
 PATH = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*(?:/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*")
 SITE_PATH = re.compile(r"/(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*/)*")
-HOST = re.compile(r"[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?(?::[0-9]{1,5})?")
+# A browser reads a last part that starts with a digit as an IP address, and xn-- as an encoded name. It
+# refuses many of both, and then nothing forwards. So neither is a host here, apart from the loopback.
+LABEL = r"(?!xn--)[a-z0-9](?:[a-z0-9-]*[a-z0-9])?"
+HOST = re.compile(rf"(?:(?:{LABEL}\.)*(?=[a-z]){LABEL}|127\.0\.0\.1)(?::(?P<port>[1-9][0-9]{{0,4}}))?")
+MAX_PORT = 65_535
 LOOPBACK = {"127.0.0.1", "localhost"}
 
 # With scripts, the reader also gets to the heading. What stands behind # goes into the address through
@@ -76,7 +81,11 @@ def site_address(value: str) -> str:
 
     require(len(value) <= MAX_SITE_LENGTH, f"--site has more than {MAX_SITE_LENGTH} characters")
     parts = urlsplit(value)
-    require(HOST.fullmatch(parts.netloc), f"--site {value!r} has to name a host, in small letters")
+    host = HOST.fullmatch(parts.netloc)
+    require(
+        host and int(host["port"] or 1) <= MAX_PORT,
+        f"--site {value!r} has to name a host in small letters, and a port only up to {MAX_PORT}",
+    )
     local = parts.netloc.split(":")[0] in LOOPBACK
     require(
         parts.scheme == "https" or (parts.scheme == "http" and local),
@@ -117,7 +126,10 @@ def read_list(path: Path) -> tuple[str, dict[str, str], dict[str, str]]:
         require(isinstance(entries, dict), f"{name} has to be an object")
         require(len(entries) <= MAX_ENTRIES, f"{name} has more than {MAX_ENTRIES} entries")
         for old, value in entries.items():
-            require(PATH.fullmatch(old), f"{name}: {old!r} is no path below the old book")
+            require(
+                len(old) <= MAX_PATH_LENGTH and PATH.fullmatch(old),
+                f"{name}: {old!r} is no path below the old book of at most {MAX_PATH_LENGTH} characters",
+            )
             require(isinstance(value, str), f"{name}: {old!r} needs a text")
             require(old.endswith(".html") == (name == "pages"), f"{name}: {old!r} is of the other kind")
     for required in ("index.html", "404.html"):
@@ -126,6 +138,10 @@ def read_list(path: Path) -> tuple[str, dict[str, str], dict[str, str]]:
         require(PATH.fullmatch(new.removesuffix("/")), f"pages: {old!r} leads to {new!r}, which is no path")
     for old, digest in files.items():
         require(DIGEST.fullmatch(digest), f"files: {old!r} needs a SHA-256 digest")
+    listed = {*pages, *files}
+    for path in sorted(listed):
+        parent = next((str(folder) for folder in PurePosixPath(path).parents if str(folder) in listed), None)
+        require(parent is None, f"{path!r} would stand in {parent!r}, which is a file of the list too")
     return release, pages, files
 
 

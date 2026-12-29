@@ -7,7 +7,6 @@ import contextlib
 import hashlib
 import io
 import json
-import re
 import subprocess
 import tempfile
 import unittest
@@ -18,6 +17,30 @@ import forward_book
 
 SITE = "https://docs.example/open-control-docs/"
 DRAWING = b"<svg/>\n"
+
+# The whole page, as it was reviewed. open-control-docs compares each page with a copy of its own, in
+# tests/forwarding.mjs, so a change here needs the same change there.
+REVIEWED_PAGE = """<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>The documentation has moved</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<link rel="canonical" href="ADDRESS">
+<script>
+const target = new URL(document.querySelector('link[rel=canonical]').href);
+target.hash = location.hash;
+location.replace(target);
+</script>
+<noscript><meta http-equiv="refresh" content="0; url=ADDRESS"></noscript>
+</head>
+<body>
+<h1>The documentation has moved</h1>
+<p>This page is now at <a href="ADDRESS">ADDRESS</a>.</p>
+</body>
+</html>
+"""
 
 
 class ForwardingPages(unittest.TestCase):
@@ -53,16 +76,13 @@ class ForwardingPages(unittest.TestCase):
             self.write(**arguments)
         self.assertFalse(self.output.exists(), "a refused list must write nothing")
 
-    def test_each_page_names_one_address_in_every_way_to_get_there(self) -> None:
+    def test_each_page_is_the_reviewed_one_with_its_new_address(self) -> None:
         self.assertEqual(self.write(), (3, 1))
         written = {path.relative_to(self.output).as_posix() for path in self.output.rglob("*") if path.is_file()}
         self.assertEqual(written, {*self.book["pages"], *self.book["files"]})
         for old, new in self.book["pages"].items():
-            page = (self.output / old).read_text()
-            target = re.escape(SITE + new)
-            self.assertEqual(len(re.findall(rf'<link rel="canonical" href="{target}">', page)), 1)
-            self.assertEqual(len(re.findall(rf'<noscript><meta http-equiv="refresh" content="0; url={target}"></noscript>', page)), 1)
-            self.assertEqual(len(re.findall(rf'<a href="{target}">{target}</a>', page)), 1)
+            with self.subTest(old=old):
+                self.assertEqual((self.output / old).read_text(), REVIEWED_PAGE.replace("ADDRESS", SITE + new))
 
     def test_a_file_stays_as_the_release_had_it(self) -> None:
         (self.root / "docs/drawing.svg").write_text("a later release")
@@ -88,10 +108,21 @@ class ForwardingPages(unittest.TestCase):
             "https://docs.example/../", 'https://docs.example/"><script>/', "https://docs.example/ /",
             "https://docs.example/\n/", " https://docs.example/", "https://docs.example\\@other.example/",
             "http://localhost.docs.example/", "https://docs.example/" + "a" * 200 + "/",
+            # A browser refuses these too, so a page with one would forward nobody.
+            "https://docs.example:99999/", "https://docs.example:65536/", "https://docs.example:0/",
+            "https://docs.example:/", "https://a..b/", "https://.docs.example/", "https://docs.example./",
+            "https://docs.-example/", "https://docs-.example/", "https://docs.1/", "https://256.1.1.1/",
+            "https://docs.0x1/", "https://xn--a/", "https://docs.xn--a.example/",
         ):
             with self.subTest(site=site):
                 self.refused("--site", site=site)
-        self.write(site="http://127.0.0.1:4321/open-control-docs/")
+        for number, site in enumerate((
+            "http://127.0.0.1:4321/open-control-docs/", "http://localhost:4321/", "https://docs.example:65535/",
+            "https://a-b.3d.docs.example/open-control-docs/",
+        )):
+            with self.subTest(site=site):
+                self.output = self.output.with_name(f"accepted-{number}")
+                self.write(site=site)
 
     def test_a_wrong_list_is_refused(self) -> None:
         good = json.dumps(self.book)
@@ -104,6 +135,10 @@ class ForwardingPages(unittest.TestCase):
             ({"pages": {**self.book["pages"], "/x.html": "engine/"}}, "no path below the old book"),
             ({"pages": {**self.book["pages"], "a/.x.html": "engine/"}}, "no path below the old book"),
             ({"pages": {**self.book["pages"], "x.svg": "engine/"}}, "of the other kind"),
+            ({"pages": {**self.book["pages"], "a" * 300 + ".html": "engine/"}}, "at most 200 characters"),
+            # Every other entry could be written, and the folder of the last one is a file.
+            ({"pages": {**self.book["pages"], "index.html/b.html": "engine/"}}, "would stand in 'index.html'"),
+            ({"pages": {**self.book["pages"], "docs/drawing.svg/a/b.html": "engine/"}}, "would stand in 'docs/drawing.svg'"),
             ({"pages": {**self.book["pages"], "x.html": '"><script>'}}, "which is no path"),
             ({"pages": {**self.book["pages"], "x.html": "//other.example/"}}, "which is no path"),
             ({"pages": {**self.book["pages"], "x.html": "engine//"}}, "which is no path"),
