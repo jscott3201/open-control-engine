@@ -18,7 +18,8 @@
 //!
 //! **The state layout did not move.** A block with a positive `h` below `1e-10` keeps the state
 //! word that it had, with its last output, and does not read it (`oce-blocks`'
-//! `reals_comparators_tests.rs`). So a snapshot and a compiled program have the same bytes as before.
+//! `reals_comparators_tests.rs`). So a compiled program has the same bytes as before, and a
+//! snapshot the same layout.
 //!
 //! `Comparison::source` in `comparison_hysteresis.rs` is a second writing of the equations of the
 //! sources. The tables here are worked out by hand from the same lines.

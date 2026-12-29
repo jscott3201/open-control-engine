@@ -23,9 +23,8 @@ fn has_hysteresis(h: f64) -> bool {
     h >= SMALLEST_HYSTERESIS
 }
 
-/// Whether the block has a state word, which holds its previous output. A positive `h` below
-/// [`SMALLEST_HYSTERESIS`] has the word too, and [`above`] and [`below`] do not read it: the state
-/// layout of such a block stayed when it stopped remembering (issue #1429).
+/// Whether the block has a state word, which holds its last output. For a positive `h` below
+/// [`SMALLEST_HYSTERESIS`] the word only repeats the output: [`above`] and [`below`] do not use it.
 fn has_state_word(h: f64) -> bool {
     h > 0.0
 }
