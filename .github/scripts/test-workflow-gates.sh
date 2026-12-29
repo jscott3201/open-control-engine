@@ -493,6 +493,7 @@ jobs:
     uses: jscott3201/open-control-docs/.github/workflows/section.yml@7efed4b289651f95f26b0351af1a3445038800c1
     with:
       section: engine
+      ref: ${{ github.event_name == 'schedule' && 'development' || (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.sha || github.ref }}
   docs-book:
     name: published book renders (release PRs and main)
     runs-on: ubuntu-latest
@@ -2708,7 +2709,20 @@ section_optional_nightly() {
   edit_release_gate "$1" "s/^    name: documentation section\$/&\n    if: github.event_name != 'schedule'/"
 }
 section_out_of_release_gate() {
-  edit_release_gate "$1" -e '/^  docs-section:$/,/^      section: engine$/d' -e 's/ docs-section,//'
+  edit_release_gate "$1" -e '/^  docs-section:$/,/^      ref: /d' -e 's/ docs-section,//'
+}
+# The nightly section stays on `development` by name (issue #1439).
+section_without_the_ref() {
+  edit_release_gate "$1" '/^  docs-section:$/,/^      ref: / {/^      ref: /d;}'
+}
+section_at_the_default_branch() {
+  edit_release_gate "$1" '/^  docs-section:$/,/^      ref: / s/^      ref: .*$/      ref: ${{ github.ref }}/'
+}
+section_ref_from_env() {
+  edit_release_gate "$1" '/^  docs-section:$/,/^      ref: / s/^      ref: .*$/      ref: ${{ env.CHECKOUT_REF }}/'
+}
+section_with_a_ref_per_pull_request() {
+  edit_pr_gate "$1" 's/^      section: engine$/&\n      ref: development/'
 }
 workflow_write() {
   edit_pr_gate "$1" 's/^  contents: read$/  contents: write/'
@@ -4272,6 +4286,11 @@ run_case section-on-pull-request-target fail section_on_pull_request_target \
 run_case section-optional-nightly fail section_optional_nightly \
   "gating job has a job-level if: that CI OK would read as failure: docs-section"
 run_case section-out-of-release-gate fail section_out_of_release_gate "does not hold exactly its pinned job set"
+run_case section-without-the-ref fail section_without_the_ref "must run the pinned docs-section job"
+run_case section-at-the-default-branch fail section_at_the_default_branch "must run the pinned docs-section job"
+run_case section-ref-from-env fail section_ref_from_env "must run the pinned docs-section job"
+run_case section-with-a-ref-per-pull-request fail section_with_a_ref_per_pull_request \
+  "must run the pinned docs-section job"
 run_case workflow-write fail workflow_write "must grant only contents: read"
 run_case readme-job-out-of-lane-map fail readme_job_out_of_lane_map \
   "CI OK JOB_LANES does not match the lane-filtered jobs' if: lines"

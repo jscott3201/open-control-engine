@@ -114,7 +114,8 @@ Engine refusals are deliberately stricter. Upstream-readable export is a
   vendor and negative fixtures; 640 Library at `5ce3e70e` (139 subjects, 501 mutants).
   Include refusals and synthetic controls; catch missing paths and one-bit drift.
   A literal scan of those 940 graph files found neither `isDeltaQuantity` nor
-  `S231:hasQuantityKind`; check aliases too. `scripts/connector-evidence/capture.rs`
+  `S231:hasQuantityKind`; check aliases too. The connector evidence's
+  [`capture.rs`](https://github.com/jscott3201/open-control-engine/blob/454be052b364f12ba6b25a7fbc33c05adbbaf04b/scripts/connector-evidence/capture.rs)
   is historical, not the oracle. The [newer core](https://github.com/lbl-srg/modelica-json/blob/0c0975ad4415590e688202c1cf1d65bb86302303/CXF-Core.jsonld)
   references the marker in shapes only; the same 52 compact kinds now use slash
   instead of hash. Keep producer drift separate. Stop on unexplained changes or
