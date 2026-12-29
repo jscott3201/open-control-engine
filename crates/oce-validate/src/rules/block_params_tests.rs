@@ -6,7 +6,7 @@ use std::sync::Arc;
 use oce_blocks::{
     PARAM_LIMITS, ParamLimits, ParamRule, catalog, class_parameters, derived_parameter_value,
 };
-use oce_diag::{DiagCode, Diagnostic};
+use oce_diag::{DiagCode, Diagnostic, ReplacedValue};
 use oce_model::{BlockId, BlockInstance, ModelGraph, ParamTable, Value, ValueType};
 
 use super::check_block;
@@ -73,15 +73,16 @@ fn a_value_worked_out_is_judged_like_the_same_value_given_and_says_where_it_come
             "error: parameter `minTruFalHol` on block `CDL.Logical.VariablePulse` must be >= \
              0.0000000000000000000000000000000000001; got -0.04",
             "warning: parameters `period` and `minTruFalHol` on block \
-             `CDL.Logical.VariablePulse` should satisfy period >= 2*minTruFalHol; got -4 < -0.08",
+             `CDL.Logical.VariablePulse` should satisfy period >= 2*minTruFalHol; got -4 < -0.08; \
+             the block runs on `period` = 0.000000000000000000000000000000000000202 instead",
         ]
     );
     // Judged alike, whatever the rule kind, with the same severity and code.
     assert_eq!(left_out.len(), given.len());
     for (left_out, given) in left_out.iter().zip(&given) {
         assert_eq!(
-            (left_out.severity, left_out.code),
-            (given.severity, given.code)
+            (left_out.severity, left_out.code, left_out.replaced()),
+            (given.severity, given.code, given.replaced())
         );
         assert_eq!(
             left_out.message,
@@ -91,6 +92,9 @@ fn a_value_worked_out_is_judged_like_the_same_value_given_and_says_where_it_come
             )
         );
     }
+    // The note takes nothing of a finding away.
+    let replaced = ReplacedValue::new(-4.0, 1e-37 * 2.02);
+    assert_eq!(left_out[1].replaced(), Some(replaced));
     // A value inside the rules raises nothing, given or worked out.
     assert_eq!(findings(PULSE, &[("period", 4.0)], LIMITS), []);
 }
@@ -139,22 +143,19 @@ fn a_required_parameter_left_out_is_one_finding_and_no_worked_out_one() {
     );
 }
 
-/// A class without a row has none of its worked-out values judged. These load today, and each issue
-/// that adds a row changes that with a migration note of its own.
+/// A class without a row has none of its worked-out values judged. This one loads today: its `Td` is
+/// `1e-16`, below the limit of a given one. An issue that adds a row changes that with a migration
+/// note of its own.
 #[test]
 fn a_class_without_a_row_has_no_worked_out_value_judged() {
-    for (class, name, value) in [
-        (PULSE, "period", 0.0),
-        (PULSE, "period", -4.0),
-        ("CDL.Reals.Ramp", "raisingSlewRate", 1e-13),
-    ] {
-        assert!(PARAM_LIMITS.iter().all(|row| row.class_path != class));
-        assert_eq!(
-            findings(class, &[(name, value)], PARAM_LIMITS),
-            [],
-            "{class}"
-        );
-    }
+    let class = "CDL.Reals.Ramp";
+    assert!(PARAM_LIMITS.iter().all(|row| row.class_path != class));
+    assert_eq!(
+        findings(class, &[("raisingSlewRate", 1e-13)], PARAM_LIMITS),
+        []
+    );
+    let given = [("raisingSlewRate", 1e-13), ("Td", 1e-16)];
+    assert_eq!(findings(class, &given, PARAM_LIMITS).len(), 1);
 }
 
 /// A block of `class` that gives `operand` and, if there is one, `parameter`.

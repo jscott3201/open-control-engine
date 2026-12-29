@@ -185,6 +185,7 @@ pub use reals_transcendental::{Acos, Asin, Atan, Atan2, Cos, Exp, Log, Log10, Si
 pub use reals_vector_reductions::{MultiMax, MultiMin, MultiSum};
 pub use registry::{
     DerivedParameterValue, derived_parameter_value, derived_parameter_values, lookup,
+    used_parameter_value,
 };
 pub use routing::{
     RealExtractSignal, RealExtractor, RealScalarReplicator, RealVectorFilter, RealVectorReplicator,

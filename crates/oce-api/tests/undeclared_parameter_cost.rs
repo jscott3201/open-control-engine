@@ -111,8 +111,8 @@ fn many_short_undeclared_names_cost_a_fixed_amount_each() {
 fn long_undeclared_names_cost_a_fixed_amount_each_whatever_their_length() {
     // 200 and 400 names of 64 KiB: each finding quotes a 512-byte excerpt of its name, never the
     // name whole, so every one is listed in a short message and the second 200 cost about what
-    // the first did, nothing by the 64 KiB. [measured: 611,536 and 1,222,664 bytes requested
-    // in 1,413 and 2,814 allocations, at peaks of 154,024 and 307,512 bytes]
+    // the first did, nothing by the 64 KiB. [measured: 616,752 and 1,233,576 bytes requested
+    // in 1,412 and 2,813 allocations, at peaks of 157,224 and 314,360 bytes]
     let mut infos = Vec::new();
     for count in [200, 400] {
         let table = hostile_table(count, 64 * 1024);
@@ -136,10 +136,11 @@ fn long_undeclared_names_cost_a_fixed_amount_each_whatever_their_length() {
         infos.push(info);
     }
     let further = infos[1].bytes_total - infos[0].bytes_total;
-    // (1,222,664 − 611,536) / 200 = 3,055.64 requested bytes per additional
-    // finding. Rounded up to a whole displayed name (512 bytes), the ceiling is 3,072.
+    // (1,233,576 − 616,752) / 200 = 3,084.12 requested bytes per additional finding: six displayed
+    // names (512 bytes each) and the rest of its record, which holds one pointer more since issue
+    // #1343 (3,055.64 before). The ceiling is six names and 16 bytes, 3,088.
     assert!(
-        further <= 200 * (6 * 512),
+        further <= 200 * (6 * 512 + 16),
         "{further} more bytes for 200 more names of 64 KiB"
     );
 }

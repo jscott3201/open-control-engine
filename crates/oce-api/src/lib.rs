@@ -235,6 +235,9 @@ pub use oce_diag::DiagCode;
 /// Re-export of the shared diagnostic type: the element type of [`LoadReport::warnings`], so a
 /// binder owns it as `oce_api::Diagnostic`.
 pub use oce_diag::Diagnostic;
+/// Re-export of the two values that a finding about a replaced parameter value carries: the type of
+/// [`Diagnostic::replaced()`] and of [`DiagnosticRecord::replaced()`].
+pub use oce_diag::ReplacedValue;
 /// Render an identifier for a diagnostic, using the reader's 512-byte limit before escaping
 /// invisible characters. Use the original identifier for lookup and identity comparisons.
 pub use oce_diag::quoted_identifier;

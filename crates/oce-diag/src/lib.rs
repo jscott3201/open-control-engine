@@ -32,12 +32,14 @@ use std::sync::Arc;
 
 mod diagnostic_list;
 mod quoting;
+mod replaced_value;
 
 pub use diagnostic_list::{DiagnosticList, MAX_DIAGNOSTIC_TEXT_BYTES};
 pub use quoting::{
     EXCERPT_BYTES, FORMAT_RANGES, IDENTIFIER_BYTES, identifier_excerpt, is_cxf_invisible,
     is_format, is_format_or_control, quoted_identifier, reader_text_excerpt, visible,
 };
+pub use replaced_value::ReplacedValue;
 
 /// How severe a [`Diagnostic`] is. Only [`Severity::Error`] fails a load; warnings and info are
 /// advisory (e.g. `displayUnit` divergence is a should-warning per §7.10, never a hard error).
@@ -547,6 +549,8 @@ pub struct Diagnostic {
     /// Escaping controls and format characters can then lengthen the displayed text.
     /// Displayed subjects need not be unique.
     pub subject: Option<Arc<str>>,
+    // Boxed, because few findings have one and a list can hold a great many findings.
+    replaced: Option<Box<ReplacedValue>>,
 }
 
 impl Diagnostic {
@@ -558,6 +562,7 @@ impl Diagnostic {
             code,
             message: message.into(),
             subject: None,
+            replaced: None,
         }
     }
 
@@ -584,6 +589,21 @@ impl Diagnostic {
     pub fn with_subject(mut self, subject: impl Into<Arc<str>>) -> Self {
         self.subject = Some(subject.into());
         self
+    }
+
+    /// Attach the value that the block does not run on, and the one that it uses (builder style).
+    #[must_use]
+    pub fn with_replaced(mut self, replaced: ReplacedValue) -> Self {
+        self.replaced = Some(Box::new(replaced));
+        self
+    }
+
+    /// The two numbers of a finding about a value that the block does not run on: the value that
+    /// the model gives, and the value that the block uses in its place. `None` for every other
+    /// finding. [`Self::message`] names both and the parameter.
+    #[must_use]
+    pub fn replaced(&self) -> Option<ReplacedValue> {
+        self.replaced.as_deref().copied()
     }
 
     /// Whether this diagnostic is an error (fails a load).

@@ -294,8 +294,8 @@ fn a_listed_message_holds_no_capacity_beyond_its_length() {
 
 #[cfg(target_pointer_width = "64")]
 #[test]
-fn a_listed_diagnostic_is_a_record_of_48_bytes_beside_its_text() {
-    assert_eq!(std::mem::size_of::<Diagnostic>(), 48);
+fn a_listed_diagnostic_is_a_record_of_56_bytes_beside_its_text() {
+    assert_eq!(std::mem::size_of::<Diagnostic>(), 56);
 }
 
 #[test]

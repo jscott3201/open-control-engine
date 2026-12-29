@@ -4,8 +4,8 @@
 use std::cmp::Ordering;
 
 use crate::findings::Findings;
-use oce_blocks::{ParamRule, ParameterKindFault, parameter_kind_fault};
-use oce_diag::{DiagCode, Diagnostic};
+use oce_blocks::{ParamRule, ParameterKindFault, parameter_kind_fault, used_parameter_value};
+use oce_diag::{DiagCode, Diagnostic, ReplacedValue};
 use oce_model::{BlockInstance, Value, ValueType};
 
 use super::params_flattened::{
@@ -494,8 +494,8 @@ pub(super) fn check_rule(blk: &BlockInstance, rule: ParamRule, diags: &mut Findi
             match (left_value, right_value) {
                 (Some(left_value), Some(right_value))
                     if real_greater_or_equal(left_value, right_value * factor) => {}
-                (Some(left_value), Some(right_value)) => diags.push(
-                    Diagnostic::warning(
+                (Some(left_value), Some(right_value)) => {
+                    let mut finding = Diagnostic::warning(
                         DiagCode::ParameterOutOfRange,
                         format!(
                             "parameters `{left}` and `{right}` on block `{}` should satisfy \
@@ -504,8 +504,15 @@ pub(super) fn check_rule(blk: &BlockInstance, rule: ParamRule, diags: &mut Findi
                             right_value * factor
                         ),
                     )
-                    .with_subject(block_subject_of(blk)),
-                ),
+                    .with_subject(block_subject_of(blk));
+                    if let Some(used) = used_parameter_value(&blk.class_iri, left, &blk.params) {
+                        finding
+                            .message
+                            .push_str(&format!("; the block runs on `{left}` = {used} instead"));
+                        finding = finding.with_replaced(ReplacedValue::new(left_value, used));
+                    }
+                    diags.push(finding);
+                }
                 _ => push_range_error(
                     blk,
                     diags,

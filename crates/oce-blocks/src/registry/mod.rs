@@ -81,6 +81,7 @@ mod reals_filters;
 mod reals_integrator;
 mod reals_ramp;
 mod routing;
+mod used_values;
 mod utilities;
 
 #[cfg(test)]
@@ -118,6 +119,7 @@ pub use derived_defaults::{
 };
 pub(crate) use param_defaults::param_defaults;
 pub(crate) use reals::line_from_params;
+pub use used_values::used_parameter_value;
 
 pub(crate) fn param_rules(class_path: &str) -> &'static [ParamRule] {
     match class_path {

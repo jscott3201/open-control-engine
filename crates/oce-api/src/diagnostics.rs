@@ -1,6 +1,6 @@
 //! Immutable producer-stage evidence, independent of mutable legacy reports.
 
-use oce_diag::{Diagnostic, DiagnosticList};
+use oce_diag::{Diagnostic, DiagnosticList, ReplacedValue};
 use std::cmp::Ordering;
 
 use crate::{ExportReport, LoadReport, OcError};
@@ -197,6 +197,7 @@ impl PartialOrd for DiagnosticKey {
 pub struct DiagnosticRecord {
     key: DiagnosticKey,
     message: String,
+    replaced: Option<ReplacedValue>,
 }
 
 impl DiagnosticRecord {
@@ -209,6 +210,13 @@ impl DiagnosticRecord {
     #[must_use]
     pub fn message(&self) -> &str {
         &self.message
+    }
+    /// The value that the model gives for a parameter and the value that the block uses in its
+    /// place, where the finding is about such a value: [`Diagnostic::replaced()`]. Excluded from
+    /// ordering and identity.
+    #[must_use]
+    pub fn replaced(&self) -> Option<ReplacedValue> {
+        self.replaced
     }
 }
 
@@ -403,6 +411,7 @@ impl DiagnosticCapture {
                         oce_diag::Severity::Info => DiagnosticSeverity::Info,
                     },
                 },
+                replaced: diagnostic.replaced(),
                 message: diagnostic.message,
             }
         }));
