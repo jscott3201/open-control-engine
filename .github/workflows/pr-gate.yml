@@ -179,7 +179,7 @@ jobs:
     if: needs.changes.outputs.section == 'true'
     permissions:
       contents: read
-    uses: jscott3201/open-control-docs/.github/workflows/section.yml@7efed4b289651f95f26b0351af1a3445038800c1
+    uses: jscott3201/open-control-docs/.github/workflows/section.yml@343b6d43bd691cd55fcb64245e9be45305ad8744
     with:
       section: engine
 

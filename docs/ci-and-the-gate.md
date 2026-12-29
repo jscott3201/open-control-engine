@@ -207,21 +207,21 @@ does not know, a path in `{{file: …}}` or `{{include: …}}` that does not exi
 Markdown, builds the public Rust reference, and opens the pages in a browser at five widths and in
 both themes.
 
-**Which commit of the engine it builds** is the one of the event, because `section.yml` checks the
-project out without a ref and takes none from its caller:
+**Which commit of the engine it builds:**
 
 | Event | Engine commit built |
 | --- | --- |
 | pull request, release pull request | the merge commit |
 | push to `main` | the pushed commit |
 | dispatch | the head of the dispatched ref |
-| schedule | the default branch at the time of the event |
+| schedule | the tip of `development` when the job starts |
 
-The other jobs of a nightly run check out `development` by name (`CHECKOUT_REF`). Today that is the
-default branch, so all of them test the integration branch. **If the default branch ever changes**,
-the nightly section follows it without a message, to `main` for example. Before that change,
-`section.yml` in open-control-docs needs an input for the ref that its checkout of the project takes,
-and `docs-section` in `release-gate.yml` has to pass `CHECKOUT_REF`'s value to it.
+`pr-gate.yml` names no ref, so `section.yml` takes the commit of the event. In `release-gate.yml` the
+job passes the value of `CHECKOUT_REF` as the input `ref`, so a nightly section stays on `development`
+like the other jobs, whatever the default branch is (issue #1439). GitHub has no `env` in the inputs
+of a called workflow, so the expression stands in the file twice, and `check-workflow-gates.sh` holds
+the two equal. `section.yml` takes the name of a branch or a full commit and refuses any other form.
+On a pull request and on a push it takes only the event's own ref or commit.
 
 **It runs code of the pull request**: Cargo with the crates' build scripts and macros, and
 `scripts/docs/check_integrity.py`, `scripts/docs/stage.py`, `scripts/product_contract/check.py` and
@@ -229,6 +229,11 @@ and `docs-section` in `release-gate.yml` has to pass `CHECKOUT_REF`'s value to i
 them. So the job has a token that can only read, no secret and no cache, and the workflow runs on
 `pull_request`, never on `pull_request_target`. `check-workflow-gates.sh` holds the whole definition
 of the job, in `pr-gate.yml` and in `release-gate.yml`.
+
+**A heading of the old book has to stay reachable.** The site holds every address of the book of
+0.14.0, with its headings. A pull request that renames or removes one fails this check until
+`src/moved.mjs` in open-control-docs names the heading that takes its place. That change lands there
+first, and the pull request here moves the commit.
 
 **On your machine**, `section.mjs` of that repository does the same for the commit that your checkout
 is at. It reads from `pr-gate.yml` which commit of the site to use. It needs Git, Node 26, Python 3,
