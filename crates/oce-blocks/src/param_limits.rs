@@ -36,7 +36,7 @@ pub struct ParamLimits {
     /// [`Self::rules`], on the value that the block works out
     /// ([`crate::derived_parameter_value`]), where the parameter it is worked out from is not
     /// refused itself. A parameter with a literal default needs no entry: a rule that compares two
-    /// parameters reads that default in every class ([`crate::compared_defaults`]), and a rule
+    /// parameters reads that default in every class ([`crate::compared_defaults()`]), and a rule
     /// about one parameter holds for its default. A rule says nothing about any other parameter
     /// that is left out.
     pub judged_when_left_out: &'static [&'static str],

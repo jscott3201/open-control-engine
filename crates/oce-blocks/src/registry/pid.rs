@@ -68,7 +68,7 @@ pub(super) const ENTRIES: &[RegistryEntry] = &[
 /// `Limiter lim(final uMax=yMax, final uMin=yMin)` and its `assert(uMin < uMax)`. The engine mirrors
 /// its own Limiter precedent (error on inversion, warning on equality). yMin/yMax themselves have
 /// upstream defaults (`yMax=1`, `yMin=0`) so they stay optional, and the parameter check compares
-/// the default of one that is left out with the other ([`crate::compared_defaults`], issue #1369);
+/// the default of one that is left out with the other ([`crate::compared_defaults()`], issue #1369);
 /// xi_start/yd_start/y_reset are unconstrained upstream and stay unruled.
 pub(super) const PID_PARAM_RULES: &[ParamRule] = &[
     ParamRule::RealGreaterOrEqual {
