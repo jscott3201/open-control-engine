@@ -252,7 +252,7 @@ fn a_time_stamp_in_hours_is_scaled_before_it_is_compared() {
 /// One rounding step below the period loads; the period itself and a step above it are refused.
 /// The source with its assert put right, and its product rounded to `f64`, decides the same:
 /// "smaller than" leaves equality out, and `small` decides nothing. The source as written accepts all
-/// three. `period` is at least 1e-6, and two different numbers of that size are
+/// three at the periods of 50 s and 86400 s, which exceed the first output. `period` is at least 1e-6, and two different numbers of that size are
 /// much further apart than 1e-37.
 #[test]
 fn the_period_itself_is_refused_and_the_number_below_it_loads() {
