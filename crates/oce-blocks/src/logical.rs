@@ -504,6 +504,13 @@ impl Block for Edge {
     }
 }
 
+/// The smallest `SampleTrigger.period`, in seconds: `SampleTrigger.mo` declares it with
+/// `final min=Constants.small`, which `Constants.mo` sets to 1E-37 (recorded in
+/// `tools/reference-catalog/Buildings.Controls.OBC.CDL.catalog.json`). A load and a parameter change refuse a smaller one
+/// ([`crate::PARAM_LIMITS`]). The limit does not make a period fit the host's clock: at a time where
+/// its instants cannot be told apart, the block refuses the frame.
+pub(crate) const SMALLEST_SAMPLE_PERIOD: f64 = 1e-37;
+
 /// The warning a `SampleTrigger` emits, once, the first time one frame spans more than one of its
 /// sample instants (issue #800, decision 2): the frame fires once for all of them.
 pub(crate) const SAMPLE_SPAN_WARNING: &str = "SampleTrigger: one frame spanned more than one sample instant; \

@@ -50,7 +50,7 @@ const RENDERED: &[(&str, &str, &str, &[&str])] = &[
         "RealGreaterThan",
         "CDL.Reals.MovingAverage",
         "delta",
-        &["delta > 0.0"],
+        &["delta > 0.0", "delta >= 1e-5 (not part of the catalog tag)"],
     ),
     (
         "RealFiniteGreaterThan",
@@ -255,11 +255,11 @@ fn every_value_rule_of_every_class_reaches_a_parameter_of_that_class() {
         classes += usize::from(value_rules > 0);
     }
     // Volume pins: a change that stops finding rules must not leave this vacuously green.
-    // 181 lines. 170 are the catalog's: 129 one-parameter bounds, 3 element bounds and 19 relations
+    // 185 lines. 170 are the catalog's: 129 one-parameter bounds, 3 element bounds and 19 relations
     // listed twice. (176 before issue #773: `MatrixGain`'s four bounds on `nin`/`nout` and their
-    // product.) 11 are of the limits beside it (issue #1399): seven one-parameter bounds and two
+    // product.) 15 are of the limits beside it (issue #1399): nine one-parameter bounds and three
     // worked-out values listed twice.
-    assert_eq!((classes, ranged, lines), (54, 105, 181));
+    assert_eq!((classes, ranged, lines), (54, 105, 185));
 }
 
 #[test]
@@ -285,7 +285,7 @@ fn the_served_view_carries_the_enforced_range_for_every_parameter() {
         }
     }
     // The three reserved lowering identities have no rules, so the view has every line.
-    assert_eq!(checked, 181);
+    assert_eq!(checked, 185);
 }
 
 /// The mark tells an author, and a tool that compares catalog tags, which lines the tag covers. The
@@ -490,16 +490,15 @@ fn a_bound_line_is_the_bound_the_class_rules_enforce() {
         &[period.clone(), ("width", real(above(1.0)))]
     ));
 
-    // `delta > 0.0`: exclusive.
-    assert_eq!(range("CDL.Reals.MovingAverage", "delta"), ["delta > 0.0"]);
-    assert!(!accepted(
-        "CDL.Reals.MovingAverage",
-        &[("delta", real(0.0))]
-    ));
-    assert!(accepted(
-        "CDL.Reals.MovingAverage",
-        &[("delta", real(f64::MIN_POSITIVE))]
-    ));
+    // `delta > 0.0`: exclusive. `delta >= 1e-5` beside it: inclusive.
+    let average = "CDL.Reals.MovingAverage";
+    assert_eq!(
+        range(average, "delta"),
+        ["delta > 0.0", "delta >= 1e-5 (not part of the catalog tag)"]
+    );
+    assert!(!accepted(average, &[("delta", real(0.0))]));
+    assert!(!accepted(average, &[("delta", real(below(1e-5)))]));
+    assert!(accepted(average, &[("delta", real(1e-5))]));
 
     // `pAtm > 0.0 and finite`: exclusive, and infinity is refused.
     let enthalpy = "CDL.Psychrometrics.SpecificEnthalpy_TDryBulPhi";
@@ -575,6 +574,14 @@ fn a_relation_line_is_the_relation_the_class_rules_enforce() {
     assert!(!accepted(stage, &table(2, above(0.25))));
     assert!(accepted(stage, &table(1, 0.001)));
     assert!(!accepted(stage, &table(1, below(0.001))));
+    // The engine divides the limits by `n`. A product that rounds to one does not let `h` in.
+    for (n, count) in [(5, 5.0), (3, 3.0)] {
+        let (least, most) = (0.001 / count, 0.5 / count);
+        assert!(accepted(stage, &table(n, least)) && accepted(stage, &table(n, most)));
+        assert!(!accepted(stage, &table(n, below(least))));
+        assert!(!accepted(stage, &table(n, above(most))));
+    }
+    assert!(below(0.001 / 5.0) * 5.0 >= 0.001 && above(0.5 / 3.0) * 3.0 <= 0.5);
 
     // `nin * nout <= 1048576`: inclusive. (`MatrixGain` carried this bound on `nout * nin` until
     // issue #773; its counts are now `K`'s shape, and the replicator carries the product rule.)

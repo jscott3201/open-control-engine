@@ -19,8 +19,8 @@
 //! engine version reads it; any other version refuses it with `BlobError::EngineVersionMismatch`. The
 //! programs here are assembled in the test.
 //!
-//! A `Td` that the model leaves out takes a multiple of `raisingSlewRate`, and for `LimitSlewRate`
-//! that value is held to the limit too.
+//! A `Td` that the model leaves out takes a multiple of `raisingSlewRate`, and that value is held to the
+//! limit too. The tests here have it for `LimitSlewRate`, and `source_smallest_values.rs` for `Ramp`.
 //!
 //! The limits of `LimitSlewRate` are in `oce_blocks::PARAM_LIMITS` and not in its class rules, so
 //! no content id, class signature or catalog tag moved with them. The pins of all classes

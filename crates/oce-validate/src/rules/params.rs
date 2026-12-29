@@ -374,14 +374,17 @@ pub(super) fn check_rule(blk: &BlockInstance, rule: ParamRule, diags: &mut Findi
                 );
                 return;
             };
-            let scaled = real_param * integer_param as f64;
-            if !real_greater_or_equal(scaled, min) || !real_less_or_equal(scaled, max) {
+            // Divided as `Stage.mo` writes its limits. The product of the two parameters rounds
+            // differently, and lets the double next to a limit pass for some values (issue #1346).
+            let divisor = integer_param as f64;
+            let (least, most) = (min / divisor, max / divisor);
+            if !real_greater_or_equal(real_param, least) || !real_less_or_equal(real_param, most) {
                 push_range_error(
                     blk,
                     diags,
                     format!(
-                        "parameter `{real}` on block `{}` must satisfy {min} <= \
-                         {real}*{integer} <= {max}; got {scaled}",
+                        "parameter `{real}` on block `{}` must satisfy {min}/{integer} <= {real} \
+                         <= {max}/{integer}, which is {least} <= {real} <= {most}; got {real_param}",
                         blk.class_iri
                     ),
                 );

@@ -271,7 +271,7 @@ fn every_registered_class_emits_its_declared_kind_on_every_output_at_every_frame
 }
 
 /// `Stage` is built at two and three stages, with the hysteresis at the bounds of its
-/// `0.001 <= h * n <= 0.5` rule, and the sweep steps it through every stage of each. The steps
+/// `0.001/n <= h <= 0.5/n` rule, and the sweep steps it through every stage of each. The steps
 /// come from the ramp the sweep opens with: with `holdDuration = 0`, once a `Stage` reaches its top
 /// stage this program never brings it down again (issue #874), so later edges cannot do it.
 #[test]

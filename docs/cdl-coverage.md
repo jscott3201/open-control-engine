@@ -213,6 +213,12 @@ there with `parameter-out-of-range`. Where a valid `minTruFalHol` is given, a `p
 `2.02 * minTruFalHol`. The warning holds both periods. An authored file, `.oce` or its JSON form, with
 such values is refused, since authoring treats that warning as an error too.
 
+Note on the smallest values of `MovingAverage`, `Ramp` and `SampleTrigger`: the engine refuses what the
+sources exclude ([#1346](https://github.com/jscott3201/open-control-engine/issues/1346)). `delta` of
+`MovingAverage` is at least `1e-5` s, `Td` of `Ramp` at least `1e-15` s, also where it is left out and
+works out to a thousandth of `raisingSlewRate`, and `period` of `SampleTrigger` at least `1e-37` s, the
+`small` that `tools/reference-catalog/Buildings.Controls.OBC.CDL.catalog.json` records from `Constants.mo`.
+
 Every number in that table is checkable against the checked-in
 `tools/reference-catalog/oce-blocks.registry-manifest.json`, a 136-entry ordered JSON array
 generated from the registry itself and held byte-identical to it by

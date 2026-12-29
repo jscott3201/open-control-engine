@@ -1065,15 +1065,17 @@ pub enum ParamRule {
         /// Inclusive upper bound.
         max: f64,
     },
-    /// The named `Real` parameter, multiplied by an `Integer` parameter, must be in range.
+    /// The named `Real` parameter must lie between two constants, each divided by an `Integer`
+    /// parameter: `min / integer <= real <= max / integer`. The check divides, as the source does
+    /// (`Stage.mo`), and does not multiply, because the two round differently.
     RealTimesIntegerInclusiveRange {
         /// Real-valued parameter name.
         real: &'static str,
         /// Integer-valued scale parameter name.
         integer: &'static str,
-        /// Inclusive lower bound on `real * integer`.
+        /// What divided by `integer` is the inclusive lower bound of `real`.
         min: f64,
-        /// Inclusive upper bound on `real * integer`.
+        /// What divided by `integer` is the inclusive upper bound of `real`.
         max: f64,
     },
     /// The product of two integer parameters must not exceed a constant upper bound.

@@ -48,7 +48,7 @@ fn the_table_covers_every_scalar_the_catalog_calls_derived() {
 #[test]
 fn each_value_is_what_its_published_formula_gives() {
     let real = Value::Real;
-    let cases: [(&str, &str, &str, Value, &str, f64); 12] = [
+    let cases: [(&str, &str, &str, Value, &str, f64); 15] = [
         (
             "CDL.Integers.Stage",
             "h",
@@ -129,6 +129,32 @@ fn each_value_is_what_its_published_formula_gives() {
             real(0.3),
             "raisingSlewRate * 0.001",
             0.3 * 0.001,
+        ),
+        // The smallest rate whose worked-out `Td` is inside the limit of `1e-15`, and the next one
+        // below it. `raisingSlewRate / 1000` gives other bits for the second, and for 0.9.
+        (
+            "CDL.Reals.Ramp",
+            "Td",
+            "raisingSlewRate",
+            real(1e-12),
+            "raisingSlewRate * 0.001",
+            1e-15,
+        ),
+        (
+            "CDL.Reals.Ramp",
+            "Td",
+            "raisingSlewRate",
+            real(1e-12_f64.next_down()),
+            "raisingSlewRate * 0.001",
+            1e-15_f64.next_down(),
+        ),
+        (
+            "CDL.Reals.Ramp",
+            "Td",
+            "raisingSlewRate",
+            real(0.9),
+            "raisingSlewRate * 0.001",
+            f64::from_bits(0x3f4d_7dbf_487f_cb93),
         ),
         // An Integer on a Real parameter is its Real value.
         (

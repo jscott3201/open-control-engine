@@ -110,84 +110,76 @@ fn slew_rate_parameter_bounds_are_pinned() {
     }
 }
 
+/// `LimitSlewRate` takes ten times the rate and `Ramp` a thousandth of it (issue #1346).
 #[test]
 fn a_time_constant_left_out_is_judged_by_the_value_it_takes() {
     let [(limiter, inputs), (ramp, ramp_inputs)] = SLEW_RATE_CLASSES;
-    let origin = |raising: f64| {
-        format!(
-            "`Td` is left out, so it is `raisingSlewRate * 10.0` with `raisingSlewRate` = {raising}"
-        )
-    };
-    let out_of_range = |raising: f64| {
-        format!(
-            "parameter-out-of-range: parameter `Td` on block `{limiter}` must be >= \
-             0.000000000000001; got {}; {}",
-            raising * 10.0,
-            origin(raising)
-        )
-    };
-    let infinite = |raising: f64| {
-        format!(
-            "non-finite-parameter: parameter `Td` on block `{limiter}` must be finite; got inf; {}",
-            origin(raising)
-        )
-    };
-    let smallest = 1e-16_f64;
     let largest = f64::MAX / 10.0;
-    for (raising, findings) in [
-        (smallest, vec![]),
-        (
-            smallest.next_down(),
-            vec![out_of_range(smallest.next_down())],
-        ),
-        (1e-37, vec![out_of_range(1e-37)]),
-        (largest, vec![]),
-        (
-            largest.next_up().next_up(),
-            vec![infinite(largest.next_up().next_up())],
-        ),
-        (f64::MAX, vec![infinite(f64::MAX)]),
+    let limiter_rates = [
+        1e-16,
+        1e-16_f64.next_down(),
+        1e-37,
+        largest,
+        largest.next_up().next_up(),
+        f64::MAX,
+    ];
+    let ramp_rates = [1e-12, 1e-12_f64.next_down(), 1e-13, 1e-37, 1.0, f64::MAX];
+    let mut verdicts = Vec::new();
+    for (class, inputs, factor, formula, rates) in [
+        (limiter, inputs, 10.0, "10.0", limiter_rates),
+        (ramp, ramp_inputs, 0.001, "0.001", ramp_rates),
     ] {
-        let given = |td: Option<f64>| {
-            let mut params = vec![rp("raisingSlewRate", raising)];
-            params.extend(td.map(|td| rp("Td", td)));
-            params
-        };
-        assert_eq!(
-            slew_rate_findings(limiter, inputs, given(None)),
-            findings,
-            "{raising:e}"
-        );
-        // The same rate with a time constant of its own is inside the limits.
-        assert_eq!(
-            slew_rate_findings(limiter, inputs, given(Some(1.0))),
-            Vec::<String>::new()
-        );
-        // `Ramp`, whose default is a thousandth of the rate, is not judged by it yet (#1346).
-        assert_eq!(
-            slew_rate_findings(ramp, ramp_inputs, given(None)),
-            Vec::<String>::new()
-        );
+        for raising in rates {
+            let td: f64 = raising * factor;
+            let origin = format!(
+                "`Td` is left out, so it is `raisingSlewRate * {formula}` with `raisingSlewRate` = \
+                 {raising}"
+            );
+            let about = format!("parameter `Td` on block `{class}`");
+            let expected = if td.is_infinite() {
+                vec![format!(
+                    "non-finite-parameter: {about} must be finite; got inf; {origin}"
+                )]
+            } else if td < 1e-15 {
+                vec![format!(
+                    "parameter-out-of-range: {about} must be >= 0.000000000000001; got {td}; {origin}"
+                )]
+            } else {
+                Vec::new()
+            };
+            let given = |td: Option<f64>| {
+                let mut params = vec![rp("raisingSlewRate", raising)];
+                params.extend(td.map(|td| rp("Td", td)));
+                slew_rate_findings(class, inputs, params)
+            };
+            assert_eq!(given(None), expected, "{class}: {raising:e}");
+            // The same rate with a time constant of its own is inside the limits.
+            assert_eq!(given(Some(1.0)), Vec::<String>::new());
+            verdicts.push(expected.len());
+        }
     }
+    // The smallest rate and the next one below it are on either side of the limit.
+    assert_eq!(verdicts, [0, 1, 1, 0, 1, 1, 0, 1, 1, 1, 0, 0]);
 }
 
 /// The rate is the one value to correct. What the block works out from it is not judged, neither
 /// the falling rate nor a time constant that is below zero or minus infinity.
 #[test]
 fn a_rate_outside_its_limit_is_the_only_finding() {
-    let (limiter, inputs) = SLEW_RATE_CLASSES[0];
-    for raising in [1e-37_f64.next_down(), 0.0, -0.0, -1.0, -1e308, f64::MIN] {
-        assert_eq!(
-            slew_rate_findings(limiter, inputs, vec![rp("raisingSlewRate", raising)]),
-            [format!(
-                "parameter-out-of-range: parameter `raisingSlewRate` on block `{limiter}` must be \
-                 >= 0.0000000000000000000000000000000000001; got {raising}"
-            )]
-        );
+    for (class, inputs) in SLEW_RATE_CLASSES {
+        for raising in [1e-37_f64.next_down(), 0.0, -0.0, -1.0, -1e308, f64::MIN] {
+            assert_eq!(
+                slew_rate_findings(class, inputs, vec![rp("raisingSlewRate", raising)]),
+                [format!(
+                    "parameter-out-of-range: parameter `raisingSlewRate` on block `{class}` must be \
+                     >= 0.0000000000000000000000000000000000001; got {raising}"
+                )]
+            );
+        }
+        // A value that is wrong on its own is still found beside it.
+        let both = vec![rp("raisingSlewRate", -1.0), rp("fallingSlewRate", 1.0)];
+        assert_eq!(slew_rate_findings(class, inputs, both).len(), 2);
     }
-    // A value that is wrong on its own is still found beside it.
-    let both = vec![rp("raisingSlewRate", -1.0), rp("fallingSlewRate", 1.0)];
-    assert_eq!(slew_rate_findings(limiter, inputs, both).len(), 2);
 }
 
 /// A value of another kind is one finding, whichever rule makes it: the class's own for the rate

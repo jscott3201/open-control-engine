@@ -380,15 +380,14 @@ fn windows_start_at_the_first_frame_and_weight_elapsed_time() {
         signal(&mut engine, 0., 1., 0.);
         signal(&mut engine, t, 1., t / divisor);
     }
-    // Five microseconds would fill the requested shorter window, but
-    // both configurations are halfway through the effective first window.
-    for delta in [1e-6, 1e-5] {
-        let mut engine = loaded(path, &[("delta", real(delta))]);
-        signal(&mut engine, 0., 1., 0.);
-        signal(&mut engine, 5e-6, 1., 5e-6 / (5e-6 + 0.001));
-        signal(&mut engine, 1e-5, 1., 1.);
+    // The shortest window that the source allows, at its half and at its end.
+    let mut engine = loaded(path, &[("delta", real(1e-5))]);
+    signal(&mut engine, 0., 1., 0.);
+    signal(&mut engine, 5e-6, 1., 5e-6 / (5e-6 + 0.001));
+    signal(&mut engine, 1e-5, 1., 1.);
+    for delta in [1e-5_f64.next_down(), 1e-6, 0.] {
+        reject(path, &[("delta", real(delta))]);
     }
-    reject(path, &[("delta", real(0.))]);
 }
 
 #[test]

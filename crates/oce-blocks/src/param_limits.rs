@@ -11,6 +11,8 @@
 //! compiled-schedule blob decoder: like the class rules, a limit is the load gate's to enforce.
 
 use crate::ParamRule;
+use crate::logical::SMALLEST_SAMPLE_PERIOD;
+use crate::reals_moving_average::MIN_DELTA;
 use crate::slew_rate_limits::{SMALLEST_SLEW_RATE, SMALLEST_TIME_CONSTANT};
 
 /// What the parameter check applies to one class beside its own rules.
@@ -67,6 +69,16 @@ const HYSTERESIS_NOT_NEGATIVE: &[ParamRule] = &[ParamRule::RealGreaterOrEqual {
 
 /// The limits in force, at most one row for each class.
 pub const PARAM_LIMITS: &[ParamLimits] = &[
+    // `SampleTrigger.mo` declares `period` with `final min=Constants.small`. The class has a rule of
+    // its own that the period is above 0, and the row adds the values between the two (issue #1346).
+    ParamLimits::new(
+        "CDL.Logical.Sources.SampleTrigger",
+        &[ParamRule::RealGreaterOrEqual {
+            name: "period",
+            min: SMALLEST_SAMPLE_PERIOD,
+        }],
+        &[],
+    ),
     // The class has the minimum that `VariablePulse.mo` declares for `minTruFalHol` as a rule of its
     // own. The row holds the value `0.01 * period` to it where the model leaves the parameter out, so
     // a `period` of zero or below is refused there (issue #1343).
@@ -100,6 +112,20 @@ pub const PARAM_LIMITS: &[ParamLimits] = &[
         ],
         &["Td"],
     ),
+    // `MovingAverage.mo` declares `delta` with `min=1E-5`. The class has a rule of its own that it is
+    // above 0, and the row adds the values between the two (issue #1346).
+    ParamLimits::new(
+        "CDL.Reals.MovingAverage",
+        &[ParamRule::RealGreaterOrEqual {
+            name: "delta",
+            min: MIN_DELTA,
+        }],
+        &[],
+    ),
+    // The class has the three limits that `Ramp.mo` declares as rules of its own. The row holds the
+    // value `raisingSlewRate * 0.001` of a `Td` that the model leaves out to the limit of `Td`
+    // (issue #1346). `fallingSlewRate` needs no judging there, as for `LimitSlewRate`.
+    ParamLimits::new("CDL.Reals.Ramp", &[], &["Td"]),
 ];
 
 #[cfg(test)]
