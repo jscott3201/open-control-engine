@@ -1,6 +1,6 @@
 ---
 section: Fixed
 ---
-- The ingest bounds in the host responsibilities give the current memory cost of a CXF read for
-  `AddParameter` blocks: 1,486 bytes a node, not 1,473, and 1,653 with port attributes, not 1,606.
-  No limit changes (#1461).
+- The ingest bounds in the host responsibilities give the current memory of a CXF read: 1,486 and
+  1,653 bytes a node for `AddParameter` blocks (were 1,473 and 1,606), 54,769,586 for 65,536 `{}`
+  nodes (was 53,654,988) and 424 for a refused document (was 416). No limit changes (#1461).
