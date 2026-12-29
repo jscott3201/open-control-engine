@@ -488,6 +488,18 @@ protected deployment. A warning blocks release; fix it before promotion. To rend
 `bash scripts/docs/release-book.sh local`. The comparison of the site with this book is made in
 open-control-docs, at its pin.
 
+**Forwarding the old book.** Once the site replaces the book, the book's addresses stay here and
+forward. `python3 scripts/docs/forward_book.py --site <address of the site> --output <new folder>`
+writes one page for each page of the book of 0.14.0, and the 16 files of `docs/` that the book served,
+as that release has them. `site/old-book.json` is the list, with the new place of each page. It is fixed:
+a later release does not change it. With JavaScript a page also leads to the heading; without it, to the
+top of the right page. The command reads the files from the release commit, so a shallow checkout fetches
+that commit first; the message of the refusal has the command. The `docs` job tests it, through
+`scripts/docs/test_check_links.py`. open-control-docs runs it from the commit that its
+`tests/forwarding.mjs` names, and tests the pages against the built site, also in a browser. No workflow
+publishes them yet: that is part of the switch
+([#1363](https://github.com/jscott3201/open-control-engine/issues/1363)).
+
 mdBook warns when its search index passes 10,000,000 bytes. To stay below that, three
 historical design notes are left out of that index: the two largest,
 [commissioning](design/commissioning.md) and [vectors](design/vectors.md), and the
