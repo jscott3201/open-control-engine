@@ -12,7 +12,12 @@ fn both_sides_count_and_all_routes_report_the_first_excess_port() {
         block sum = CDL.Reals.MultiSum(nin = 32767)\n\
         block rep = CDL.Routing.RealScalarReplicator(nout = 32767)\n",
     );
-    assert!(validate_text_author_side(&text).unwrap().is_empty());
+    assert!(
+        validate_text_author_side(&text)
+            .unwrap()
+            .findings
+            .is_empty()
+    );
     text += "block cross = CDL.Reals.MultiSum(nin = 0)\nblock late = CDL.Reals.Unknown\n";
     let seq = parse_text(&text).unwrap();
     let expected = validate_author_side(&seq);
@@ -38,8 +43,8 @@ fn both_sides_count_and_all_routes_report_the_first_excess_port() {
     assert!(
         matches!(emit_validated(&seq, &options), Err(EmitError::Invalid { findings: fs, .. }) if fs == expected)
     );
-    let mut located = validate_text(&text).unwrap();
-    assert_eq!(located, validate_text_author_side(&text).unwrap());
+    let mut located = validate_text(&text).unwrap().findings;
+    assert_eq!(located, validate_text_author_side(&text).unwrap().findings);
     assert_eq!(located[0].span.take().unwrap().line, 5);
     assert_eq!(located, expected);
 }

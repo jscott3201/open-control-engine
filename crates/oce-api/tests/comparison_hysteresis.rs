@@ -292,7 +292,7 @@ fn assert_unchanged(comparison: Comparison, mut engine: Engine, h: f64) {
     assert!(param(&engine, "pre_y_start").bit_eq(&Value::Boolean(false)));
     assert_eq!(engine.param_findings(), []);
     let report = engine.resume().expect("resumes");
-    assert!(report.findings.is_empty());
+    assert!(report.warnings.is_empty());
     let inputs = comparison.inputs(&CROSSINGS);
     let fresh = comparison.run(&mut loaded(&comparison.file(h)), &inputs);
     assert_eq!(comparison.run(&mut engine, &inputs), fresh);
@@ -369,7 +369,7 @@ fn a_change_to_an_allowed_hysteresis_runs_as_a_file_with_it() {
                         engine.set_param(H, Value::Real(h)).expect("accepted");
                     }
                     assert!(param(&engine, "h").bit_eq(&Value::Real(h)), "{h:e}");
-                    assert_eq!(engine.resume().expect("resumes").findings, []);
+                    assert_eq!(engine.resume().expect("resumes").warnings, []);
                     let ran = comparison.run(&mut engine, &inputs);
                     assert_eq!(ran, of_a_file, "{}: {before} to {h:e}", comparison.class);
                 }

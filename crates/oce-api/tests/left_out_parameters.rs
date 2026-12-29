@@ -195,7 +195,7 @@ fn a_change_beside_a_parameter_left_out_gets_the_findings_of_a_load() {
                 Ok(report) => {
                     assert_eq!(report.findings, load, "{label}");
                     assert_eq!(engine.param_findings(), load, "{label}");
-                    assert_eq!(engine.resume().expect("resumes").findings, load, "{label}");
+                    assert_eq!(engine.resume().expect("resumes").warnings, load, "{label}");
                     if load.is_empty() {
                         accepted += 1;
                     } else {

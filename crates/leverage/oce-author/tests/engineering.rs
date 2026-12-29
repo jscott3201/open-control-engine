@@ -383,7 +383,7 @@ fn validation_preserves_the_writer_fault_when_ascii_escaping_exceeds_the_io_budg
         + 1;
     let mut placed = finding.clone();
     placed.span = Some(oce_author::Location::new(line, 4));
-    assert_eq!(oce_author::validate_text(&text).unwrap(), [placed]);
+    assert_eq!(oce_author::validate_text(&text).unwrap().findings, [placed]);
 
     let oce_author::EmitError::Invalid {
         findings: custom, ..

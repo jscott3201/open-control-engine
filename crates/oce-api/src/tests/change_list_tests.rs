@@ -195,7 +195,7 @@ fn the_report_warns_about_the_values_that_hold_and_not_about_those_on_the_way() 
     // The warning is about the model, not about the list: another change repeats it.
     let other = engine.set_params(&[("urn:block:0.uMax", Value::Real(3.0))]);
     assert_eq!(other.unwrap().findings, report.findings);
-    assert_eq!(engine.resume().unwrap().findings, report.findings);
+    assert_eq!(engine.resume().unwrap().warnings, report.findings);
 }
 
 #[test]

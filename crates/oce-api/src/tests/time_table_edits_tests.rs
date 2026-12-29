@@ -147,7 +147,7 @@ fn runs_like_a_load_of(mut engine: Engine, class: &str, values: &Edits) {
     loaded
         .build_model_in_memory(graph(class, values), Some("urn:table"))
         .unwrap();
-    assert!(engine.resume().unwrap().findings.is_empty());
+    assert!(engine.resume().unwrap().warnings.is_empty());
     for time in [0.0, 0.5, 1.0, 1.5, 2.0, 2.75, 3.0, 5.5] {
         advance(&mut engine, time, &[]).unwrap();
         advance(&mut loaded, time, &[]).unwrap();

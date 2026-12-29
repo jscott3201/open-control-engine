@@ -318,7 +318,7 @@ fn a_change_below_the_smallest_value_is_refused_with_the_finding_of_a_load() {
             assert_eq!(codes, [DiagCode::NonFiniteParameter], "{number}");
             assert_unchanged(source, &engine, &state, 1.0);
         }
-        assert_eq!(engine.resume().expect("resumes").findings, []);
+        assert_eq!(engine.resume().expect("resumes").warnings, []);
         assert_eq!(
             source.run(&mut engine),
             source.run(&mut loaded(&source.file(1.0)))
@@ -344,7 +344,7 @@ fn a_refused_change_keeps_the_one_that_is_pending() {
             assert!(matches!(list, Err(OcError::ParamRange { .. })), "{list:?}");
             assert!(param(&engine, source.name).bit_eq(&Value::Real(pending)));
         }
-        assert_eq!(engine.resume().expect("resumes").findings, []);
+        assert_eq!(engine.resume().expect("resumes").warnings, []);
         let mut fresh = loaded(&source.file(pending));
         assert_eq!(source.run(&mut engine), source.run(&mut fresh));
     }
@@ -420,7 +420,7 @@ fn a_change_to_the_smallest_value_runs_as_a_file_with_it() {
             } else {
                 engine.set_param(&path, change.clone()).expect("accepted");
             }
-            assert_eq!(engine.resume().expect("resumes").findings, []);
+            assert_eq!(engine.resume().expect("resumes").warnings, []);
             let mut fresh = loaded(&source.file(source.smallest));
             assert_eq!(source.run(&mut engine), source.run(&mut fresh));
         }
