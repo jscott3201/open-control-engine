@@ -428,7 +428,9 @@ fn program_run(image: &Image, inputs: &[f64]) -> Values {
 #[test]
 fn a_program_is_not_held_to_the_limit_and_its_block_runs_as_with_zero() {
     for comparison in COMPARISONS.into_iter().filter(|each| each.threshold) {
-        let inputs = comparison.inputs(&CROSSINGS);
+        // The second 5.5 tells a block that ignores a negative `h` from one that shifts the limit
+        // by it while the output is on.
+        let inputs = comparison.inputs(&[4.0, 5.5, 5.5, 4.5, 4.5, 3.5]);
         let run = |h| program_run(&program(comparison, h), &inputs);
         for h in NEGATIVE {
             assert_eq!(run(h), run(0.0), "{}: {h:e}", comparison.class);
