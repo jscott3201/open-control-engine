@@ -116,7 +116,9 @@ class ForwardingPages(unittest.TestCase):
             with self.subTest(changed=changed if len(str(changed)) < 200 else reason):
                 self.refused(reason, text=json.dumps({**self.book, **changed}))
         self.refused("a field twice", text=good.replace('"index.html"', '"404.html"', 1))
-        self.refused("nested too deeply", text="[" * 90_000)
+        # How deep the parser goes, and so which of its two refusals comes first, depends on the Python version.
+        self.refused("nested too deeply|Expecting value", text="[" * 90_000)
+        self.refused("nested too deeply|exactly the fields", text="[" * 45_000 + "]" * 45_000)
         self.refused("more than 100000 bytes", text=good + " " * 100_000)
         self.refused("Expecting", text=good[:-1])
 
