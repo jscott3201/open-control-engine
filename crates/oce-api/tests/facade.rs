@@ -180,6 +180,7 @@ mod param_schedule_shape;
 mod parameter_kinds;
 mod parameter_scope_kinds;
 mod pid_anti_windup_frame_period;
+mod pid_derivative_time;
 mod prepare_frame_preservation;
 mod previous_time_class_bits;
 mod real_parameter_literals;

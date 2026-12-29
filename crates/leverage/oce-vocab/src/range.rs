@@ -194,12 +194,12 @@ fn constraint(rule: &CatalogRule) -> Option<Constraint> {
         ),
         // Listed for the mode too: choosing one of its members can refuse the two others.
         CatalogRule::RealQuotientGreaterOrEqual {
-                dividend,
-                divisor,
-                min,
-                mode,
-                members,
-            } => Some(Constraint {
+            dividend,
+            divisor,
+            min,
+            mode,
+            members,
+        } => Some(Constraint {
             about: vec![dividend, divisor, mode],
             text: format!(
                 "{dividend} / {divisor} >= {min:?} if {mode} is {}",

@@ -136,6 +136,21 @@ fn a_pair_that_the_product_would_accept_is_refused_by_the_quotient() {
     }
 }
 
+/// `1e-11 / 100` is `1e-13` on paper and one double below it in `f64`. The source declares its limit
+/// for the same rounded quotient.
+#[test]
+fn a_pair_whose_quotient_rounds_to_below_the_limit_is_refused() {
+    let quotient = 1e-11_f64 / 100.0;
+    assert_eq!(quotient.to_bits(), SMALLEST.next_down().to_bits());
+    for class in CLASSES {
+        let found = findings(class, values("PD", Some(1e-11), Some(100.0)));
+        let pair = "1e-11/100.0 = 9.999999999999999e-14";
+        assert_eq!(texts(&found), [text(class, pair, "")]);
+        let above = values("PD", Some(1e-11_f64.next_up()), Some(100.0));
+        assert_eq!(findings(class, above), []);
+    }
+}
+
 /// Every mode against a grid of pairs that pass their own rules. In P and PI nothing is refused, and
 /// in PD and PID exactly what the floor of `Derivative.mo` would change.
 #[test]

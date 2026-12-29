@@ -25,6 +25,7 @@ mod param_rule_agreement_tests;
 mod params_finite_tests;
 mod params_schedule_shape_tests;
 mod params_tests;
+mod pid_derivative_time_model_tests;
 mod pre_execution_profile_tests;
 mod projection_tests;
 mod reset_pid_block_loop;

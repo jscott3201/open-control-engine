@@ -11,6 +11,8 @@ pub(crate) enum Given {
     Boolean(bool),
     /// A member of `CDL.Types.Extrapolation`, with its ordinal.
     Extrapolation(&'static str, u32),
+    /// A member of `CDL.Types.SimpleController`, with its ordinal.
+    Controller(&'static str, u32),
 }
 
 /// What a change from the sound values of a case to its own does.
@@ -53,7 +55,7 @@ pub(crate) const WARNED: &str = "warning parameter-out-of-range";
 pub(crate) const MISSING: &str = "error missing-required-parameter";
 
 use Change::{AsALoad, NoEngine, Reload};
-use Given::{Boolean, Extrapolation, Integer, Real};
+use Given::{Boolean, Controller, Extrapolation, Integer, Real};
 
 type Value = (&'static str, Given, Given);
 /// The last three members of a [`Case`].
@@ -173,6 +175,21 @@ pub(crate) fn scalar_rules() -> Vec<Rule> {
             [refused(), refused(), refused(), sound()],
         ),
     ];
+    for class in ["CDL.Reals.PID", "CDL.Reals.PIDWithReset"] {
+        let mut inputs = vec![("u_s", "Real"), ("u_m", "Real")];
+        if class == "CDL.Reals.PIDWithReset" {
+            inputs.push(("trigger", "Boolean"));
+        }
+        rules.push(rule(
+            class,
+            &inputs,
+            ("y", "Real"),
+            // The sound values are those of a controller without a derivative part.
+            &[("controllerType", Controller("PI", 2), Controller("PID", 4))],
+            [real("Td", 0.1, 5e-13), real("Nd", 10.0, 1e15)],
+            [refused(), refused(), refused(), sound()],
+        ));
+    }
     for class in ["CDL.Reals.MatrixMax", "CDL.Reals.MatrixMin"] {
         rules.push(rule(
             class,
@@ -225,6 +242,11 @@ fn rules_at_equality() -> Vec<Rule> {
     let mut rules = scalar_rules();
     rules.retain_mut(|rule| {
         let (given, verdicts) = match rule.class.as_str() {
+            // The quotient is at its limit.
+            "CDL.Reals.PID" | "CDL.Reals.PIDWithReset" if rule.compares == ["Td", "Nd"] => (
+                [Real(2e-13), Real(2.0), Real(1e-12), Real(1e12)],
+                [sound(), sound(), sound(), sound()],
+            ),
             "CDL.Reals.PID" | "CDL.Reals.PIDWithReset" => (
                 [Real(0.5), Real(0.5), Real(1.0), Real(0.0)],
                 [warned(), warned(), warned(), sound()],
@@ -271,12 +293,12 @@ fn rules_at_equality() -> Vec<Rule> {
     rules
 }
 
-/// Every case of this file: 12 rules about two scalars, 7 of them at equality, and 11 about an array.
+/// Every case of this file: 14 rules about two scalars, 9 of them at equality, and 11 about an array.
 pub(crate) fn all_rules() -> Vec<Rule> {
     let mut rules = scalar_rules();
     rules.extend(rules_at_equality());
     rules.extend(array_rules());
-    assert_eq!(rules.len(), 12 + 7 + 11);
+    assert_eq!(rules.len(), 14 + 9 + 11);
     rules
 }
 
