@@ -179,7 +179,7 @@ pub enum MatrixReductionAxis {
 
 /// `CDL.Reals.MatrixMax` emits row-wise or column-wise maximum values.
 ///
-/// The source requires `nRow >= 1` and `nCol >= 1`; load-time validation enforces that. Direct
+/// The source declares a minimum of 1 for `nRow` and `nCol`; load-time validation enforces it. Direct
 /// invalid construction resolves to no ports rather than panicking. Matrix inputs are flattened
 /// row-major as `u[row, col] -> row * nCol + col`.
 #[derive(Clone, Debug)]
@@ -271,7 +271,7 @@ impl Block for MatrixMax {
 
 /// `CDL.Reals.MatrixMin` emits row-wise or column-wise minimum values.
 ///
-/// The source requires `nRow >= 1` and `nCol >= 1`; load-time validation enforces that. Direct
+/// The source declares a minimum of 1 for `nRow` and `nCol`; load-time validation enforces it. Direct
 /// invalid construction resolves to no ports rather than panicking. Matrix inputs are flattened
 /// row-major as `u[row, col] -> row * nCol + col`.
 #[derive(Clone, Debug)]

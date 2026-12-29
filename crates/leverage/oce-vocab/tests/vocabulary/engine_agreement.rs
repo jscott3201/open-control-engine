@@ -686,7 +686,7 @@ fn every_class_with_a_seeded_note_is_checked_against_the_engine_here() {
         counted,
         [
             (NoteKind::Convention, 1),
-            (NoteKind::Pitfall, 104),
+            (NoteKind::Pitfall, 105),
             (NoteKind::PortOrder, 22),
             (NoteKind::Loop, 7),
             (NoteKind::Units, 2),
