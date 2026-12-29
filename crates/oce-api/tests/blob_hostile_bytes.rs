@@ -66,8 +66,11 @@ fn the_independent_test_writer_reproduces_every_golden() {
 
 #[test]
 fn crc32c_matches_the_castagnoli_check_value() {
-    assert_eq!(oce_graph::blob::crc32c(b"123456789"), 0xE306_9283);
-    assert_eq!(oce_graph::blob::crc32c(b""), 0);
+    // The engine's, and the test writer's own.
+    for crc32c in [oce_graph::blob::crc32c, blob_image::crc32c] {
+        assert_eq!(crc32c(b"123456789"), 0xE306_9283);
+        assert_eq!(crc32c(b""), 0);
+    }
 }
 
 #[test]

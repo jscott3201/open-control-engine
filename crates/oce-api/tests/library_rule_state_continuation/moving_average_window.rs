@@ -34,24 +34,31 @@ fn schedules() -> Vec<Scenario> {
         .collect()
 }
 
-#[test]
-fn single_restart_at_every_tick_continues_identically() {
-    assert_single_restart_at_every_tick(&MOVING_WINDOW, &schedules());
+mod single_restart_at_every_tick_continues_identically {
+    use super::*;
+
+    for_each_counting_scenario!(|name| {
+        assert_single_restart_at_every_tick(&MOVING_WINDOW, scenario(&schedules(), name));
+    });
 }
 
+mod restart_after_every_tick_continues_identically {
+    use super::*;
+
+    for_each_counting_scenario!(|name| {
+        assert_restart_after_every_tick(&MOVING_WINDOW, scenario(&schedules(), name));
+    });
+}
+
+/// So the restarts above are not all of a window that never fills.
 #[test]
-fn restart_after_every_tick_continues_identically() {
-    let mut raised = 0;
-    for scenario in &schedules() {
-        let a = uninterrupted(&MOVING_WINDOW, scenario);
-        raised += usize::from(a.iter().any(|row| boundary_bool(row, &row.boundary[0].0)));
-        let every: Vec<_> = std::iter::once(None)
-            .chain((0..=scenario.ticks).map(Some))
-            .collect();
-        let b = interrupted(&MOVING_WINDOW, scenario, &every);
-        assert_identical(&MOVING_WINDOW, scenario, "restart after every tick", &a, &b);
-    }
-    assert!(raised > 0, "some schedule raises the fault");
+fn some_schedule_raises_the_fault() {
+    let raises = |scenario: &Scenario| {
+        let rows = uninterrupted(&MOVING_WINDOW, scenario);
+        rows.iter()
+            .any(|row| boundary_bool(row, &row.boundary[0].0))
+    };
+    assert!(schedules().iter().any(raises));
 }
 
 #[test]

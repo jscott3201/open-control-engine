@@ -272,7 +272,9 @@ fn engine_run(g: &Graph, times: &[f64], frames: &[Inputs]) -> Vec<Vec<f64>> {
     out
 }
 
-/// Graphs per run: 3,000, about 6 s in a debug build (one test, so one thread).
+/// The seeds: 3,000 graphs. Loading one takes about 6 ms in a debug build and all else next to
+/// nothing, so four tests share them, each seed in the one test its graph's run belongs to
+/// (issue #1461).
 const GRAPHS: u64 = 3000;
 const FRAMES: usize = 10;
 
@@ -287,8 +289,25 @@ fn negated_sample_clear(consumer: Consumer, c: &[Vec<[bool; 4]>]) -> bool {
     }
 }
 
-#[test]
-fn random_cones_fire_as_the_settled_value_rule_says_at_every_frame() {
+/// What one test's graphs reached.
+#[derive(Debug)]
+struct Reach {
+    graphs: u32,
+    active_consumers: u32,
+    fallback_consumers: u32,
+    frame0_fires: u32,
+    mixed: u32,
+    tainted: u32,
+    negated_clear: u32,
+    bar_checked: u32,
+    fixed: u32,
+    bar_negated_clear: u32,
+}
+
+/// Check every seed whose run starts on the sample grid as `on_grid` says, with the input `a` as
+/// `a_at_start` says at the initial frame. The four choices together are every seed once.
+fn assert_random_cones_follow_the_rule(on_grid: bool, a_at_start: bool) -> Reach {
+    let mut graphs = 0;
     let (mut active_consumers, mut fallback_consumers, mut frame0_fires) = (0, 0, 0);
     let (mut mixed, mut tainted, mut negated_clear) = (0, 0, 0);
     let (mut bar_checked, mut bar_negated_clear, mut fixed) = (0, 0, 0);
@@ -304,6 +323,10 @@ fn random_cones_fire_as_the_settled_value_rule_says_at_every_frame() {
                 r: (k as f64) * 1.5 - 4.0,
             })
             .collect();
+        if ((start == 0.0), frames[0].a) != (on_grid, a_at_start) {
+            continue;
+        }
+        graphs += 1;
         let (c, active, fallback) = cones(&g, &times, &frames);
         let engine = engine_run(&g, &times, &frames);
         for (i, &consumer) in g.consumers.iter().enumerate() {
@@ -323,7 +346,7 @@ fn random_cones_fire_as_the_settled_value_rule_says_at_every_frame() {
             let om = modelica(&g, consumer, &times, &frames);
             if today == om {
                 bar_checked += 1;
-                bar_negated_clear += usize::from(negated_sample_clear(consumer, &c));
+                bar_negated_clear += u32::from(negated_sample_clear(consumer, &c));
                 assert_eq!(engine[i], om, "the acceptance bar: {}", context());
             } else if engine[i] == om {
                 fixed += 1;
@@ -332,48 +355,88 @@ fn random_cones_fire_as_the_settled_value_rule_says_at_every_frame() {
             let want = model(consumer, &c, &frames, is_plain);
             assert_eq!(engine[i], want, "the rule: {}", context());
             let inputs = event_inputs(consumer);
-            mixed += usize::from(
+            mixed += u32::from(
                 inputs.len() == 2
                     && inputs.iter().any(|&n| fallback[n])
                     && inputs.iter().any(|&n| active[n]),
             );
-            tainted += usize::from(matches!(consumer, Consumer::Sampler(_, true)));
-            negated_clear += usize::from(negated_sample_clear(consumer, &c));
+            tainted += u32::from(matches!(consumer, Consumer::Sampler(_, true)));
+            negated_clear += u32::from(negated_sample_clear(consumer, &c));
             if !is_plain && inputs.iter().any(|&n| active[n]) {
                 active_consumers += 1;
                 let [_, w, s, i] = c[inputs[0]][0];
-                frame0_fires += usize::from((w && !i) || (s && !w));
+                frame0_fires += u32::from((w && !i) || (s && !w));
             } else {
                 fallback_consumers += 1;
             }
         }
     }
-    // The generator reaches every case it is for.
-    assert!(active_consumers > 3000, "{active_consumers} active");
-    assert!(
-        fallback_consumers > 2000,
-        "{fallback_consumers} on the rising edge"
-    );
-    assert!(frame0_fires > 400, "{frame0_fires} initial-frame events");
-    assert!(
-        mixed > 500,
-        "{mixed} two-input consumers with a fallback and an active input"
-    );
-    assert!(
-        tainted > 300,
-        "{tainted} samplers with a tainted data input"
-    );
-    assert!(
-        negated_clear > 150,
-        "{negated_clear} negated samples in clr"
-    );
-    assert!(
-        bar_checked > 3000,
-        "{bar_checked} columns where the rising edge was Modelica's"
-    );
-    assert!(fixed > 1000, "{fixed} columns the rule brings to Modelica");
-    assert!(
-        bar_negated_clear > 30,
-        "{bar_negated_clear} columns with a negated sample in clr held to the bar"
-    );
+    Reach {
+        graphs,
+        active_consumers,
+        fallback_consumers,
+        frame0_fires,
+        mixed,
+        tainted,
+        negated_clear,
+        bar_checked,
+        fixed,
+        bar_negated_clear,
+    }
+}
+
+impl Reach {
+    /// The generator reaches every case it is for: `graphs` graphs, and more of each case than
+    /// these floors, which add up over the four tests to those of all 3,000 graphs.
+    fn assert_covers(&self, graphs: u32, frame0_fires: u32) {
+        assert_eq!(self.graphs, graphs, "{self:?}");
+        for (what, found, floor) in [
+            ("active consumers", self.active_consumers, 750),
+            ("consumers on the rising edge", self.fallback_consumers, 500),
+            ("initial-frame events", self.frame0_fires, frame0_fires),
+            (
+                "two-input consumers with a fallback and an active input",
+                self.mixed,
+                125,
+            ),
+            ("samplers with a tainted data input", self.tainted, 75),
+            ("negated samples in clr", self.negated_clear, 38),
+            (
+                "columns where the rising edge was Modelica's",
+                self.bar_checked,
+                750,
+            ),
+            ("columns the rule brings to Modelica", self.fixed, 250),
+            (
+                "columns with a negated sample in clr held to the bar",
+                self.bar_negated_clear,
+                8,
+            ),
+        ] {
+            assert!(found > floor, "{found} {what}, not above {floor}");
+        }
+    }
+}
+
+// Few samples fire at the initial frame of a run that starts between two instants, so the floors
+// of the initial-frame events differ: 401 of them together.
+
+#[test]
+fn random_cones_on_the_sample_grid_with_a_true_at_the_start_fire_as_the_rule_says() {
+    assert_random_cones_follow_the_rule(true, true).assert_covers(737, 200);
+}
+
+#[test]
+fn random_cones_on_the_sample_grid_with_a_false_at_the_start_fire_as_the_rule_says() {
+    assert_random_cones_follow_the_rule(true, false).assert_covers(734, 170);
+}
+
+#[test]
+fn random_cones_off_the_sample_grid_with_a_true_at_the_start_fire_as_the_rule_says() {
+    assert_random_cones_follow_the_rule(false, true).assert_covers(783, 25);
+}
+
+#[test]
+fn random_cones_off_the_sample_grid_with_a_false_at_the_start_fire_as_the_rule_says() {
+    assert_random_cones_follow_the_rule(false, false).assert_covers(746, 6);
 }

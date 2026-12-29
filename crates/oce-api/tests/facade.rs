@@ -48,6 +48,8 @@ mod left_out_cases;
 mod moving_average;
 #[path = "support/parameter_documents.rs"]
 mod parameter_documents;
+#[path = "support/text_budget.rs"]
+mod text_budget;
 
 mod array_extent;
 mod authored_point_identity;

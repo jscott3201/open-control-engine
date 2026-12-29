@@ -10,6 +10,10 @@
 //! `Executable::from_blob` run the same building pass and report the same error.
 //!
 //! The memory side of the budget is pinned in `blob_peak_allocation.rs`.
+//!
+//! A blob past the budget is 30 MB, and one decode of it takes about 1.7 s in debug codegen, most
+//! of it the checksum. So each test here decodes at most three of them, and nextest runs two of the
+//! tests side by side (issue #1461).
 
 // Shared helpers, declared once for this binary in its root `facade.rs`.
 use crate::blob_image;
@@ -23,7 +27,7 @@ use blob_models::{
     time_table_words,
 };
 use blob_summary_facts::{Facts, summarise_with_refusal};
-use oce_api::{BlobError, InstanceField, OcError, inspect_blob};
+use oce_api::{BlobError, InstanceField, OcError};
 use oce_graph::blob::{ConnectorFault, Executable, MalformedFault, decode};
 use oce_graph::{MAX_CONSTRUCTED_WORDS, MAX_STATE_WORDS};
 
@@ -55,42 +59,9 @@ fn refusal(image: &Image) -> Option<BlobError> {
 /// One defect applied to an image.
 type Fault<'a> = &'a dyn Fn(&mut Image);
 
-#[test]
-fn the_fixture_is_one_block_past_a_blob_that_decodes() {
-    let held: u64 = AT_BUDGET_SUMS
-        .iter()
-        .map(|&width| multi_sum_words(u64::from(width)))
-        .sum();
-    assert_eq!(held, MAX_CONSTRUCTED_WORDS as u64);
-    assert_eq!(time_table_words(1), 4);
-    assert_eq!(refusal(&sums_then_table(&AT_BUDGET_SUMS, false)), None);
-    assert_eq!(refusal(&one_block_past_the_budget()), crossed_at_block_4());
-}
-
-#[test]
-fn the_constructed_refusal_wins_over_every_fault_of_the_crossing_block_checked_after_it() {
-    let faults: [(&str, Fault<'_>); 7] = [
-        ("recorded as stateful", &|image| image.instances[4].kind = 1),
-        ("a state length it does not have", &|image| {
-            image.instances[4].state_len = 9;
-        }),
-        ("a CRC without state", &|image| {
-            image.instances[4].state_crc = 1;
-        }),
-        ("an input it does not have", &|image| {
-            let next = image.connectors;
-            image.instances[4].inputs = vec![next];
-            image.instances[4].outputs = vec![next + 1];
-            image.connectors = next + 2;
-        }),
-        ("no outputs", &|image| image.instances[4].outputs.clear()),
-        ("a connector out of range", &|image| {
-            image.instances[4].outputs = vec![image.connectors + 99];
-        }),
-        ("a connector another block claimed", &|image| {
-            image.instances[4].outputs = vec![0];
-        }),
-    ];
+/// Each fault of the crossing block loses to the constructed refusal, and in a blob within the
+/// budget is refused as a fault of that block or of a connector.
+fn assert_later_fault_of_the_crossing_block_loses(faults: &[(&str, Fault<'_>)]) {
     for (what, fault) in faults {
         let mut image = one_block_past_the_budget();
         fault(&mut image);
@@ -110,12 +81,89 @@ fn the_constructed_refusal_wins_over_every_fault_of_the_crossing_block_checked_a
     }
 }
 
+/// Each fault loses to the constructed refusal, and in a blob within the budget is refused as
+/// named.
+fn assert_later_fault_loses(faults: &[(&str, Fault<'_>, Expected<BlobError>)]) {
+    for (what, fault, named) in faults {
+        let mut image = one_block_past_the_budget();
+        fault(&mut image);
+        assert_eq!(refusal(&image), crossed_at_block_4(), "{what}");
+
+        // The same fault in a blob within the budget is the refusal that fault names.
+        let mut within = within_the_budget();
+        fault(&mut within);
+        assert_eq!(refusal(&within), *named, "{what}");
+    }
+}
+
+/// Each fault, in a blob past the budget, is refused as named and not as past the budget.
+fn assert_earlier_fault_wins(faults: &[(&str, Fault<'_>, Expected<BlobError>)]) {
+    for (what, fault, named) in faults {
+        let mut image = one_block_past_the_budget();
+        fault(&mut image);
+        let found = refusal(&image).unwrap_or_else(|| panic!("{what}: decodes"));
+        assert_eq!(found, *named, "{what}");
+    }
+}
+
 #[test]
-fn the_constructed_refusal_wins_over_every_later_block_and_step() {
-    // The connector ids a fault names are past the image's own count, whichever image it is.
-    let past = |image: &Image, by: u32| image.connectors + by;
-    let within_connectors = within_the_budget().connectors;
-    let faults: [(&str, Fault<'_>, Expected<BlobError>); 7] = [
+fn the_fixture_is_one_block_past_a_blob_that_decodes() {
+    let held: u64 = AT_BUDGET_SUMS
+        .iter()
+        .map(|&width| multi_sum_words(u64::from(width)))
+        .sum();
+    assert_eq!(held, MAX_CONSTRUCTED_WORDS as u64);
+    assert_eq!(time_table_words(1), 4);
+    assert_eq!(refusal(&sums_then_table(&AT_BUDGET_SUMS, false)), None);
+    assert_eq!(refusal(&one_block_past_the_budget()), crossed_at_block_4());
+}
+
+#[test]
+fn the_constructed_refusal_wins_over_a_wrong_kind_or_state_of_the_crossing_block() {
+    assert_later_fault_of_the_crossing_block_loses(&[
+        ("recorded as stateful", &|image| image.instances[4].kind = 1),
+        ("a state length it does not have", &|image| {
+            image.instances[4].state_len = 9;
+        }),
+        ("a CRC without state", &|image| {
+            image.instances[4].state_crc = 1;
+        }),
+    ]);
+}
+
+#[test]
+fn the_constructed_refusal_wins_over_a_wrong_arity_of_the_crossing_block() {
+    assert_later_fault_of_the_crossing_block_loses(&[
+        ("an input it does not have", &|image| {
+            let next = image.connectors;
+            image.instances[4].inputs = vec![next];
+            image.instances[4].outputs = vec![next + 1];
+            image.connectors = next + 2;
+        }),
+        ("no outputs", &|image| image.instances[4].outputs.clear()),
+    ]);
+}
+
+#[test]
+fn the_constructed_refusal_wins_over_a_wrong_connector_of_the_crossing_block() {
+    assert_later_fault_of_the_crossing_block_loses(&[
+        ("a connector out of range", &|image| {
+            image.instances[4].outputs = vec![image.connectors + 99];
+        }),
+        ("a connector another block claimed", &|image| {
+            image.instances[4].outputs = vec![0];
+        }),
+    ]);
+}
+
+/// A connector id past the image's own count, whichever image it is.
+fn past(image: &Image, by: u32) -> u32 {
+    image.connectors + by
+}
+
+#[test]
+fn the_constructed_refusal_wins_over_a_later_block_and_an_unused_class() {
+    assert_later_fault_loses(&[
         (
             "a later block with the wrong arity",
             &|image| {
@@ -137,6 +185,13 @@ fn the_constructed_refusal_wins_over_every_later_block_and_step() {
             },
             expected!(BlobError::UnusedClass { class: 0 }),
         ),
+    ]);
+}
+
+#[test]
+fn the_constructed_refusal_wins_over_every_connector_and_connection_step() {
+    let within_connectors = within_the_budget().connectors;
+    assert_later_fault_loses(&[
         (
             "a connector no block claims",
             &|image| image.connectors += 1,
@@ -161,6 +216,12 @@ fn the_constructed_refusal_wins_over_every_later_block_and_step() {
                 fault: oce_graph::blob::ConnectionFault::OutOfRange,
             }),
         ),
+    ]);
+}
+
+#[test]
+fn the_constructed_refusal_wins_over_a_wrong_schedule() {
+    assert_later_fault_loses(&[
         (
             "an empty schedule",
             &|image| image.schedule.clear(),
@@ -177,17 +238,7 @@ fn the_constructed_refusal_wins_over_every_later_block_and_step() {
                 fault: oce_graph::blob::ScheduleFault::Duplicate,
             }),
         ),
-    ];
-    for (what, fault, named) in faults {
-        let mut image = one_block_past_the_budget();
-        fault(&mut image);
-        assert_eq!(refusal(&image), crossed_at_block_4(), "{what}");
-
-        // The same fault in a blob within the budget is the refusal that fault names.
-        let mut within = within_the_budget();
-        fault(&mut within);
-        assert_eq!(refusal(&within), named, "{what}");
-    }
+    ]);
 }
 
 /// `blocks` behind one moving mean (block 0) whose window is one word past the state budget: the
@@ -239,8 +290,8 @@ fn the_constructed_refusal_wins_over_the_state_budget_even_for_an_earlier_block(
 }
 
 #[test]
-fn a_fault_met_before_the_crossing_block_is_constructed_wins_over_the_constructed_refusal() {
-    let faults: [(&str, Fault<'_>, Expected<BlobError>); 9] = [
+fn a_fault_of_the_header_or_class_table_wins_over_the_constructed_refusal() {
+    assert_earlier_fault_wins(&[
         (
             "reserved flags",
             &|image| image.flags = 1,
@@ -255,6 +306,12 @@ fn a_fault_met_before_the_crossing_block_is_constructed_wins_over_the_constructe
                 found: class(REAL_MULTI_SUM).1 ^ 1,
             }),
         ),
+    ]);
+}
+
+#[test]
+fn a_fault_of_an_earlier_block_wins_over_the_constructed_refusal() {
+    assert_earlier_fault_wins(&[
         (
             "an earlier block with the wrong arity",
             &|image| {
@@ -271,6 +328,20 @@ fn a_fault_met_before_the_crossing_block_is_constructed_wins_over_the_constructe
             expected!(BlobError::InvalidConnector {
                 connector: 0,
                 fault: ConnectorFault::Duplicated,
+            }),
+        ),
+    ]);
+}
+
+#[test]
+fn a_wrong_class_or_parameter_name_of_the_crossing_block_wins_over_the_constructed_refusal() {
+    assert_earlier_fault_wins(&[
+        (
+            "a class index outside the table",
+            &|image| image.instances[4].class = 3,
+            expected!(BlobError::InstanceMismatch {
+                block: 4,
+                field: InstanceField::ClassIndex,
             }),
         ),
         (
@@ -296,6 +367,12 @@ fn a_fault_met_before_the_crossing_block_is_constructed_wins_over_the_constructe
                 parameter: 2,
             }),
         ),
+    ]);
+}
+
+#[test]
+fn a_wrong_parameter_value_of_the_crossing_block_wins_over_the_constructed_refusal() {
+    assert_earlier_fault_wins(&[
         (
             "a non-finite parameter in the crossing block",
             &|image| image.instances[4].params[0].1 = Val::real(f64::NAN),
@@ -320,48 +397,33 @@ fn a_fault_met_before_the_crossing_block_is_constructed_wins_over_the_constructe
                 fault: MalformedFault::InvalidTag,
             }),
         ),
-    ];
-    for (what, fault, named) in faults {
-        let mut image = one_block_past_the_budget();
-        fault(&mut image);
-        let found = refusal(&image).unwrap_or_else(|| panic!("{what}: decodes"));
-        assert_eq!(found, named, "{what}");
-    }
-
-    // A class index outside the table is found before the block is constructed, too.
-    let mut image = one_block_past_the_budget();
-    image.instances[4].class = 3;
-    assert_eq!(
-        refusal(&image),
-        expected!(BlobError::InstanceMismatch {
-            block: 4,
-            field: InstanceField::ClassIndex
-        })
-    );
+    ]);
 }
 
 #[test]
-fn every_reader_of_a_blob_reports_the_decoders_constructed_refusal() {
-    let image = one_block_past_the_budget();
-    let bytes = image.to_bytes();
-    assert_eq!(decode(&bytes).err(), crossed_at_block_4());
-
+fn every_summary_of_a_blob_past_the_budget_reports_the_decoders_refusal() {
     // The core and the facade summary: the blob as written, with the decoder's refusal beside
     // it (`summarise_with_refusal` holds both readers to `decode` and to each other).
-    let (facts, verdict) = summarise_with_refusal(&bytes).unwrap();
+    let image = one_block_past_the_budget();
+    let (facts, verdict) = summarise_with_refusal(&image.to_bytes()).unwrap();
     assert_eq!(verdict, crossed_at_block_4());
     assert_eq!(facts, Facts::of_image(&image));
-    let summary = inspect_blob(&bytes).expect("the blob has a summary");
-    assert_eq!(summary.decode_refusal, crossed_at_block_4());
-    assert_eq!(summary.instances.len(), 5, "every block as written");
+    assert_eq!(facts.instances.len(), 5, "every block as written");
+}
 
-    // The execution entry refuses with the same error and no executable.
-    assert_eq!(Executable::from_blob(&bytes).err(), crossed_at_block_4());
-
-    // At the budget every reader accepts.
+#[test]
+fn every_summary_of_a_blob_at_the_budget_has_no_refusal() {
     let at_budget = sums_then_table(&AT_BUDGET_SUMS, false).to_bytes();
     assert_eq!(summarise_with_refusal(&at_budget).unwrap().1, None);
-    assert_eq!(inspect_blob(&at_budget).unwrap().decode_refusal, None);
+}
+
+#[test]
+fn the_execution_entry_accepts_a_blob_at_the_budget_and_refuses_one_past_it() {
+    // Past the budget it refuses with the decoder's error and no executable.
+    let past = one_block_past_the_budget().to_bytes();
+    assert_eq!(Executable::from_blob(&past).err(), crossed_at_block_4());
+
+    let at_budget = sums_then_table(&AT_BUDGET_SUMS, false).to_bytes();
     let executable = Executable::from_blob(&at_budget).expect("decodes at the budget");
     assert_eq!(executable.outputs().len(), 0);
 }

@@ -10,7 +10,36 @@
 #![allow(dead_code)]
 
 use oce_api::Value;
-use oce_graph::blob::{Decoded, ENGINE_VERSION, crc32c};
+use oce_graph::blob::{Decoded, ENGINE_VERSION};
+
+/// The CRC-32C of each byte value alone, for [`crc32c`].
+const CRC_TABLE: [u32; 256] = {
+    let mut table = [0u32; 256];
+    let mut byte = 0;
+    while byte < 256 {
+        let mut crc = byte as u32;
+        let mut bit = 0;
+        while bit < 8 {
+            crc = (crc >> 1) ^ (0x82F6_3B78 & (crc & 1).wrapping_neg());
+            bit += 1;
+        }
+        table[byte] = crc;
+        byte += 1;
+    }
+    table
+};
+
+/// CRC-32C (Castagnoli, reflected polynomial `0x82F6_3B78`), a byte at a time from a table. The
+/// engine's own goes bit by bit, which takes more than a second in debug codegen for the 30 MB
+/// blobs of the constructed-budget tests (issue #1461); this one is independent of it, like the
+/// rest of this writer, and `blob_hostile_bytes.rs` holds both to the published check value.
+pub(crate) fn crc32c(bytes: &[u8]) -> u32 {
+    let mut crc = !0u32;
+    for &byte in bytes {
+        crc = (crc >> 8) ^ CRC_TABLE[((crc ^ u32::from(byte)) & 0xFF) as usize];
+    }
+    !crc
+}
 
 /// A `value` as written: any tag, any payload.
 #[derive(Clone, Debug)]

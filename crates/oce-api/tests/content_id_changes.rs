@@ -47,66 +47,179 @@ fn edits(value: &Value) -> Vec<Value> {
     }
 }
 
-/// Apply one parameter value through the halt / set / resume lifecycle; `false` when refused.
-fn try_set(engine: &mut Engine, path: &str, value: Value) -> bool {
-    engine.halt().unwrap();
-    let accepted = engine.set_param(path, value).is_ok();
-    let _ = engine.resume().unwrap();
-    accepted
+/// The two documents with the most work, 167 and 102 parameters over more than 200 blocks each: a
+/// `resume` and a content id grow with the blocks, so these take about three quarters of the time
+/// of all 47. Each has tests of its own (issue #1461).
+const COOLING_ONLY_CONTROLLER: &str = "cooling_only_controller";
+const RELIEF_FAN_GROUP: &str = "multizone_vav_relief_fan_group";
+
+/// The other 45 documents.
+fn smaller_documents() -> Vec<String> {
+    let mut names = corpus();
+    names.retain(|name| name != COOLING_ONLY_CONTROLLER && name != RELIEF_FAN_GROUP);
+    assert_eq!(names.len(), 45);
+    names
+}
+
+/// How many parameters were edited, how many of those from `+0.0` to `-0.0`, and how many are
+/// structural and refuse every edit.
+#[derive(Debug, Default, PartialEq)]
+struct Reach {
+    edited: usize,
+    zero_signs: usize,
+    structural: usize,
+}
+
+impl Reach {
+    fn of(edited: usize, zero_signs: usize, structural: usize) -> Self {
+        Self {
+            edited,
+            zero_signs,
+            structural,
+        }
+    }
+}
+
+/// Set `path`, holding `value`, to the first of its [`edits`] that the stopped `engine` accepts,
+/// and count it.
+fn edit(name: &str, engine: &mut Engine, path: &str, value: &Value, reach: &mut Reach) -> bool {
+    let accepted = edits(value)
+        .into_iter()
+        .position(|candidate| engine.set_param(path, candidate).is_ok());
+    let Some(index) = accepted else {
+        // Only the structural widths are refused (a width edit needs a fresh load).
+        assert!(
+            path.ends_with(".nin") || path.ends_with(".nout"),
+            "{name}: `{path}` refused every edit"
+        );
+        reach.structural += 1;
+        return false;
+    };
+    reach.edited += 1;
+    let signed_zero = matches!(value, Value::Real(x) if *x == 0.0);
+    reach.zero_signs += usize::from(signed_zero && index == 0);
+    true
+}
+
+/// Every parameter's edit, alone, gives the document an id that neither the original nor any
+/// other edit has. Each edit is taken back in the same stop that makes the next one, and with the
+/// last one taken back the document has its original id.
+fn assert_every_edit_has_an_id_of_its_own(name: &str, reach: &mut Reach) {
+    let mut engine = load(&fixture_bytes(name));
+    let original = engine.content_id().unwrap();
+    let mut seen: BTreeMap<ContentId, String> = BTreeMap::new();
+    seen.insert(original.clone(), "original".into());
+    let mut last: Option<(String, Value)> = None;
+    for (path, value, _) in engine.params().to_vec() {
+        engine.halt().unwrap();
+        if let Some((edited, before)) = last.take() {
+            engine.set_param(&edited, before).unwrap();
+        }
+        let applied = edit(name, &mut engine, &path, &value, reach);
+        let _ = engine.resume().unwrap();
+        if applied {
+            let id = engine.content_id().unwrap();
+            if let Some(other) = seen.insert(id, path.clone()) {
+                panic!("{name}: editing `{path}` gives the id of `{other}`");
+            }
+            last = Some((path, value));
+        }
+    }
+    if let Some((edited, before)) = last {
+        engine.halt().unwrap();
+        engine.set_param(&edited, before).unwrap();
+        let _ = engine.resume().unwrap();
+    }
+    assert_eq!(engine.content_id().unwrap(), original, "{name}: all reset");
+}
+
+/// Each parameter that `choose` picks is edited and set back, each in a stop of its own, and the
+/// document then has its original id. The checks are independent of each other.
+fn assert_setting_back_restores_the_id(
+    name: &str,
+    choose: impl Fn(&Value) -> bool,
+    reach: &mut Reach,
+) {
+    let mut engine = load(&fixture_bytes(name));
+    let original = engine.content_id().unwrap();
+    let mut chosen = engine.params().to_vec();
+    chosen.retain(|(_, value, _)| choose(value));
+    for (path, value, _) in chosen {
+        engine.halt().unwrap();
+        let applied = edit(name, &mut engine, &path, &value, reach);
+        let _ = engine.resume().unwrap();
+        if applied {
+            engine.halt().unwrap();
+            engine.set_param(&path, value).unwrap();
+            let _ = engine.resume().unwrap();
+            assert_eq!(
+                engine.content_id().unwrap(),
+                original,
+                "{name}: `{path}` reset"
+            );
+        }
+    }
+}
+
+// Every bound parameter of the corpus but the 23 structural widths (`nin`, `nout`, which
+// `set_param` refuses) is edited, 837 of them, 120 from `+0.0` to `-0.0`; the counts of the tests
+// below pin the reach, and add up to those numbers in each of the two groups. (37 widths before
+// issue #773: the seven `MatrixGain` blocks of the three G36 matrix fixtures bound `nin` and
+// `nout`, which their class no longer declares.)
+
+#[test]
+fn every_parameter_edit_of_the_cooling_only_controller_has_an_id_of_its_own() {
+    let mut reach = Reach::default();
+    assert_every_edit_has_an_id_of_its_own(COOLING_ONLY_CONTROLLER, &mut reach);
+    assert_eq!(reach, Reach::of(167, 23, 0));
 }
 
 #[test]
-fn every_parameter_edit_moves_the_id_and_setting_it_back_restores_it() {
-    let (mut edited, mut zero_signs, mut structural) = (0, 0, 0);
-    for name in corpus() {
-        let mut engine = load(&fixture_bytes(&name));
-        let original = engine.content_id().unwrap();
-        let mut seen: BTreeMap<ContentId, String> = BTreeMap::new();
-        seen.insert(original.clone(), "original".into());
-        for (path, value, _) in engine.params().to_vec() {
-            let candidates = edits(&value);
-            let signed_zero = matches!(value, Value::Real(x) if x == 0.0);
-            let mut applied = false;
-            for (index, candidate) in candidates.into_iter().enumerate() {
-                if !try_set(&mut engine, &path, candidate) {
-                    continue;
-                }
-                let id = engine.content_id().unwrap();
-                if let Some(other) = seen.insert(id, path.clone()) {
-                    panic!("{name}: editing `{path}` gives the id of `{other}`");
-                }
-                if signed_zero && index == 0 {
-                    zero_signs += 1;
-                }
-                applied = true;
-                assert!(
-                    try_set(&mut engine, &path, value.clone()),
-                    "{name}: `{path}` resets"
-                );
-                assert_eq!(
-                    engine.content_id().unwrap(),
-                    original,
-                    "{name}: `{path}` reset"
-                );
-                break;
-            }
-            if applied {
-                edited += 1;
-            } else {
-                // Only the structural widths are refused (a width edit needs a fresh load).
-                assert!(
-                    path.ends_with(".nin") || path.ends_with(".nout"),
-                    "{name}: `{path}` refused every edit"
-                );
-                structural += 1;
-            }
-        }
+fn every_parameter_edit_of_the_relief_fan_group_has_an_id_of_its_own() {
+    let mut reach = Reach::default();
+    assert_every_edit_has_an_id_of_its_own(RELIEF_FAN_GROUP, &mut reach);
+    assert_eq!(reach, Reach::of(86, 9, 16));
+}
+
+#[test]
+fn every_parameter_edit_of_a_smaller_document_has_an_id_of_its_own() {
+    let mut reach = Reach::default();
+    for name in smaller_documents() {
+        assert_every_edit_has_an_id_of_its_own(&name, &mut reach);
     }
-    // Every bound parameter of the corpus but the 23 structural widths (`nin`, `nout`, which
-    // `set_param` refuses) is edited, 120 of them from `+0.0` to `-0.0`; the counts pin the reach.
-    // (37 before issue #773: the seven `MatrixGain` blocks of the three G36 matrix fixtures bound
-    // `nin` and `nout`, which their class no longer declares.)
-    assert_eq!((edited, zero_signs, structural), (837, 120, 23));
+    assert_eq!(reach, Reach::of(584, 88, 7));
+}
+
+#[test]
+fn setting_a_real_parameter_of_the_cooling_only_controller_back_restores_its_id() {
+    let mut reach = Reach::default();
+    let real = |value: &Value| matches!(value, Value::Real(_));
+    assert_setting_back_restores_the_id(COOLING_ONLY_CONTROLLER, real, &mut reach);
+    assert_eq!(reach, Reach::of(112, 23, 0));
+}
+
+#[test]
+fn setting_any_other_parameter_of_the_cooling_only_controller_back_restores_its_id() {
+    let mut reach = Reach::default();
+    let other = |value: &Value| !matches!(value, Value::Real(_));
+    assert_setting_back_restores_the_id(COOLING_ONLY_CONTROLLER, other, &mut reach);
+    assert_eq!(reach, Reach::of(55, 0, 0));
+}
+
+#[test]
+fn setting_a_parameter_of_the_relief_fan_group_back_restores_its_id() {
+    let mut reach = Reach::default();
+    assert_setting_back_restores_the_id(RELIEF_FAN_GROUP, |_| true, &mut reach);
+    assert_eq!(reach, Reach::of(86, 9, 16));
+}
+
+#[test]
+fn setting_a_parameter_of_a_smaller_document_back_restores_its_id() {
+    let mut reach = Reach::default();
+    for name in smaller_documents() {
+        assert_setting_back_restores_the_id(&name, |_| true, &mut reach);
+    }
+    assert_eq!(reach, Reach::of(584, 88, 7));
 }
 
 /// The `@id`s of a reference or reference list.

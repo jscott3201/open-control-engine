@@ -5,6 +5,7 @@
 use oce_api::{DiagCode, Diagnostic, Engine, ExecutionMode, OcError, RunMode, Value};
 
 use crate::parameter_documents::{Shape, document, load, loaded, value};
+use crate::text_budget::{LEFT_OUT, PULSES, TOO_LONG, most_that_fit};
 
 const PULSE: Shape<'static> = Shape {
     class: "CDL.Logical.VariablePulse",
@@ -99,84 +100,67 @@ fn a_refused_change_carries_the_errors_of_a_load_of_the_same_values() {
     assert_eq!(codes, [DiagCode::NonFiniteParameter]);
 }
 
+/// The report of giving each of `count` blocks a hold time that its period is too short for, and
+/// the engine, stopped with those changes pending.
+fn too_long_holds(count: usize) -> (Engine, Vec<Diagnostic>) {
+    let mut engine = Engine::with_execution_mode(ExecutionMode::Checked);
+    let (report, _) = engine
+        .load_cxf(PULSES.document(count).as_bytes())
+        .expect("loads");
+    assert_eq!(report.warnings, []);
+    engine.halt().unwrap();
+    let holds: Vec<String> = (0..count).map(|block| PULSES.path(block)).collect();
+    let changes: Vec<(&str, Value)> = holds
+        .iter()
+        .map(|path| (path.as_str(), Value::Real(TOO_LONG)))
+        .collect();
+    let report = engine.set_params(&changes).expect("no refusal");
+    assert_eq!(engine.param_findings(), report.findings);
+    (engine, report.findings)
+}
+
+/// The most blocks whose warnings one list holds, from the text of the warning about one block.
+fn most_warned_blocks() -> usize {
+    let (_, one) = too_long_holds(1);
+    let [warning] = one.as_slice() else {
+        panic!("one warning, got {}", one.len());
+    };
+    assert!(!warning.is_error());
+    most_that_fit(warning)
+}
+
+/// The other side of the boundary that the next test's count of findings left out starts at.
+#[test]
+fn a_list_of_changes_whose_warnings_just_fit_the_budget_lists_them_all_and_resumes() {
+    let blocks = most_warned_blocks();
+    let (mut engine, findings) = too_long_holds(blocks);
+    assert_eq!(findings.len(), blocks);
+    assert!(!findings.iter().any(Diagnostic::is_error));
+    assert_eq!(engine.resume().unwrap().warnings, findings);
+    assert_eq!(engine.mode(), RunMode::Running);
+}
+
 /// The warnings of a whole model can take more text than a load accepts, although no change of the
 /// list is refused by itself. `set_params` makes such a change, and its report then has the one
 /// error that `resume` refuses it with (issue #1426). So its list is called `findings`, and that of
 /// `resume` `warnings`.
 #[test]
 fn a_list_of_changes_with_too_many_warnings_reports_an_error_and_cannot_be_resumed() {
-    // Each warning is about 1,100 bytes of text with its subject, because it prints three numbers near
-    // 1e308 with all their digits. So 7,613 of them fit in 8 MiB, and 87 are left out here. Longer
-    // names need fewer blocks, but take longer.
-    const BLOCKS: usize = 7_700;
-    const TOO_LONG: f64 = 8e307;
-    let mut engine = Engine::with_execution_mode(ExecutionMode::Checked);
-    let (report, _) = engine.load_cxf(pulses(BLOCKS).as_bytes()).expect("loads");
-    assert_eq!(report.warnings, []);
-    engine.halt().unwrap();
-
-    let paths = engine.params().to_vec().into_iter().map(|(path, ..)| path);
-    let holds: Vec<String> = paths
-        .filter(|path| path.ends_with(".minTruFalHol"))
-        .collect();
-    assert_eq!(holds.len(), BLOCKS);
-    let changes: Vec<(&str, Value)> = holds
-        .iter()
-        .map(|path| (path.as_str(), Value::Real(TOO_LONG)))
-        .collect();
-    let report = engine.set_params(&changes).expect("no refusal");
-    let [error] = report.findings.as_slice() else {
-        panic!("one finding, got {}", report.findings.len());
+    let blocks = most_warned_blocks() + LEFT_OUT;
+    let (mut engine, findings) = too_long_holds(blocks);
+    let [error] = findings.as_slice() else {
+        panic!("one finding, got {}", findings.len());
     };
     assert!(error.is_error());
     assert_eq!(error.code, DiagCode::ResourceLimitExceeded);
-    assert_eq!(engine.param_findings(), report.findings);
+    let counted = format!("{LEFT_OUT} more diagnostic(s) are not listed");
+    assert!(error.message.starts_with(&counted), "{}", error.message);
 
     // The changes are pending, and `resume` refuses them with the same error.
-    let last = engine.get_param(&holds[BLOCKS - 1]).unwrap();
+    let last = engine.get_param(&PULSES.path(blocks - 1)).unwrap();
     assert!(last.bit_eq(&Value::Real(TOO_LONG)));
     let refused = engine.resume().unwrap_err();
     assert!(matches!(refused, OcError::Validate { .. }), "{refused:?}");
-    assert_eq!(refused.diagnostics(), report.findings);
+    assert_eq!(refused.diagnostics(), findings);
     assert_eq!(engine.mode(), RunMode::Halted);
-}
-
-/// A file with `count` blocks, each a `VariablePulse` with a period of `7e307` s and a hold time that is
-/// short enough for it. One boundary input drives them all.
-fn pulses(count: usize) -> String {
-    let list = |suffix: &str| {
-        let ids: Vec<String> = (0..count)
-            .map(|block| format!(r#"{{"@id":"urn:{block}{suffix}"}}"#))
-            .collect();
-        ids.join(",")
-    };
-    let mut nodes = vec![
-        format!(
-            r#"{{"@id":"urn:S","@type":"S231:Block","S231:hasInput":{{"@id":"urn:S.u"}},"S231:containsBlock":[{}]}}"#,
-            list("")
-        ),
-        format!(
-            r#"{{"@id":"urn:S.u","@type":"S231:RealInput","S231:isOfDataType":{{"@id":"S231:Real"}},"S231:isConnectedTo":[{}]}}"#,
-            list(".u")
-        ),
-    ];
-    for block in 0..count {
-        let id = format!("urn:{block}");
-        nodes.push(format!(
-            r#"{{"@id":"{id}","@type":"http://example.org#Buildings.Controls.OBC.CDL.Logical.VariablePulse","S231:hasParameter":[{{"@id":"{id}.period"}},{{"@id":"{id}.minTruFalHol"}}],"S231:hasInput":{{"@id":"{id}.u"}},"S231:hasOutput":{{"@id":"{id}.y"}}}}"#
-        ));
-        nodes.push(format!(
-            r#"{{"@id":"{id}.period","S231:value":{{"@value":"7e307","@type":"http://www.w3.org/2001/XMLSchema#double"}}}},{{"@id":"{id}.minTruFalHol","S231:value":0.04}}"#
-        ));
-        for (port, kind) in [("u", "RealInput"), ("y", "BooleanOutput")] {
-            let of = kind.trim_end_matches("Input").trim_end_matches("Output");
-            nodes.push(format!(
-                r#"{{"@id":"{id}.{port}","@type":"S231:{kind}","S231:isOfDataType":{{"@id":"S231:{of}"}}}}"#
-            ));
-        }
-    }
-    format!(
-        r#"{{"@context":{{"S231":"http://data.ashrae.org/S231#"}},"@graph":[{}]}}"#,
-        nodes.join(",")
-    )
 }

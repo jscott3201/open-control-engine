@@ -9,6 +9,7 @@ use super::change_list_load_agreement_tests::{
     assert_resumes_like_a_load, image, list, loaded, unconnected,
 };
 use super::common::{advance, rp};
+use super::text_budget::{LEFT_OUT, LIMITERS, text_of};
 use crate::params::SEARCHES;
 use crate::{Engine, ExecutionMode, OcError, ParamRefusalCause, RefusedParams, RunMode};
 
@@ -468,22 +469,35 @@ fn an_error_with_many_or_long_causes_has_a_bounded_size() {
     );
     assert!(refusal.refusals().len() < 70_000);
 
-    // Findings of 10,000 blocks: each prints two numbers of 308 digits.
-    let limiter = reals(&[("uMin", -1e307), ("uMax", 1e307)]);
-    let model = unconnected(&vec![("CDL.Reals.Limiter", limiter); 10_000]);
-    let mut engine = stopped(&model);
-    let limits: Vec<_> = (0..10_000)
-        .map(|block| (format!("urn:block:{block}.uMax"), Value::Real(-8e307)))
-        .collect();
-    let error = engine.set_params(&list(&limits)).unwrap_err();
+    // Findings of a whole model, each with two numbers of 308 digits: every block's upper limit is
+    // refused.
+    let refuse_every_limit = |blocks: usize| {
+        let mut engine = Engine::with_execution_mode(ExecutionMode::Checked);
+        let document = LIMITERS.document(blocks);
+        let _ = engine.load_cxf(document.as_bytes()).expect("loads");
+        engine.halt().unwrap();
+        let limits: Vec<_> = (0..blocks)
+            .map(|block| (LIMITERS.path(block), Value::Real(-8e307)))
+            .collect();
+        let error = engine.set_params(&list(&limits)).unwrap_err();
+        assert!(!engine.params_dirty);
+        error
+    };
+    // A listed cause takes its findings, its path and 128 bytes more, and the first that reaches
+    // the budget is the last one listed. Every block after it is judged and counted.
+    let one = refuse_every_limit(1);
+    let findings: usize = one.diagnostics().iter().map(text_of).sum();
+    let listed = MAX_DIAGNOSTIC_TEXT_BYTES.div_ceil(findings + LIMITERS.path(0).len() + 128);
+    let error = refuse_every_limit(listed + LEFT_OUT);
     let OcError::ParamsRefused { source: refusal } = &error else {
         panic!("{error:?}");
     };
-    assert_eq!(refusal.refusals().len() + refusal.omitted(), limits.len());
-    assert!(refusal.omitted() > 0);
+    assert_eq!(
+        (refusal.refusals().len(), refusal.omitted()),
+        (listed, LEFT_OUT)
+    );
     assert!(held(refusal) <= MAX_DIAGNOSTIC_TEXT_BYTES + 1024);
-    assert_eq!(error.diagnostics().len(), refusal.refusals().len());
-    assert!(!engine.params_dirty);
+    assert_eq!(error.diagnostics().len(), listed * one.diagnostics().len());
 }
 
 /// The list has no limit of its own. Past the parameters of the model it can only repeat one or

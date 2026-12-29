@@ -49,49 +49,67 @@ fn engine_with_message(message: Arc<str>) -> Engine {
     engine
 }
 
+/// The message with which a manifest is exactly at the cap is this long.
+fn message_at_the_cap() -> usize {
+    let short = engine_with_message(Arc::from(""));
+    crate::state::MAX_SNAPSHOT_BYTES as usize - short.program_manifest().unwrap().as_bytes().len()
+}
+
 #[test]
-fn an_export_at_the_cap_round_trips_and_one_byte_more_refuses_only_the_export() {
-    let cap = crate::state::MAX_SNAPSHOT_BYTES as usize;
+fn an_export_at_the_cap_round_trips() {
+    let exact = engine_with_message(Arc::from("x".repeat(message_at_the_cap())));
+    let manifest = exact.program_manifest().unwrap();
+    assert_eq!(
+        manifest.as_bytes().len() as u64,
+        crate::state::MAX_SNAPSHOT_BYTES
+    );
+    let decoded = ProgramManifest::from_bytes(manifest.as_bytes()).unwrap();
+    assert_eq!(decoded.identity(), manifest.identity());
+}
+
+/// A manifest `past` bytes over the cap refuses the export and nothing else: each run hashes the
+/// whole text several times, so each size has a test of its own (issue #1461).
+fn assert_only_the_export_is_refused(past: usize) {
     let mut short = engine_with_message(Arc::from(""));
-    let baseline = short.program_manifest().unwrap().as_bytes().len();
     let length = short.state_snapshot_len().unwrap();
     super::common::advance_synthetic(&mut short, 0.0).unwrap();
     let state = SnapshotImage::of(&short.state_snapshot().unwrap());
 
-    let exact = engine_with_message(Arc::from("x".repeat(cap - baseline)));
-    let manifest = exact.program_manifest().unwrap();
-    assert_eq!(manifest.as_bytes().len(), cap);
-    let decoded = ProgramManifest::from_bytes(manifest.as_bytes()).unwrap();
-    assert_eq!(decoded.identity(), manifest.identity());
-    drop((exact, manifest, decoded));
+    let mut over = engine_with_message(Arc::from("x".repeat(message_at_the_cap() + past)));
+    assert!(matches!(
+        over.program_manifest(),
+        Err(OcError::State { source: EngineStateError::SnapshotTooLarge { actual_bytes, max_bytes } })
+            if actual_bytes == max_bytes + past as u64
+    ));
+    // The snapshot holds an identity in place of the text, so every capture works, and what
+    // it holds differs from the short text's in the identity alone.
+    super::common::advance_synthetic(&mut over, 0.0).unwrap();
+    let snapshot = over.state_snapshot().unwrap();
+    assert_eq!(snapshot.as_bytes().len(), length);
+    assert_eq!(over.state_snapshot_len().unwrap(), length);
+    let mut image = SnapshotImage::of(&snapshot);
+    assert_ne!(image.identity, state.identity);
+    image.identity = state.identity;
+    assert_eq!(image.encode(), state.encode());
+    let mut kept = short.checkpoint().unwrap();
+    over.checkpoint_into(&mut kept).unwrap();
+    over.restore_checkpoint(&kept).unwrap();
+    assert!(matches!(
+        short.restore_checkpoint(&kept),
+        Err(OcError::State {
+            source: EngineStateError::ProgramMismatch { .. }
+        })
+    ));
+}
 
-    for past in [1, cap] {
-        let mut over = engine_with_message(Arc::from("x".repeat(cap - baseline + past)));
-        assert!(matches!(
-            over.program_manifest(),
-            Err(OcError::State { source: EngineStateError::SnapshotTooLarge { actual_bytes, max_bytes } })
-                if actual_bytes == max_bytes + past as u64
-        ));
-        // The snapshot holds an identity in place of the text, so every capture works, and what
-        // it holds differs from the short text's in the identity alone.
-        super::common::advance_synthetic(&mut over, 0.0).unwrap();
-        let snapshot = over.state_snapshot().unwrap();
-        assert_eq!(snapshot.as_bytes().len(), length);
-        assert_eq!(over.state_snapshot_len().unwrap(), length);
-        let mut image = SnapshotImage::of(&snapshot);
-        assert_ne!(image.identity, state.identity);
-        image.identity = state.identity;
-        assert_eq!(image.encode(), state.encode());
-        let mut kept = short.checkpoint().unwrap();
-        over.checkpoint_into(&mut kept).unwrap();
-        over.restore_checkpoint(&kept).unwrap();
-        assert!(matches!(
-            short.restore_checkpoint(&kept),
-            Err(OcError::State {
-                source: EngineStateError::ProgramMismatch { .. }
-            })
-        ));
-    }
+#[test]
+fn one_byte_past_the_cap_refuses_only_the_export() {
+    assert_only_the_export_is_refused(1);
+}
+
+#[test]
+fn a_manifest_of_twice_the_cap_refuses_only_the_export() {
+    assert_only_the_export_is_refused(crate::state::MAX_SNAPSHOT_BYTES as usize);
 }
 
 #[test]
