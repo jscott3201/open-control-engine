@@ -71,8 +71,8 @@ const HYSTERESIS_NOT_NEGATIVE: &[ParamRule] = &[ParamRule::RealGreaterOrEqual {
 /// The one limit of the two PID controllers (issue #1401). In the modes with a derivative part,
 /// `PID.mo` and `PIDWithReset.mo` give `Td/Nd` to the input `T` of a `Derivative`, which declares
 /// `min=100*Constants.eps` and divides by `max(T, 100*Constants.eps)`. The block here takes `Td/Nd`
-/// as it is. Below that limit the gain of its derivative part would be `k*Nd`, where that of the
-/// source is the smaller `k*Td/1E-13`.
+/// as it is. Below that limit the gain of its derivative part, on the control error divided by `r`,
+/// would be `k*Nd`, where that of the source is the smaller `k*Td/1E-13`.
 ///
 /// The refused pairs are those whose `Td / Nd`, one division in `f64`, is below the double `1e-13`.
 /// The source divides so for `T`, and the block does for the start value of its filter. The form

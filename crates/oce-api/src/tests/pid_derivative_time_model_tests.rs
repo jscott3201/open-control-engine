@@ -1,5 +1,5 @@
-//! A `PID` or `PIDWithReset` with a derivative time `Td/Nd` below the smallest one of its source, in a
-//! model built in code (issue #1401). The load gate judges such a model, with no importer before it.
+//! A `PID` or `PIDWithReset` with a derivative time `Td/Nd` below the minimum that its source declares, in
+//! a model built in code (issue #1401). The load gate judges such a model, with no importer before it.
 //! `tests/pid_derivative_time.rs` has the other paths and says what each does.
 
 use super::common::*;

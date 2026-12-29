@@ -1,11 +1,11 @@
 //! What each path into the engine does with a `PID` or `PIDWithReset` whose derivative time `Td/Nd`
-//! is below the smallest one that its source allows (issue #1401).
+//! is below the minimum that its source declares (issue #1401).
 //!
 //! In PD and PID mode `PID.mo` gives `Td/Nd` to the input `T` of a `Derivative`, which declares
 //! `min=100*Constants.eps` and divides by the larger of `T` and that limit, `1e-13`. The block of the
 //! engine divides by `Td/Nd` as it is. Before, a `Td` of `5e-13` beside the default `Nd` of 10 loaded
-//! without a finding, and a step of the control error had 10 times that step from the derivative
-//! part where the source has 5 times.
+//! without a finding, and with `k = 1` and `r = 1` a step of the control error moved the derivative part
+//! by 10 times that step, where the source has 5 times.
 //!
 //! | Path | `Td/Nd` below the limit in PD or PID mode |
 //! | --- | --- |
@@ -181,7 +181,7 @@ fn a_file_at_the_smallest_derivative_time_or_without_a_derivative_part_loads_wit
 }
 
 /// At the limit the source divides by `Td/Nd` as the block does, so the step of 0.01 gives
-/// `k*(1 + Nd)` times itself in PD mode.
+/// `k*(1 + Nd)` times itself in PD mode, with an `r` of 1.
 #[test]
 fn a_controller_at_the_smallest_derivative_time_has_the_gain_of_the_source() {
     for class in CLASSES {
@@ -284,6 +284,25 @@ fn a_list_is_judged_by_the_quotient_of_its_final_values() {
             assert_eq!(refusals[0].paths, [&*nd, &*td]);
             assert_unchanged(&engine, &state);
 
+            // A change to a mode with a derivative part is named with the operand that it judges.
+            if class == "CDL.Reals.PID" || member == "PID" {
+                let wrong = (Some(0.1), Some(1e15));
+                let expected = [finding_of_a_load(&file(class, member, wrong))];
+                let mut engine = stopped(&file(class, "PI", (Some(0.1), Some(10.0))));
+                let state = engine.state_snapshot().expect("a state").into_bytes();
+                let list = [(&*kind, mode(member)), (&*nd, real(1e15))];
+                let refused = engine.set_params(&list);
+                let Err(OcError::ParamsRefused { source, .. }) = refused else {
+                    panic!("{refused:?}");
+                };
+                let refusals: Vec<_> = source.refusals().collect();
+                assert_eq!(refusals.len(), 1, "{refusals:?}");
+                assert_eq!(refusals[0].cause, ParamRefusalCause::Range);
+                assert_eq!(refusals[0].findings, expected);
+                assert_eq!(refusals[0].paths, [&*kind, &*nd]);
+                assert_unchanged(&engine, &state);
+            }
+
             // The advice of the finding: with P or PI the same two values are accepted. A
             // `PIDWithReset` needs a reload for a change of mode other than between PI and PID.
             for without in ["P", "PI"] {
@@ -366,9 +385,9 @@ fn program_run(td: f64, nd: f64) -> Values {
 }
 
 /// A compiled program is not held to the limits (the trust model in `docs/compiled-schedule-blob.md`),
-/// and this is the case of the issue by numbers. The gain of its derivative part is `k*Nd`, so the
-/// step of 0.01 gives 0.11 and 1e13. By the equations of the source it is `k*Td/1e-13`, which gives
-/// 0.06 and 1e10.
+/// and this is the case of the issue by numbers. `k` and `r` are 1. The gain of its derivative part
+/// is `k*Nd`, so the step of 0.01 gives 0.11 and 1e13. By the equations of the source it is
+/// `k*Td/1e-13`, which gives 0.06 and 1e10.
 #[test]
 fn a_program_is_not_held_to_the_smallest_derivative_time() {
     for (td, nd, of_the_block, of_the_source) in

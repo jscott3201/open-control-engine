@@ -1,5 +1,5 @@
-//! A `PID` or `PIDWithReset` with a derivative time `Td/Nd` below the smallest one of its source, in an
-//! authored file, `.oce` or its JSON form (engine issue #1401). The validator refuses it with the code
+//! A `PID` or `PIDWithReset` with a derivative time `Td/Nd` below the minimum that its source declares, in
+//! an authored file, `.oce` or its JSON form (engine issue #1401). The validator refuses it with the code
 //! and the text of the engine after the name of the block, and no CXF document is written from such a
 //! file.
 

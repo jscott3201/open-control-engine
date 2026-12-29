@@ -221,7 +221,7 @@ works out to a thousandth of `raisingSlewRate`, and `period` of `SampleTrigger` 
 
 Note on the derivative time of `PID` and `PIDWithReset`: in PD and PID mode the sources give `Td/Nd` to the
 input `T` of a `Derivative`, which declares a minimum of `100*eps`, `1e-13` s, and divides by the larger of
-the two. The engine refuses a quotient below that minimum and does not raise it
+the two. The sources so go on with a smaller quotient, and the engine is stricter: it refuses it
 ([#1401](https://github.com/jscott3201/open-control-engine/issues/1401)). In P and PI mode the sources have no
 `Derivative`, and there is no such limit.
 
