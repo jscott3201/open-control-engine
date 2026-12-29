@@ -58,7 +58,8 @@ linear in time between samples. A block fed by another continuous signal in an o
 continuous blocks only is solved as one system (`CT-LOOP`).
 
 A divergence is **Tier 2** only when a sampled host cannot avoid it under this reference. Engine
-resource limits are listed separately; everything else is **Tier 1**.
+resource limits are listed separately, and so is a line of the source that contradicts its own
+purpose, where the engine keeps the purpose; everything else is **Tier 1**.
 
 ## 2. The divergence table
 
@@ -184,6 +185,23 @@ one has a typed refusal or a documented error bound.
 | `SWITCH-CAP` | Regime switches per step in a PID with a derivative term, or in a nonlinear loop component. | The step is first halved, up to a fixed depth, with the cap applying per sub-step; the split is the same on every target. Beyond that, a typed frame refusal. The host recovers by shorter frames, or by `reanchor` over the interval and a resubmit (§4). |
 | `LOOP-SOLVE` | Iterations of the bounded solve for a nonlinear loop component (§3b). | The same sub-stepping, refusal and recovery as `SWITCH-CAP`. |
 
+### Deliberate differences from a line of the source
+
+Here the engine keeps what the source's own message and documentation ask for, and not what the
+line computes.
+
+| Id | Source, as written | Engine does | Why the engine's form | Evidence | Resolution |
+| --- | --- | --- | --- | --- | --- |
+| `TABLE-PERIOD` ([#1402](https://github.com/jscott3201/open-control-engine/issues/1402)) | `Integers/Sources/TimeTable.mo`, lines 106 to 108, asserts `period-table[1,end] > Constants.small` under the message that the last time stamp must be smaller than the period. **The index:** `table[1,end]` is the last column of the first row, an output value and not a time. **The scale:** the line leaves out `timeScale`, which the time stamps carry (lines 32 to 35). So the source accepts a last time stamp beyond the period, whose row is then never output, and refuses a valid table whose first row ends in a value as large as the period. | Refuses a table unless `period` exceeds its last time stamp times `timeScale`, with `parameter-out-of-range`, at a load and at a parameter change alike. That is `period - timeScale*table[end,1] > small`, the line with both points put right. A last time stamp equal to the period is refused by both. | The message names the last time stamp, and the lookup compares scaled time stamps with the time inside one period (lines 67 to 80), so a row at or beyond the period is never output as written, and no output value bears on it. The index alone is not enough: 30 h in a period of 86400 s would still pass. | The run on #1402, in OpenModelica 1.27.1 with four models of the Integers class: a last time stamp of 100 s in a period of 50 s, and one of 30 h in 86400 s, are accepted; a first row that ends in 100, in a period of 50 s, is refused. The `TimeTable.mo` of the run is byte-identical to the vendored one at the pin. `crates/oce-validate/src/rules/params_flattened.rs`; `crates/oce-api/tests/time_table_period.rs` pins the engine's side. | Keep (decision of 2026-12-29). The report to the source's maintainers is pending. |
+
+`TABLE-PERIOD` affects two classes: `CDL.Integers.Sources.TimeTable`, and
+`CDL.Logical.Sources.TimeTable`, which holds an instance of the Integers block with the same `table`,
+`timeScale` and `period` (`Logical/Sources/TimeTable.mo`, lines 22 to 26) and so gets its assert. An
+output of a Logical table is 0 or 1, so there the source refuses a valid table only at a period of
+1 s or less; that follows from the text, and the run has no Logical model.
+`CDL.Reals.Sources.TimeTable` is not affected: it has no `period` and no such assert, and takes its
+cycle from the first and last time stamps, scaled (`Reals/Sources/TimeTable.mo`, lines 27 to 30).
+
 ### Tier 3: only a continuous-time simulator has it
 
 | Id | Behaviour | Why out of scope |
@@ -205,7 +223,8 @@ Checked and not divergent:
 - The Checked mode's non-finite refusals are a safety policy over values CDL gives no meaning to;
   Reference mode computes the IEEE result.
 
-Counts: **17 Tier 1, 2 Tier 1 deferred past 1.0, 7 Tier 2, 5 resource bounds, 1 Tier 3.**
+Counts: **17 Tier 1, 2 Tier 1 deferred past 1.0, 7 Tier 2, 5 resource bounds, 1 deliberate
+difference from a line of the source, 1 Tier 3.**
 
 ## 3. Scheduling proposal for #347
 
