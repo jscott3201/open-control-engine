@@ -35,14 +35,14 @@ This note proposes; it changes no code, golden or published claim.
 | --- | --- |
 | Public specification | The OBC CDL chapter (§7) and CXF chapter (§8) as published at obc.lbl.gov on 2026-12-17, and their source `specification/source/cdl.rst` in `lbl-srg/obc` at `1e7d48c6` (2026-11-19). The two agree on every clause cited here. The source adds a `start` attribute to the four predefined types and says the Standard's committee is reviewing it; this note does not act on it. Section numbers are OBC's. |
 | Not read | The text of ANSI/ASHRAE Standard 231-2026. The project has read its table of contents only ([CDL coverage](../cdl-coverage.md#the-standard-this-page-measures-against)); nothing here is a claim about the Standard. Quotations from the OBC text are paraphrased. |
-| Elementary blocks | The vendored Buildings sources (pin `a131864`) of `Pre`, `MovingAverage`, `LimitSlewRate`, `Derivative`, `Ramp`, `TimerAccumulating`, `FirstOrderHold` and `G36.Types.HeatingCoil`; the vendored modelica-json translation of `HeatingCoil` and `CXF-Core.jsonld`. |
+| Elementary blocks | The vendored Buildings sources (pin `a131864`) of `Pre`, `MovingAverage`, `LimitSlewRate`, `Derivative`, `Ramp`, `TimerAccumulating`, `FirstOrderHold` and `G36.Types.HeatingCoil`, and for `TABLE-PERIOD` of the three `TimeTable` sources; the vendored modelica-json translation of `HeatingCoil` and `CXF-Core.jsonld`. |
 | Engine docs | [Execution profile](../execution-profile.md) (every rule and all 17 `DVG-` entries of `crates/oce-conformance/tests/fixtures/known_divergence/register.json`), [CDL coverage](../cdl-coverage.md), [CXF composite subset](../cxf-composite-subset.md), [CXF round trip](../cxf-round-trip.md), [host responsibilities](../host-responsibilities.md); the PID note of [#1153](https://github.com/jscott3201/open-control-engine/pull/1153) on its branch. |
-| Engine code | `oce-graph`: `topo.rs`, `tick.rs`, `events.rs`, `blob/encode.rs`, `blob/decode.rs`. `oce-blocks`: the `Block` trait, `dynamics.rs`, `math.rs`, `reals_integrator.rs`, `pid.rs`, `reals_moving_average.rs`, `reals_filters.rs`, `reals_ramp.rs`, `logical_timing.rs`, `discrete*.rs`. `oce-model`: `enumerations.rs`, `types.rs`. `oce-cxf`: `resolve/specialize.rs`, `resolve/value_types.rs`, `export.rs`. `oce-validate`: `rules/unify.rs`. `oce-expr`: the crate header. |
+| Engine code | `oce-graph`: `topo.rs`, `tick.rs`, `events.rs`, `blob/encode.rs`, `blob/decode.rs`. `oce-blocks`: the `Block` trait, `dynamics.rs`, `math.rs`, `reals_integrator.rs`, `pid.rs`, `reals_moving_average.rs`, `reals_filters.rs`, `reals_ramp.rs`, `logical_timing.rs`, `discrete*.rs`. `oce-model`: `enumerations.rs`, `types.rs`. `oce-cxf`: `resolve/specialize.rs`, `resolve/value_types.rs`, `export.rs`. `oce-validate`: `rules/unify.rs`, and for `TABLE-PERIOD` `rules/params_flattened.rs`. `oce-expr`: the crate header. |
 | Corpus | The 47 G36 fixture documents under `crates/oce-cxf/tests/fixtures/g36/`, the 46 vendored modelica-json documents, 173 other tracked CXF documents of this repository, and the 688 documents of `open-control-library` at `d660aa3`: scanned by class name, for loops as §3b describes, and for pulses reaching continuous inputs as §6 describes. |
 
 Not done: a fresh equation-by-equation audit of all 133 elementary classes (the per-class goldens
-and OpenModelica pilots own that), any run of code or of OpenModelica, and any CXF dialect question
-that is not an execution or load-acceptance divergence (§6 lists those it found, for #1137 and
+and OpenModelica pilots own that), any run of code or of OpenModelica other than the runs that
+`TABLE-PERIOD` cites (on #1402 and #1421), and any CXF dialect question that is not an execution or load-acceptance divergence (§6 lists those it found, for #1137 and
 #1138).
 
 **The reference (owner ruling).** A host frame is a sampling instant, and the host's inputs hold
@@ -59,7 +59,7 @@ continuous blocks only is solved as one system (`CT-LOOP`).
 
 A divergence is **Tier 2** only when a sampled host cannot avoid it under this reference. Engine
 resource limits are listed separately, and so is a line of the source that contradicts its own
-purpose, where the engine keeps the purpose; everything else is **Tier 1**.
+message, where the engine does what the message says; everything else is **Tier 1**.
 
 ## 2. The divergence table
 
@@ -187,20 +187,35 @@ one has a typed refusal or a documented error bound.
 
 ### Deliberate differences from a line of the source
 
-Here the engine keeps what the source's own message and documentation ask for, and not what the
-line computes.
+Here the engine does what the source's own message says, and not what the line computes.
 
 | Id | Source, as written | Engine does | Why the engine's form | Evidence | Resolution |
 | --- | --- | --- | --- | --- | --- |
-| `TABLE-PERIOD` ([#1402](https://github.com/jscott3201/open-control-engine/issues/1402)) | `Integers/Sources/TimeTable.mo`, lines 106 to 108, asserts `period-table[1,end] > Constants.small` under the message that the last time stamp must be smaller than the period. **The index:** `table[1,end]` is the last column of the first row, an output value and not a time. **The scale:** the line leaves out `timeScale`, which the time stamps carry (lines 32 to 35). So the source accepts a last time stamp beyond the period, whose row is then never output, and refuses a valid table whose first row ends in a value as large as the period. | Refuses a table unless `period` exceeds its last time stamp times `timeScale`, with `parameter-out-of-range`, at a load and at a parameter change alike. That is `period - timeScale*table[end,1] > small`, the line with both points put right. A last time stamp equal to the period is refused by both. | The message names the last time stamp, and the lookup compares scaled time stamps with the time inside one period (lines 67 to 80), so a row at or beyond the period is never output as written, and no output value bears on it. The index alone is not enough: 30 h in a period of 86400 s would still pass. | The run on #1402, in OpenModelica 1.27.1 with four models of the Integers class: a last time stamp of 100 s in a period of 50 s, and one of 30 h in 86400 s, are accepted; a first row that ends in 100, in a period of 50 s, is refused. The `TimeTable.mo` of the run is byte-identical to the vendored one at the pin. `crates/oce-validate/src/rules/params_flattened.rs`; `crates/oce-api/tests/time_table_period.rs` pins the engine's side. | Keep (decision of 2026-12-29). The report to the source's maintainers is pending. |
+| `TABLE-PERIOD` ([#1402](https://github.com/jscott3201/open-control-engine/issues/1402)) | `Integers/Sources/TimeTable.mo`, lines 106 to 108, asserts `period-table[1,end] > Constants.small` under the message that the last time stamp must be smaller than the period. **The index:** `table[1,end]` is the last column of the first row, an output value and not a time. **The scale:** the line leaves out `timeScale`, which the time stamps carry (lines 32 to 35). So the source accepts a last time stamp equal to the period or beyond it, and refuses a valid table whose first row ends in a value as large as the period. | Refuses a table unless `period` exceeds its last time stamp times `timeScale`, with `parameter-out-of-range`, at a load and at a parameter change alike. That is the corrected line, `period - timeScale*table[end,1] > small`, with the product rounded to `f64`. The engine and the corrected line both refuse a last time stamp equal to the period; the source as written accepts it. | The message names the last time stamp, and the lookup (lines 67 to 80) compares the scaled time stamps, less a tolerance of 1 µs, with the time inside one period. No output value enters it. The block's documentation says nothing about the last time stamp and the period. The index alone is not enough: 30 h in a period of 86400 s would still pass. | Two runs. The one on #1402, in OpenModelica 1.27.1 with four models of the Integers class: a last time stamp of 100 s in a period of 50 s, and one of 30 h in 86400 s, are accepted; a first row that ends in 100, in a period of 50 s, is refused. The one on [#1421](https://github.com/jscott3201/open-control-engine/pull/1421), in the same version, has the edge cases below. The `TimeTable.mo` of both runs is byte-identical to the vendored one at the pin. `crates/oce-validate/src/rules/params_flattened.rs`; `crates/oce-api/tests/time_table_period.rs` pins the engine's side. | Keep (decision of 2026-12-29). The report to the source's maintainers is pending. |
 
 `TABLE-PERIOD` affects two classes: `CDL.Integers.Sources.TimeTable`, and
 `CDL.Logical.Sources.TimeTable`, which holds an instance of the Integers block with the same `table`,
 `timeScale` and `period` (`Logical/Sources/TimeTable.mo`, lines 22 to 26) and so gets its assert. An
 output of a Logical table is 0 or 1, so there the source refuses a valid table only at a period of
-1 s or less; that follows from the text, and the run has no Logical model.
-`CDL.Reals.Sources.TimeTable` is not affected: it has no `period` and no such assert, and takes its
-cycle from the first and last time stamps, scaled (`Reals/Sources/TimeTable.mo`, lines 27 to 30).
+1 s or less; that follows from the text, and neither run has a Logical model.
+`CDL.Reals.Sources.TimeTable` is not affected: it has no `period` and no such assert. With
+`Periodic` extrapolation, its default, its cycle is the scaled span from the first time stamp to the
+last (`Reals/Sources/TimeTable.mo`, lines 8, 27 to 30, 57 and 58).
+
+The edge cases, for the Integers class (tables with a period of 50 s and `timeScale` 1 unless said):
+- **A row at or beyond the period, in the source as written.** The lookup takes a row when
+  `tS >= x[i]-1E-6` (line 75), with `tS` below the period. By that text, in exact arithmetic, a row
+  1 µs or more beyond the period is never output, and a nearer one only in the last microsecond of the
+  period. Run: `[0,1; 50,2]` is accepted and gives 1 from time 0 to 170 s; started at 49.9999995 s, it
+  gives 2 until 50 s and then 1.
+- **The corrected line at the exact boundary** can depend on whether the compiler contracts the product
+  and the subtraction into one operation with a single rounding. Run: with `[0,1; 0.027777777777777776,2]`,
+  `timeScale` 3600 and a period of 100 s, the product rounds to 100, and a copy of the block with the
+  corrected line was accepted on arm64 and refused there with `-ffp-contract=off`. The engine rounds the
+  product first and refuses.
+- **The corrected line checks the last row only**, and the source has no assert that times do not
+  decrease (read). Run: `[0,1; 100,2; 10,3]` is accepted by the source as written and by the corrected
+  copy, and 2 is not output from 0 to 120 s. The engine refuses decreasing times by another rule.
 
 ### Tier 3: only a continuous-time simulator has it
 

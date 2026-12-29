@@ -250,8 +250,9 @@ fn a_time_stamp_in_hours_is_scaled_before_it_is_compared() {
 }
 
 /// One rounding step below the period loads; the period itself and a step above it are refused.
-/// The source with its assert put right decides the same: "smaller than" leaves equality out, and
-/// `small` decides nothing. `period` is at least 1e-6, and two different numbers of that size are
+/// The source with its assert put right, and its product rounded to `f64`, decides the same:
+/// "smaller than" leaves equality out, and `small` decides nothing. The source as written accepts all
+/// three. `period` is at least 1e-6, and two different numbers of that size are
 /// much further apart than 1e-37.
 #[test]
 fn the_period_itself_is_refused_and_the_number_below_it_loads() {
@@ -277,5 +278,18 @@ fn the_period_itself_is_refused_and_the_number_below_it_loads() {
                 }
             }
         }
+    }
+}
+
+/// The scaled time stamp is rounded before it is compared. The exact product of this one is below
+/// the period and its `f64` is the period, so a check that fuses the product and the subtraction
+/// would let it load.
+#[test]
+fn a_time_stamp_that_scales_to_the_period_by_rounding_is_refused() {
+    let (last, time_scale, period) = (0.027_777_777_777_777_776_f64, 3600.0, 100.0);
+    assert_eq!((last * time_scale).to_bits(), f64::to_bits(period));
+    assert!(last.mul_add(-time_scale, period) > SMALL);
+    for (class, levels) in [(INTEGERS, [1.0, 2.0]), (LOGICAL, [1.0, 0.0])] {
+        table(class, levels, last, time_scale, period).assert_refused();
     }
 }
