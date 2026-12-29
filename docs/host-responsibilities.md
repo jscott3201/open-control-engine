@@ -1141,7 +1141,13 @@ Version 0.15.0 changes how a host writes errors and reports (issues #1379 and #1
   `n`: ``must satisfy 0.001/n <= h <= 0.5/n, which is 0.0002 <= h <= 0.1; got 0.2``. In 0.14 it gave
   `h*n`.
 
-A parameter of the wrong kind has one finding where some had two or three in 0.14 (issue #1346).
+One wrong value has one finding where some had two or three in 0.14 (issue #1346):
+
+- A parameter of the wrong kind.
+- An Integer above 2^53 in magnitude on a Real parameter, in a model built in code. The finding is that it
+  is not exact, and a limit that it is outside too shows once it is corrected.
+- An `n` of `CDL.Integers.Stage` of 0 or below. The limits of `h` divide by it, so `h` has no finding then,
+  and `set_params` does not name `h`.
 
 It also refuses more: `LimitSlewRate` with a rate of zero, of the wrong sign or too small
 ([limits](#parameter-values-that-are-checked-from-0150), issue #1338), and `PID` or `PIDWithReset`
@@ -1152,13 +1158,14 @@ of zero or below, or below about `1e-35` s, where `minTruFalHol` is left out
 `LessThreshold` with a hysteresis `h` below 0 ([limits](#parameter-values-that-are-checked-from-0150),
 issue #1344), and `MovingAverage`, `Ramp` and `SampleTrigger` with a value below the smallest one of their
 source, and an `h` of `Stage` one rounding step outside its limits
-([limits](#parameter-values-that-are-checked-from-0150), issue #1346). A document that loaded in 0.14 can fail here with `parameter-out-of-range` or
-`non-finite-parameter`.
+([limits](#parameter-values-that-are-checked-from-0150), issue #1346). A document that loaded in 0.14 can
+fail here with `parameter-out-of-range` or `non-finite-parameter`. One value that 0.14 refused loads now:
+an `h` of `Stage` equal to its lower limit, for some `n` from 16767 on.
 
-The text of `{:?}` differs for these three, and for each error that has another field now or another name
+The text of `{:?}` differs for these four, and for each error that has another field now or another name
 for one: the cases of the second table, `ImportError` and `ImportReport`. The `Diagnostic` of the
-`VariablePulse` warning shows `replaced` there, with both periods, and every other `Diagnostic` reads as in
-0.14. A `DiagnosticRecord` always shows `replaced`, which is `None` for every other finding.
+`VariablePulse` warning shows `replaced` there, with both periods, that of the `Stage` finding has the new
+message, and every other `Diagnostic` reads as in 0.14. A `DiagnosticRecord` always shows `replaced`, which is `None` for every other finding.
 
 | In 0.14 | In 0.15 |
 | --- | --- |
@@ -1384,7 +1391,8 @@ Up to 0.14 the engine accepted the wrong values below without a message. The Mod
 these blocks do not allow them. From 0.15.0 it refuses them with `parameter-out-of-range`, at a load and at
 a parameter change; a refused change leaves the engine as it was. With an engine before 0.15.0, check them
 yourself before you load a model and before each parameter change, also where a site enters the value.
-`oce_api::parameter_limits()` and `oce catalog` list these limits.
+`oce catalog` lists these limits. `oce_api::parameter_limits()` does too, except for those of `Stage`, which
+are a rule of the class in `oce_api::catalog()`.
 
 The hysteresis `h` of `CDL.Reals.Greater`, `GreaterThreshold`, `Less` and `LessThreshold` must be at least
 0 ([#1344](https://github.com/jscott3201/open-control-engine/issues/1344)). Up to 0.14 a negative `h` ran
@@ -1410,14 +1418,18 @@ Three more classes have a smallest value
   without a message, so `delta = 1e-5` gives the same output.
 - `Td` of `CDL.Reals.Ramp` is at least `1e-15` s. A given one was held to that before 0.15.0 too. One that
   is left out is a thousandth of `raisingSlewRate` and is held to it now, so a rate below `1e-12` needs a
-  `Td` of its own. Up to 0.14 such a block ran with a `Td` of `1e-15` s.
-- `period` of `CDL.Logical.Sources.SampleTrigger` is at least `1e-37` s. A longer period can still be too
+  `Td` of its own. Up to 0.14 such a block ran with a `Td` of `1e-15` s. A parameter change cannot add a
+  `Td` that the file leaves out (`OcError::UnknownPoint`, or `ParamRefusalCause::UnknownPath` in a list), so
+  a site with a rate below `1e-12` needs a new file.
+- `period` of `CDL.Logical.Sources.SampleTrigger` is at least `1e-37` s, the `Constants.small` of the
+  source. A longer period can still be too
   short for the times of your frames: the engine then refuses the frame, not the load, as it did before.
 
 The hysteresis `h` of `CDL.Integers.Stage` had its limits before. The engine now compares `h` with
-`0.001/n` and `0.5/n`, as the source writes them, and not `h * n` with 0.001 and 0.5. For some `n` the
-closest Real outside a limit was accepted, because the product rounded to the limit. Each limit itself is
-accepted, as before.
+`0.001/n` and `0.5/n`, as the source writes them, and not `h * n` with 0.001 and 0.5. The product rounds,
+so the old check was wrong in two ways. For some `n` it accepted the closest Real outside a limit, which
+is refused now. For some `n` from 16767 on it refused the lower limit `0.001/n` itself, which is accepted
+now.
 
 ### A short period of `VariablePulse`
 

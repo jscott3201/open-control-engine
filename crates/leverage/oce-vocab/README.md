@@ -301,7 +301,8 @@ therefore ends in `(not part of the catalog tag)`, the constant `NOT_IN_CATALOG_
 
 The engine judges `h` of `Stage` as the source writes it, `0.001/n <= h <= 0.5/n`. For some `n` the
 double just outside such a limit gives a product with `n` that rounds to 0.001 or 0.5. The line shows
-the product, and the engine refuses that `h`.
+the product, and the engine refuses that `h`. For some `n` from 16767 on the product of the lower limit
+itself rounds to below 0.001, and the engine accepts that `h`.
 
 A `warns` line names the case the engine warns about and still loads; the authoring validator
 reports every such warning as an error (only `stage-zero-hold`, which no rule raises, stays advice

@@ -110,7 +110,7 @@ pub(crate) fn check_block(blk: &BlockInstance, limits: &[ParamLimits], diags: &m
 /// Judge the class rules `own` and the limits beside them, so that one wrong value gives one
 /// finding.
 ///
-/// - A value of the wrong kind has one finding, and no rule repeats it
+/// - A value that its type does not admit has one finding, and the other rules that read it wait
 ///   ([`params_kinds::repeats_a_kind_finding`]).
 /// - The values that the model gives come first. A limit waits where a class rule or the kind of
 ///   the value already refuses a parameter that the limit names.

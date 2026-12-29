@@ -1,8 +1,10 @@
 //! `Stage.h` against the two limits of its source, as the source writes them (issue #1346).
 //!
 //! `Stage.mo` declares `h` with `min=0.001/n` and `max=0.5/n`. The check divides too. It used to
-//! compare `h * n` with 0.001 and 0.5, and the product rounds differently: for some `n` the double
-//! just outside a limit passed. It never refused a limit itself.
+//! compare `h * n` with 0.001 and 0.5, and the product rounds differently. That check was wrong on both
+//! sides: for some `n` it let the double just outside a limit pass, and for some `n` from 16767 on it
+//! refused the lower limit itself. It never refused the upper one: 0.5 is a power of two, so the
+//! rounding of `0.5/n` moves the product by at most half a step above 0.5, and that rounds back to it.
 
 use std::sync::Arc;
 
@@ -59,6 +61,27 @@ fn both_limits_are_accepted_and_one_step_outside_each_is_refused() {
         above += usize::from(most.next_up() * count <= 0.5);
     }
     assert_eq!((below, above), (239, 189), "the counts of such n");
+}
+
+/// Beyond the 1000 of the test above, the product of the lower limit and `n` can round to below 0.001,
+/// and the check of the product then refused the limit. Of the three `n`, 1049 has a product that lets
+/// the double below the limit pass, and the other two have one that refuses the limit.
+#[test]
+fn the_limits_of_a_large_number_of_stages_are_not_judged_by_the_product() {
+    for (n, passes_below, refuses_the_limit) in [
+        (1049, true, false),
+        (16_767, false, true),
+        (2_132_209, false, true),
+    ] {
+        let count = n as f64;
+        let (least, most) = (0.001 / count, 0.5 / count);
+        assert_eq!(least.next_down() * count >= 0.001, passes_below, "{n}");
+        assert_eq!(least * count < 0.001, refuses_the_limit, "{n}");
+        assert!(most * count <= 0.5, "{n}");
+        assert!(is_accepted(n, least) && is_accepted(n, most), "{n}");
+        assert!(!is_accepted(n, least.next_down()), "{n}");
+        assert!(!is_accepted(n, most.next_up()), "{n}");
+    }
 }
 
 #[test]

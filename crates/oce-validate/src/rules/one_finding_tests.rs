@@ -140,6 +140,31 @@ fn a_value_of_the_wrong_kind_has_one_finding_in_every_class() {
     assert!(classes > 60 && refused > 1000, "{classes} {refused}");
 }
 
+/// An Integer that no Real holds exactly can be outside a limit too. The finding is that it is not exact.
+/// Only a model built in code gets here with such a value, or a direct call.
+#[test]
+fn an_integer_that_is_not_exact_as_a_real_has_that_finding_and_not_the_one_of_a_limit() {
+    let inexact = -(1 << 60);
+    for (class, name) in [
+        ("CDL.Logical.Sources.SampleTrigger", "period"),
+        ("CDL.Reals.MovingAverage", "delta"),
+        ("CDL.Reals.Ramp", "raisingSlewRate"),
+        ("CDL.Integers.Stage", "holdDuration"),
+        ("CDL.Integers.Stage", "h"),
+    ] {
+        let mut values = beside(&scalars(class), name, false);
+        values.push((Arc::from(name), Value::Integer(inexact)));
+        let found = errors(class, values);
+        let texts: Vec<_> = found.iter().map(|found| found.message.as_str()).collect();
+        let expected = format!(
+            "parameter `{name}` on block `{class}` binds the Integer {inexact} to a Real parameter; an \
+             Integer above 2^53 in magnitude is not exact as a Real"
+        );
+        assert_eq!(texts, [expected]);
+        assert_eq!(found[0].code, DiagCode::ParameterOutOfRange);
+    }
+}
+
 /// Two wrong values are two findings, also where one rule reads both.
 #[test]
 fn two_values_of_the_wrong_kind_are_two_findings() {

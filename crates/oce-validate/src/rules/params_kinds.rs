@@ -18,8 +18,8 @@
 //! - An enumeration value whose ordinal is outside its own class is reported by the
 //!   enumeration-ordinal check beside this one, not here.
 //!
-//! One value of the wrong kind is reported once: [`repeats_a_kind_finding`] holds back every other
-//! rule that would say it again (issue #1346). A `Required` rule reports a present value of another kind
+//! A value that its type does not admit is reported once: [`repeats_a_kind_finding`] holds back every
+//! other rule that reads it (issue #1346). A `Required` rule reports a present value of another kind
 //! with the same finding, so a parameter it names is left to it. A single-parameter class rule
 //! that types the parameter (a bound, an array element rule) refuses another scalar kind itself
 //! and keeps its own finding; this rule then adds only what no class rule checks, an enumeration
@@ -101,11 +101,16 @@ fn is_left_to_a_rule(class: &str, rules: &[ParamRule], name: &str, value: &Value
         || !matches!(value, Value::Enum { .. }) && parameter_kind_is_ruled(class, name)
 }
 
-/// Whether all that `rule`, one of the class rules `rules`, can say about `blk` is what another
-/// finding says: a scalar that it reads has a value of the wrong kind, which the kind rule or
-/// another class rule reports.
+/// Whether `rule`, one of the class rules `rules`, waits because a scalar of `blk` that it reads has a
+/// value that its type does not admit. That is one wrong value and has one finding, which the kind rule
+/// or another class rule gives.
 ///
-/// The one rule that reports such a value is the `Required` rule about it, else the first rule about
+/// - About a value of the wrong kind, `rule` could only say again that the kind is wrong.
+/// - About an Integer above 2^53 in magnitude on a Real parameter it could say more, because it can
+///   read the number: -2^60 for a `period` is also not above 0. The one finding is that the Integer is
+///   not exact as a Real. The limit is judged once the value is corrected.
+///
+/// The one rule that reports a value of the wrong kind is the `Required` rule about it, else the first rule about
 /// that parameter alone, whatever the order of the rules. A rule about an array or a table is never
 /// held back, because it judges more than the scalars it names.
 pub(super) fn repeats_a_kind_finding(
@@ -157,8 +162,8 @@ fn scalar_judged_alone(rule: &ParamRule) -> Option<&'static str> {
     }
 }
 
-/// Whether `rule` reads nothing but scalars, and so says nothing about a block where one of them has
-/// a value of the wrong kind but that it has one.
+/// Whether `rule` reads nothing but scalars, so that it has nothing of its own to say while one of them
+/// waits to be corrected.
 fn reads_scalars_alone(rule: &ParamRule) -> bool {
     scalar_judged_alone(rule).is_some()
         || matches!(

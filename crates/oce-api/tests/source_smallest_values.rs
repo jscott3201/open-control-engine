@@ -441,6 +441,11 @@ fn the_declared_bounds_are_the_limits() {
 
 /// A file with one `Stage` of `n` and `h`.
 fn stage(n: i64, h: f64) -> String {
+    stage_holding(n, 0.0, h)
+}
+
+/// The same with a hold of `hold` seconds.
+fn stage_holding(n: i64, hold: f64, h: f64) -> String {
     let shape = Shape {
         class: STAGE,
         output: ("y", "Integer"),
@@ -448,7 +453,7 @@ fn stage(n: i64, h: f64) -> String {
     };
     let params = [
         value("n", &n.to_string()),
-        value("holdDuration", "0"),
+        double("holdDuration", hold),
         double("h", h),
     ];
     document(&shape, &params, &[])
@@ -500,6 +505,69 @@ fn a_hysteresis_of_a_stage_is_judged_by_the_divided_limits_on_every_path() {
         assert_eq!(refusals[0].findings, [finding]);
         assert!(param(&engine, "h").bit_eq(&Value::Real(limit)));
         engine.set_param(&path, Value::Real(limit)).expect("sound");
+    }
+}
+
+/// The product of this limit and `n` rounds to below 0.001, so a load and a change refused it before.
+#[test]
+fn the_lower_limit_of_a_stage_is_accepted_where_its_product_is_too_small() {
+    for n in [16_767_i64, 2_132_209] {
+        let least = 0.001 / n as f64;
+        assert!(least * (n as f64) < 0.001);
+        assert!(param(&loaded(&stage(n, least)), "h").bit_eq(&Value::Real(least)));
+        let mut engine = loaded(&stage(1, 0.25));
+        engine.halt().expect("halts");
+        let (count, h) = (path_of("n"), path_of("h"));
+        let list = [(&*count, Value::Integer(n)), (&*h, Value::Real(least))];
+        let report = engine.set_params(&list).expect("accepted");
+        assert_eq!(report.findings.len(), 1, "the warning about a hold of 0");
+        assert!(param(&engine, "h").bit_eq(&Value::Real(least)));
+    }
+}
+
+/// A wrong `holdDuration` says nothing about `h`, so both have a finding. A wrong `n` divides the limits
+/// of `h`, so `h` waits and is not named.
+#[test]
+fn a_hysteresis_of_a_stage_waits_for_the_number_of_stages_alone() {
+    let about_h = format!(
+        "parameter `h` on block `{STAGE}` must satisfy 0.001/n <= h <= 0.5/n, which is \
+         0.001 <= h <= 0.5; got 5"
+    );
+    let about_hold = format!("parameter `holdDuration` on block `{STAGE}` must be >= 0; got -1");
+    let about_n = format!("parameter `n` on block `{STAGE}` must be >= 1; got 0");
+    for (n, hold, h, expected, named) in [
+        (
+            1,
+            -1.0,
+            5.0,
+            vec![about_h, about_hold],
+            vec!["n", "holdDuration", "h"],
+        ),
+        (0, 1.0, 0.25, vec![about_n], vec!["n"]),
+    ] {
+        let refused = load(&stage_holding(n, hold, h)).err().expect("refused");
+        let texts = |found: &[Diagnostic]| -> Vec<String> {
+            found.iter().map(|each| each.message.clone()).collect()
+        };
+        assert_eq!(texts(refused.diagnostics()), expected);
+        let mut engine = loaded(&stage_holding(1, 1.0, 0.5));
+        engine.halt().expect("halts");
+        let paths = ["n", "holdDuration", "h"].map(path_of);
+        let values = [Value::Integer(n), Value::Real(hold), Value::Real(h)];
+        let list: Vec<_> = paths.iter().map(|path| &**path).zip(values).collect();
+        let refused = engine.set_params(&list);
+        let Err(OcError::ParamsRefused { source, .. }) = refused else {
+            panic!("{refused:?}");
+        };
+        let refusals: Vec<_> = source.refusals().collect();
+        assert_eq!(refusals.len(), 1);
+        assert_eq!(texts(refusals[0].findings), expected);
+        assert!(
+            refusals[0]
+                .paths
+                .iter()
+                .eq(named.into_iter().map(path_of).collect::<Vec<_>>().iter())
+        );
     }
 }
 
