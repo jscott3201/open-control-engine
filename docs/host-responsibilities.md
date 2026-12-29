@@ -1103,8 +1103,8 @@ prints and logs nothing, so nobody sees a warning in a report that the host drop
 | `oce_validate::validate`, and the six other calls of that crate that can warn | `ValidateReport` | `warnings` |
 | `oce_author::validate_text`, `validate_text_author_side` | `ValidateTextReport` | `findings`: errors and warnings. `has_errors()` says whether one is an error |
 
-The list is called `warnings` where it can hold only warnings, and `findings` where it can hold an error
-too. **`Ok` with an error in `findings` is not a success**, so read the severity of each finding there.
+In these reports, a list named `warnings` holds only warnings, and a list named `findings` can hold an
+error. **`Ok` with an error in `findings` is not a success**, so read the severity of each finding there.
 
 The compiler warns about a report that is not used (issue #1379). Take it and read it:
 
@@ -1355,7 +1355,7 @@ let report = engine.set_params(&[
     ("urn:site#ahu1.stage.h", Value::Real(0.0005)),
 ])?;
 for finding in &report.findings {
-    eprintln!("{}: {}", finding.code, finding.message);
+    eprintln!("{} {}: {}", finding.severity, finding.code, finding.message);
 }
 let _ = engine.resume()?; // the same warnings again
 ```

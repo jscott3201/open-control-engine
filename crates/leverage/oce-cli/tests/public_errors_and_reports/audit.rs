@@ -338,7 +338,7 @@ fn error_list_problems(found: &PublicType, row: &Row, problems: &mut Vec<String>
             "{LIST}: `{path}` needs the error that its list can hold"
         ));
     }
-    if has_member(found, "warnings") || !has_member(found, "findings") {
+    if !has_member(found, "findings") {
         problems.push(format!(
             "the list of the report `{path}` can hold an error, as its row in {LIST} says: call it \
              `findings`"

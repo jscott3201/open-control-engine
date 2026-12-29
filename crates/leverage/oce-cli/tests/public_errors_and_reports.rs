@@ -11,9 +11,8 @@
 //! - a field of an error has no name, so that a host takes it by its number;
 //! - a report has no `#[must_use]` that says what it can hold, or has public fields and no
 //!   `#[non_exhaustive]`;
-//! - a report calls its list `findings` although it can hold only warnings, or `warnings` although it
-//!   can hold an error (issue #1426). The row says which it is: `report`, or `report-with-errors` and
-//!   the error;
+//! - a report that can hold only warnings has a list `findings`, or one that can hold an error has
+//!   none (issue #1426). The row says which it is: `report`, or `report-with-errors` and the error;
 //! - a row names a type that is gone.
 //!
 //! `tests/fixtures/error_cases_of_a_last_arm.tsv` lists each `match` over an error of another crate

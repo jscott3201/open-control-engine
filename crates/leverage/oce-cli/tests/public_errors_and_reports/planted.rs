@@ -219,6 +219,9 @@ fn the_name_of_a_list_says_whether_it_can_hold_an_error() {
     let errs = "plant::StartReport\treport-with-errors\tthe pump is stuck";
     assert_eq!(found(&report("warnings", "warnings"), warns), [""; 0]);
     assert_eq!(found(&report("errors", "findings"), errs), [""; 0]);
+    // A second list, of warnings alone, has the name for that.
+    let both = report("errors", "warnings: Vec<String>, pub findings");
+    assert_eq!(found(&both, errs), [""; 0]);
 
     assert_one(
         &found(&report("warnings", "findings"), warns),

@@ -2,7 +2,7 @@
 //! about is seen after a parameter change too, in every state of the engine, and a refused change
 //! says what a load of the same values says.
 
-use oce_api::{DiagCode, Diagnostic, Engine, OcError, RunMode, Value};
+use oce_api::{DiagCode, Diagnostic, Engine, ExecutionMode, OcError, RunMode, Value};
 
 use crate::parameter_documents::{Shape, document, load, loaded, value};
 
@@ -105,11 +105,12 @@ fn a_refused_change_carries_the_errors_of_a_load_of_the_same_values() {
 /// `resume` `warnings`.
 #[test]
 fn a_list_of_changes_with_too_many_warnings_reports_an_error_and_cannot_be_resumed() {
-    // Each warning is more than 1,000 bytes of text, because it prints three numbers near 1e308 with
-    // all their digits. Just enough blocks to pass 8 MiB: longer names need fewer, but take longer.
+    // Each warning is about 1,100 bytes of text with its subject, because it prints three numbers near
+    // 1e308 with all their digits. So 7,613 of them fit in 8 MiB, and 87 are left out here. Longer
+    // names need fewer blocks, but take longer.
     const BLOCKS: usize = 7_700;
     const TOO_LONG: f64 = 8e307;
-    let mut engine = Engine::new();
+    let mut engine = Engine::with_execution_mode(ExecutionMode::Checked);
     let (report, _) = engine.load_cxf(pulses(BLOCKS).as_bytes()).expect("loads");
     assert_eq!(report.warnings, []);
     engine.halt().unwrap();
