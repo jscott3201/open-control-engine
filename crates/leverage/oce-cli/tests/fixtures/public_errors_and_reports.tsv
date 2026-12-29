@@ -19,7 +19,7 @@ oce-api::frame_slots::SlotFrame	neither	the outcome of a frame, as `CompletedFra
 oce-api::loading::LoadReport	report
 oce-api::loading::LoadedModel	neither	a value that later calls need
 oce-api::observations::AssertEvent	neither	one event, an item of the frame that shows it
-oce-api::params::change_list::SetParamsReport	report
+oce-api::params::change_list::SetParamsReport	report-with-errors	the one `resource-limit-exceeded` error, when the findings of the whole model take more than 8 MiB of text
 oce-api::params::class_rules::ResumeReport	report
 oce-api::params::refused::ParamRefusal	error
 oce-api::params::refused::ParamRefusalCause	error
@@ -45,9 +45,10 @@ oce-author::location::Location	neither	a value that an error shows: a line and a
 oce-author::provenance::EvidenceError	error
 oce-author::provenance::RecordFault	error
 oce-author::text::ParseError	error
+oce-author::text::report::ValidateTextReport	report-with-errors	any error of the two stages: the text parses, but its sequence must not be emitted
 oce-author::text::spell::PrintError	error
 oce-author::validate::Finding	neither	one finding, an item of the errors and reports that show it
-oce-author::validate::Validated	report
+oce-author::validate::Validated	report-with-errors	an error of the engine, which refused the bytes
 oce-author::wire::WireError	error
 oce-bind::Error	error
 oce-bind::Report	report

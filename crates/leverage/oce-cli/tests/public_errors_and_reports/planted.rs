@@ -170,7 +170,7 @@ fn an_error_struct_needs_the_attribute_for_its_public_fields_alone() {
 
 #[test]
 fn a_new_report_needs_a_row_and_words_that_say_what_it_can_hold() {
-    let report = "MARK pub struct StartReport { pub warnings: Vec<String> }";
+    let report = "MARK #[non_exhaustive] pub struct StartReport { pub warnings: Vec<String> }";
     let row = "plant::StartReport\treport\t";
     assert_one(
         &found(&report.replace("MARK", ""), ""),
@@ -195,9 +195,70 @@ fn a_new_report_needs_a_row_and_words_that_say_what_it_can_hold() {
 }
 
 #[test]
+fn a_report_with_public_fields_can_get_another_one() {
+    let report =
+        "#[must_use = \"it can hold warnings\"] pub struct StartReport { FIELD: Vec<String> }";
+    let row = "plant::StartReport\treport\t";
+    assert_one(
+        &found(&report.replace("FIELD", "pub warnings"), row),
+        &["has public fields", "above `pub struct StartReport`"],
+    );
+    assert_eq!(found(&report.replace("FIELD", "warnings"), row), [""; 0]);
+}
+
+/// `warnings` for a list that can hold only warnings, `findings` for one that can hold an error.
+#[test]
+fn the_name_of_a_list_says_whether_it_can_hold_an_error() {
+    let report = |holds: &str, list: &str| {
+        format!(
+            "#[must_use = \"it can hold {holds}\"] #[non_exhaustive]
+             pub struct StartReport {{ pub {list}: Vec<String> }}"
+        )
+    };
+    let warns = "plant::StartReport\treport\t";
+    let errs = "plant::StartReport\treport-with-errors\tthe pump is stuck";
+    assert_eq!(found(&report("warnings", "warnings"), warns), [""; 0]);
+    assert_eq!(found(&report("errors", "findings"), errs), [""; 0]);
+
+    assert_one(
+        &found(&report("warnings", "findings"), warns),
+        &[
+            "`findings` of the report `plant::StartReport`",
+            "call it `warnings`",
+        ],
+    );
+    for list in ["warnings", "messages"] {
+        assert_one(
+            &found(&report("errors", list), errs),
+            &[
+                "the report `plant::StartReport` can hold an error",
+                "`findings`",
+            ],
+        );
+    }
+    assert_one(
+        &found(&report("warnings", "findings"), errs),
+        &["has to say that it can hold an error"],
+    );
+    assert_one(
+        &found(
+            &report("errors", "findings"),
+            errs.trim_end_matches("the pump is stuck"),
+        ),
+        &["`plant::StartReport` needs the error that its list can hold"],
+    );
+    // A method that gives the list is held to the same rule.
+    let method =
+        "#[must_use = \"it can hold warnings\"] pub struct StartReport { list: Vec<String> }
+        impl StartReport { pub fn findings(&self) -> &[String] { &self.list } }";
+    assert_one(&found(method, warns), &["call it `warnings`"]);
+}
+
+#[test]
 fn a_type_that_holds_a_report_is_asked_about_too() {
     let source = "
         #[must_use = \"it can hold warnings\"]
+        #[non_exhaustive]
         pub struct StartReport { pub warnings: Vec<String> }
         pub struct Started { pub how: StartReport }
     ";
@@ -215,6 +276,7 @@ fn a_struct_that_holds_an_error_is_asked_about_too() {
     let source = "
         #[non_exhaustive]
         pub enum PumpError { NoPower }
+        #[non_exhaustive]
         pub struct Summary { pub serial: u32, pub refusal: Option<PumpError> }
     ";
     let row = "plant::PumpError\terror\t";

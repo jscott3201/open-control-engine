@@ -1025,12 +1025,16 @@ prints and logs nothing, so nobody sees a warning in a report that the host drop
 | --- | --- | --- |
 | `load_cxf` | `LoadReport` | `warnings` |
 | `load_cxf_with_receipt` | `LoadReceipt` | `report().warnings`, and `diagnostics()` with the stage of each |
-| `set_params` | `SetParamsReport` | `findings` |
-| `resume` | `ResumeReport` | `findings` |
+| `set_params` | `SetParamsReport` | `findings`: warnings, or [one error](#several-changes-in-one-call) when there are too many to list |
+| `resume` | `ResumeReport` | `warnings` |
 | `export_cxf` | `ExportReport` | `warnings` |
 | `export_cxf_with_receipt` | `ExportReceipt` | `report().warnings`, and `diagnostics()` with the stage of each |
 | `inspect_blob` | `BlobSummary` | `decode_refusal`: `Some` when this build does not accept the blob |
 | `oce_validate::validate`, and the six other calls of that crate that can warn | `ValidateReport` | `warnings` |
+| `oce_author::validate_text`, `validate_text_author_side` | `ValidateTextReport` | `findings`: errors and warnings. `has_errors()` says whether one is an error |
+
+The list is called `warnings` where it can hold only warnings, and `findings` where it can hold an error
+too. **`Ok` with an error in `findings` is not a success**, so read the severity of each finding there.
 
 The compiler warns about a report that is not used (issue #1379). Take it and read it:
 
@@ -1128,8 +1132,8 @@ the findings that refused a load.
 
 ### From 0.14 to 0.15
 
-Version 0.15.0 changes how a host writes errors and reports (issues #1379, #1387 and #1392). Codes
-and causes (`source()`) are the same. Messages are the same, except for four:
+Version 0.15.0 changes how a host writes errors and reports (issues #1379, #1387, #1392 and
+#1427). Codes and causes (`source()`) are the same. Messages are the same, except for four:
 
 - `OcError::ParamRange` says what a load would refuse, with the text of the first finding: `a load would
   refuse this value of '...': ...`. In 0.14 it named the declared range for every cause.
@@ -1181,6 +1185,7 @@ message, and every other `Diagnostic` reads as in 0.14. A `DiagnosticRecord` alw
 | `IoError { kind, field }`, built by the host's code | `IoError::new(kind, field)`, and `oce_api::semantic::RecordError::new` in the same way |
 | `engine.resume()?;` | `let _ = engine.resume()?;`, or better, [read the report](#read-each-report) |
 | `for warning in oce_validate::validate(&model)?`, and the same for `validate_block_parameters`, `unify_attributes` and `unify_and_validate` | `for warning in oce_validate::validate(&model)?.warnings` (issue #1392) |
+| `for finding in oce_author::validate_text(text)?`, and the same for `validate_text_author_side` | `for finding in oce_author::validate_text(text)?.findings`. The list can hold errors: ask `has_errors()` of the report (issue #1427) |
 | `OcError::UnknownPoint("a".into())` in a test | a real error, from an engine that refuses |
 | `StoreError::Backend(text)` in a storage adapter | `StoreError::Backend { detail: text }` |
 | `source` in `oce_author::ImportError` and `ImportReport` | `form`: it is the form of the document, not a cause |
@@ -1257,11 +1262,11 @@ the document too and load it again.
 A load can also give a warning, and so can a change. `set_param` does not return it, because the
 next change may settle it. Read it in one of these places:
 
-- `Engine::param_findings()` gives the warnings about the values that hold now, for the whole model.
-  It counts the changes that are still pending, and may be called in any state of the engine.
+- `Engine::param_findings()` gives the warnings about the values that hold now, for the whole model,
+  or one error when they are [too many to list](#several-changes-in-one-call). It counts the changes that are still pending, and may be called in any state of the engine.
 - `Engine::set_params` returns the same list in its report ([below](#several-changes-in-one-call)).
-- `Engine::resume` returns a `ResumeReport` whose `findings` are the same list for the values the
-  engine now runs on. The engine runs whether or not you read it, but the compiler warns when you
+- `Engine::resume` returns a `ResumeReport` whose `warnings` are the same list for the values the
+  engine now runs on. It never holds an error, because `resume` refuses those values. The engine runs whether or not you read it, but the compiler warns when you
   do not use it.
 
 Ask after a change, not at each frame: each call checks every parameter of the model.
@@ -1282,7 +1287,7 @@ let report = engine.set_params(&[
 for finding in &report.findings {
     eprintln!("{}: {}", finding.code, finding.message);
 }
-let _ = engine.resume()?; // the same findings again
+let _ = engine.resume()?; // the same warnings again
 ```
 
 - An accepted list and `resume` give the engine that a load of the model with the final values
@@ -1290,6 +1295,11 @@ let _ = engine.resume()?; // the same findings again
 - The `SetParamsReport` has the warnings about the values that now hold, for the whole model. The
   compiler warns when the report is not used, and `let _ =` [ignores it on
   purpose](#read-each-report); `param_findings()` still gives the same list later.
+- **The report can hold one error.** When the findings of the whole model take more than 8 MiB of text,
+  which needs thousands of blocks with a warning each, `findings` is one `resource-limit-exceeded`
+  error that says how many are left out, and no warning. The call is still `Ok` and the new values are
+  pending, but `resume` refuses them with `OcError::Validate`, as a load would. Take changes back until
+  the findings fit (issue #1426).
 - A list that is refused changes nothing, also not the changes that were pending before it. The
   error is `OcError::ParamsRefused`. Its `refusals()` give every cause that can be told, each with
   its parameters: a path that names no parameter, a value of another type, a change that needs a
