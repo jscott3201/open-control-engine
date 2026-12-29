@@ -1,7 +1,7 @@
 //! The block vocabulary through `oce catalog` and the scale-factor table through `oce vocab`
 //! (vocabulary note decisions 12 and 14, GitHub issue #500): golden transcripts of the classes
 //! the note names, and the properties over every class: a closed JSON shape, the vocabulary's
-//! own text and the catalog's ranges, no `evidence`, no HTML, and the same bytes on every run.
+//! own text and the enforced ranges, no `evidence`, no HTML, and the same bytes on every run.
 //! `catalog_text.rs` holds the text listing to the JSON, line for line.
 
 mod support;
@@ -169,7 +169,7 @@ fn every_class_has_the_closed_shape_in_the_list_and_alone() {
 }
 
 #[test]
-fn every_class_carries_the_vocabularys_text_and_the_catalogs_ranges() {
+fn every_class_carries_the_vocabularys_text_and_the_enforced_ranges() {
     let (mut ports, mut parameters, mut notes, mut linked, mut ranged) = (0, 0, 0, 0, 0);
     for (class, meta) in listed_classes().iter().zip(class_metadata()) {
         let path = meta.class_path;
@@ -242,7 +242,7 @@ fn every_class_carries_the_vocabularys_text_and_the_catalogs_ranges() {
     // Volume pins: a join that silently found nothing must not leave this green.
     assert_eq!(vocabulary().classes().count(), 133);
     // The full JSON listing includes the three TimeTable classes omitted from text.
-    assert_eq!((linked, notes, parameters, ranged), (132, 136, 187, 99));
+    assert_eq!((linked, notes, parameters, ranged), (132, 136, 187, 105));
     assert!(ports > 500, "only {ports} ports were compared");
 }
 

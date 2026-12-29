@@ -14,11 +14,14 @@ use oce_api::{
     CatalogDefault, CatalogPortKind, ClassMetadata, DiagCode, Engine, ParameterLimits, Value,
     class_metadata, class_ports, parameter_limits,
 };
-use oce_author::{EmitOptions, emit, parse_text};
+use serde_json::{Value as Json, json};
 use support::{case, describe, oce};
 
 /// How the command ends a line about a limit that the catalog tag does not cover.
 const MARK: &str = " (not part of the catalog tag)";
+
+/// The sequence of each document that the test loads.
+const ROOT: &str = "urn:oce:limits:case";
 
 /// One limit as a line of `range` gives it.
 #[derive(Clone, Debug, PartialEq)]
@@ -55,7 +58,7 @@ fn metadata(class: &str) -> &'static ClassMetadata {
 }
 
 /// The marked lines of each parameter in a class object of the report, without the mark.
-fn marked_lines(class: &serde_json::Value) -> BTreeMap<String, Vec<String>> {
+fn marked_lines(class: &Json) -> BTreeMap<String, Vec<String>> {
     let mut lines = BTreeMap::new();
     for parameter in class["parameters"].as_array().expect("parameters") {
         let marked: Vec<String> = parameter["range"]
@@ -73,8 +76,27 @@ fn marked_lines(class: &serde_json::Value) -> BTreeMap<String, Vec<String>> {
     lines
 }
 
+/// A connector of the document: its data type, its side and what it is wired to.
+fn connector(id: &str, kind: CatalogPortKind, side: &str, target: Option<&str>) -> Json {
+    let kind = match kind {
+        CatalogPortKind::Real => "Real",
+        CatalogPortKind::Integer => "Integer",
+        CatalogPortKind::Boolean => "Boolean",
+    };
+    let mut node = json!({
+        "@id": id,
+        "@type": format!("S231:{kind}{side}"),
+        "S231:isOfDataType": {"@id": format!("S231:{kind}")},
+    });
+    if let Some(target) = target {
+        node["S231:isConnectedTo"] = json!([{"@id": target}]);
+    }
+    node
+}
+
 /// The codes of the refusal of a CXF document with one block of `class` and `values`, every port of
-/// it on the boundary, or none if it loads.
+/// it on the boundary, or none if it loads. The document is written here because `oce_author::emit`
+/// refuses a value outside a limit before the engine sees it.
 fn load(class: &str, values: &BTreeMap<String, f64>) -> Vec<DiagCode> {
     let ports = class_ports(class, &[]).or_else(|_| {
         // A class with a required parameter has no ports at the default table.
@@ -87,30 +109,62 @@ fn load(class: &str, values: &BTreeMap<String, f64>) -> Vec<DiagCode> {
         class_ports(class, &required)
     });
     let ports = ports.unwrap_or_else(|error| panic!("{class}: {error}"));
-    let kind = |kind| match kind {
-        CatalogPortKind::Real => "Real",
-        CatalogPortKind::Integer => "Integer",
-        CatalogPortKind::Boolean => "Boolean",
-    };
-    let (mut boundary, mut wires) = (String::new(), String::new());
+    let reference = |id: &String| json!({ "@id": id });
+    let (mut graph, mut parameters) = (Vec::new(), Vec::new());
+    let (mut block_inputs, mut block_outputs) = (Vec::new(), Vec::new());
+    let (mut inputs, mut outputs) = (Vec::new(), Vec::new());
     for port in &ports.inputs {
-        boundary += &format!("in {0}In : {1}\n", port.name, kind(port.kind));
-        wires += &format!("{0}In -> blk.{0}\n", port.name);
+        let (outer, inner) = (
+            format!("{ROOT}.{}In", port.name),
+            format!("{ROOT}.blk.{}", port.name),
+        );
+        graph.push(connector(&outer, port.kind, "Input", Some(&inner)));
+        graph.push(connector(&inner, port.kind, "Input", None));
+        inputs.push(reference(&outer));
+        block_inputs.push(reference(&inner));
     }
     for port in &ports.outputs {
-        boundary += &format!("out {0}Out : {1}\n", port.name, kind(port.kind));
-        wires += &format!("blk.{0} -> {0}Out\n", port.name);
+        let (outer, inner) = (
+            format!("{ROOT}.{}Out", port.name),
+            format!("{ROOT}.blk.{}", port.name),
+        );
+        graph.push(connector(&inner, port.kind, "Output", Some(&outer)));
+        graph.push(connector(&outer, port.kind, "Output", None));
+        outputs.push(reference(&outer));
+        block_outputs.push(reference(&inner));
     }
-    let given: Vec<String> = values
-        .iter()
-        .map(|(name, value)| format!("{name} = {value:?}"))
-        .collect();
-    let source = format!(
-        "sequence S\nderived_from none\n{boundary}block blk = {class}({})\n{wires}",
-        given.join(", ")
-    );
-    let sequence = parse_text(&source).unwrap_or_else(|error| panic!("{error:?}\n{source}"));
-    let document = emit(&sequence, &EmitOptions::new()).expect("emits");
+    for (name, value) in values {
+        let id = format!("{ROOT}.blk.{name}");
+        parameters.push(reference(&id));
+        graph.push(json!({
+            "@id": id,
+            "@type": "S231:Parameter",
+            "S231:isOfDataType": {"@id": "S231:Real"},
+            "S231:value": {
+                "@value": format!("{value:?}"),
+                "@type": "http://www.w3.org/2001/XMLSchema#double",
+            },
+        }));
+    }
+    graph.push(json!({
+        "@id": format!("{ROOT}.blk"),
+        "@type": format!("http://example.org#Buildings.Controls.OBC.{class}"),
+        "S231:hasParameter": parameters,
+        "S231:hasInput": block_inputs,
+        "S231:hasOutput": block_outputs,
+    }));
+    graph.push(json!({
+        "@id": ROOT,
+        "@type": "S231:Block",
+        "S231:hasInput": inputs,
+        "S231:hasOutput": outputs,
+        "S231:containsBlock": [{"@id": format!("{ROOT}.blk")}],
+    }));
+    let document = json!({
+        "@context": {"S231": "http://data.ashrae.org/S231#"},
+        "@graph": graph,
+    });
+    let document = serde_json::to_vec(&document).expect("serializes");
     match Engine::new().load_cxf(&document) {
         Ok(_) => Vec::new(),
         Err(error) => error.diagnostics().iter().map(|found| found.code).collect(),

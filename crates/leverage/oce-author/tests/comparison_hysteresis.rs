@@ -1,13 +1,14 @@
 //! A negative hysteresis `h` of the four comparison blocks in an authored file, `.oce` or its JSON
-//! form (engine issue #1344). The validator refuses it with the finding of the engine, and the CXF
-//! document that is written from such a file does not load.
+//! form (engine issue #1344). The validator refuses it with the code and the text of the engine after
+//! the name of the block, and no CXF document is written from such a file.
 
 use crate::finding_codes::pair;
 use crate::support::codes;
 
 use oce_api::Engine;
 use oce_author::{
-    EmitOptions, Sequence, emit, from_wire_str, parse_text, print_text, to_wire_string, validate,
+    EmitError, EmitOptions, Sequence, emit, from_wire_str, parse_text, print_text, to_wire_string,
+    validate,
 };
 
 /// A block of `class` with `h`, read from the text form and from the JSON form.
@@ -42,14 +43,14 @@ fn an_authored_file_with_a_negative_hysteresis_is_refused() {
             for sequence in authored(class, h) {
                 let found = validate(&sequence);
                 assert_eq!(codes(&found), at_the_hysteresis, "{class}: {h:e}");
+                // The words of the engine, which `oce-api` pins for a CXF document.
                 let text = format!("parameter `h` on block `{class}` must be >= 0; got {h}");
-                assert_eq!(found[0].detail, text);
-                let document = emit(&sequence, &EmitOptions::new()).expect("emits");
-                let refused = Engine::new().load_cxf(&document).expect_err("refused");
-                let [finding] = refused.diagnostics() else {
+                assert_eq!(found[0].detail, format!("block `compare`: {text}"));
+                let refused = emit(&sequence, &EmitOptions::new()).expect_err("refused");
+                let EmitError::Invalid { findings, .. } = refused else {
                     panic!("{class}: {h:e}: {refused:?}");
                 };
-                assert_eq!(finding.message, text);
+                assert_eq!(findings, found, "{class}: {h:e}");
             }
         }
         for h in [0.0, -0.0, 5e-324, 1.0] {

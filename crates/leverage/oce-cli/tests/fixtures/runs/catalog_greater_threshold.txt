@@ -1,0 +1,29 @@
+exit: 0
+--- stdout
+CDL.Reals.GreaterThreshold
+  Output y is true, if input u is greater than threshold with hysteresis
+
+parameters:
+  t : Real = 0.0
+      Threshold for comparison
+  h : Real = 0.0
+      Hysteresis
+      range: h >= 0.0 (not part of the catalog tag)
+  pre_y_start : Boolean = false
+      Value of pre(y) at initial time
+
+inputs:
+  u : Real
+      Input to be compared against the threshold
+
+outputs:
+  y : Boolean
+      Outputs true if u is greater than the threshold with hysteresis
+
+notes:
+  pitfall (h): With t = 5 and h = 2, the engine turns on above 5 and releases at 3. It enables hysteresis for any positive h; the pinned block requires h >= 1e-10 to enable it. At h = 5e-11, inputs [6,5] keep the engine output true on the second frame. At h = 0 it turns off there.
+
+links:
+  source at the pinned Buildings commit: https://github.com/lbl-srg/modelica-buildings/blob/a131864e4c4df22ebcd52bb8da439de0087ac365/Buildings/Controls/OBC/CDL/Reals/GreaterThreshold.mo
+  help in the latest Buildings release (may drift from the pin): https://simulationresearch.lbl.gov/modelica/releases/latest/help/Buildings_Controls_OBC_CDL_Reals.html#Buildings.Controls.OBC.CDL.Reals.GreaterThreshold
+--- stderr
