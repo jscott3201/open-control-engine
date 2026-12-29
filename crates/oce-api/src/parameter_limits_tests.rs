@@ -12,7 +12,6 @@ fn row(class_path: &str) -> &'static ParameterLimits {
         .unwrap_or_else(|| panic!("{class_path} has a row"))
 }
 
-/// But for the parameters whose used value has to be finite: no check for that is in the list.
 #[test]
 fn every_row_of_the_table_is_given_with_its_limits_and_in_its_order() {
     assert!(!PARAM_LIMITS.is_empty());

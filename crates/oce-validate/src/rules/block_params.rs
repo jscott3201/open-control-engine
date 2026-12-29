@@ -17,18 +17,17 @@
 //!   rules are applied to the value that the block works out for it.
 //!
 //! That table also holds limits beside the class rules, which move no content id. A worked-out
-//! value that overflows is refused in every class, listed there or not (issue #1338). A value that a
-//! class runs on in place of a given one is refused where it overflows if the table says so (issue
-//! #1428).
+//! value that overflows is refused in every class, listed there or not (issue #1338). So is a value that
+//! a block runs on in place of a given one (issues #1428 and #1453).
 
 use std::collections::HashSet;
 use std::sync::Arc;
 
 use crate::findings::Findings;
 use oce_blocks::{
-    DerivedParameterValue, PARAM_LIMITS, ParamLimits, ParamRule, compared_defaults,
-    derived_parameter_values, lookup, parameter_kind_fault, used_parameter_operand,
-    used_parameter_value,
+    DerivedParameterValue, PARAM_LIMITS, ParamLimits, ParamRule, UsedParameterValue,
+    compared_defaults, derived_parameter_values, lookup, parameter_kind_fault,
+    used_parameter_values,
 };
 use oce_diag::{DiagCode, Diagnostic, quoted_identifier};
 use oce_model::{BlockInstance, ModelGraph, Value, enum_descriptor};
@@ -50,6 +49,7 @@ pub(crate) fn check_block_params(model: &ModelGraph, diags: &mut Findings) {
 /// Check the parameters of `blk` as they stand, with `limits` beside the class rules (always
 /// [`PARAM_LIMITS`] outside tests). Reads no port and nothing else of the model.
 pub(crate) fn check_block(blk: &BlockInstance, limits: &[ParamLimits], diags: &mut Findings) {
+    diags.start_block();
     let mut names = HashSet::with_capacity(blk.params.values.len());
     for (name, _) in &blk.params.values {
         if !names.insert(name.as_ref()) {
@@ -64,6 +64,7 @@ pub(crate) fn check_block(blk: &BlockInstance, limits: &[ParamLimits], diags: &m
                 )
                 .with_subject(block_subject_of(blk))
             });
+            diags.also_about([name.clone()]);
         }
     }
     super::params_element_names::check_element_name_spelling(blk, diags);
@@ -105,7 +106,10 @@ pub(crate) fn check_block(blk: &BlockInstance, limits: &[ParamLimits], diags: &m
     let limits = limits
         .iter()
         .find(|row| row.class_path == blk.class_iri.as_ref());
-    judge_rules(blk, entry.param_rules(), limits, diags);
+    let used = used_parameter_values(&blk.class_iri, &blk.params);
+    let overflowing: Vec<_> = used.filter(|used| !used.value.is_finite()).collect();
+    judge_rules(blk, entry.param_rules(), limits, &overflowing, diags);
+    refuse_overflowing_used(blk, &overflowing, diags);
     // Advisory, beside the class rules and not one of them (issue #879).
     super::stage_hold::check_stage_zero_hold(blk, diags);
 }
@@ -124,18 +128,18 @@ pub(crate) fn check_block(blk: &BlockInstance, limits: &[ParamLimits], diags: &m
 ///   one is the value to correct.
 /// - A worked-out value that is not finite is refused in every class, as the same value given by
 ///   the model is, and no rule reads it.
-/// - So is a value that the block runs on in place of a given one, where `limits` says so
-///   ([`ParamLimits::finite_when_used`]). The warning about that replacement waits.
+/// - So is a value in `overflowing`, which the block would run on in place of a given one, but later
+///   ([`refuse_overflowing_used`]). The warning about that replacement would add nothing to an error.
 fn judge_rules(
     blk: &BlockInstance,
     own: &[ParamRule],
     limits: Option<&ParamLimits>,
+    overflowing: &[UsedParameterValue],
     diags: &mut Findings,
 ) {
     let worked_out: Vec<_> = derived_parameter_values(&blk.class_iri, &blk.params).collect();
     let judged = limits.map_or(&[][..], |row| row.judged_when_left_out);
     let beside = limits.map_or(&[][..], |row| row.rules);
-    let overflowing = limits.map_or_else(Vec::new, |row| refuse_overflowing_used(blk, row, diags));
     let rules = own.iter().map(|rule| (*rule, false));
     let rules = rules.chain(beside.iter().map(|rule| (*rule, true)));
 
@@ -151,7 +155,7 @@ fn judge_rules(
             continue;
         }
         if matches!(rule, ParamRule::RealGreaterOrEqualScaledWarning { left, .. }
-            if overflowing.contains(&left))
+            if overflowing.iter().any(|used| used.parameter == left))
         {
             continue;
         }
@@ -202,33 +206,21 @@ fn judge_rules(
     }
 }
 
-/// Refuse `blk` for each parameter that `limits` wants finite and whose used value is not, and give
-/// those parameters. The given values are finite here, so the one to correct is the one that the used
-/// value is worked out from, and the finding names that one first. It waits for no other rule, which
-/// limits what a row may name ([`ParamLimits::finite_when_used`]).
+/// Refuse `blk` for the values in `overflowing`, those that it would run on in place of given ones and
+/// that are not finite. The given values are finite here, so the one to correct is the one that the used
+/// value is worked out from. Comes after every other error about the parameters of `blk`, and is silent
+/// where that one has an error already, whatever check found it: one wrong value gives one finding.
 fn refuse_overflowing_used(
     blk: &BlockInstance,
-    limits: &ParamLimits,
+    overflowing: &[UsedParameterValue],
     diags: &mut Findings,
-) -> Vec<&'static str> {
-    let mut overflowing = Vec::new();
-    for &parameter in limits.finite_when_used {
-        let Some(used) = used_parameter_value(&blk.class_iri, parameter, &blk.params) else {
-            continue;
-        };
-        let Some(operand) = used_parameter_operand(&blk.class_iri, parameter) else {
-            continue;
-        };
-        if used.is_finite() {
-            continue;
+) {
+    for used in overflowing {
+        if !diags.has_error_about(used.operand) {
+            let error = params_finite::non_finite_used(blk, used);
+            diags.push_about([Arc::from(used.operand)], error);
         }
-        diags.push_about(
-            [Arc::from(operand)],
-            params_finite::non_finite_used(blk, parameter, used, operand),
-        );
-        overflowing.push(parameter);
     }
-    overflowing
 }
 
 /// Judge `rule` on `blk` and on the literal defaults that it compares, unless it waits for a rule

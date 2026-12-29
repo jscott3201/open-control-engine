@@ -27,60 +27,70 @@ const USED_VALUES: &[UsedValue] = &[UsedValue {
     value: logical_variable_pulse::variable_pulse_used_period,
 }];
 
-/// The value that a block of `class_path` built from `params` runs on for `parameter`, which
-/// `params` gives, in a class that can replace the given value: today `VariablePulse`, whose
-/// `period` is at least `2.02 * minTruFalHol`. It is the given value where the class takes that
-/// one as it stands.
+/// The value that a block runs on for a parameter that its model gives.
 ///
-/// `None` in a class that replaces no value of `parameter`, where `params` leaves `parameter` out
-/// or gives a value of another kind, and for a class that is not registered. Judges nothing: a
-/// value that the parameter check refuses gets an answer too. The value can be infinite where the
-/// given ones are finite. Total; never panics.
+/// ```compile_fail,E0639
+/// use oce_blocks::UsedParameterValue;
+/// fn rebuild(row: UsedParameterValue) { let _ = UsedParameterValue { ..row }; }
+/// ```
 ///
 /// ```
-/// use oce_blocks::used_parameter_value;
-/// use oce_model::{ParamTable, Value};
-///
-/// let period = |period: f64| {
-///     let values = [("period", period), ("minTruFalHol", 1.0)];
-///     let values = values.map(|(name, value)| (name.into(), Value::Real(value)));
-///     let params = ParamTable { values: values.to_vec() };
-///     used_parameter_value("CDL.Logical.VariablePulse", "period", &params)
-/// };
-/// assert_eq!(period(-4.0), Some(2.02));
-/// assert_eq!(period(4.0), Some(4.0));
+/// use oce_blocks::UsedParameterValue;
+/// fn inspect(row: UsedParameterValue) { let UsedParameterValue { .. } = row; }
 /// ```
-#[must_use]
-pub fn used_parameter_value(class_path: &str, parameter: &str, params: &ParamTable) -> Option<f64> {
-    let row = USED_VALUES
-        .iter()
-        .find(|row| row.class_path == class_path && row.parameter == parameter)?;
-    let given = super::find(params, parameter)?;
-    if parameter_kind_fault(class_path, parameter, given).is_some() {
-        return None;
-    }
-    Some((row.value)(params))
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct UsedParameterValue {
+    /// The parameter that the model gives.
+    pub parameter: &'static str,
+    /// The parameter that a value in place of the given one is worked out from: the one to correct
+    /// where [`Self::value`] overflows.
+    pub operand: &'static str,
+    /// The value the block runs on: the given one where the class takes it as it stands.
+    pub value: f64,
 }
 
-/// The parameter from which a block of `class_path` works out the value that it runs on in place of
-/// the given one for `parameter`: the one to correct where [`used_parameter_value`] overflows.
+/// The values that a block of `class_path` built from `params` runs on, for each parameter that
+/// `params` gives and that the class can replace. Today that is `period` of `VariablePulse`, which is
+/// at least `2.02 * minTruFalHol`.
 ///
-/// `None` in a class that replaces no value of `parameter`, and for a class that is not registered.
+/// Nothing for a class that replaces no value, for a parameter that `params` leaves out or gives a
+/// value of another kind, and for a class that is not registered. Judges nothing: a value that the
+/// parameter check refuses gets an answer too. A value can be infinite where the given ones are finite.
 /// Total; never panics.
 ///
 /// ```
-/// use oce_blocks::used_parameter_operand;
+/// use oce_blocks::used_parameter_values;
+/// use oce_model::{ParamTable, Value};
 ///
-/// let pulse = "CDL.Logical.VariablePulse";
-/// assert_eq!(used_parameter_operand(pulse, "period"), Some("minTruFalHol"));
-/// assert_eq!(used_parameter_operand(pulse, "minTruFalHol"), None);
+/// let used = |period: f64| {
+///     let values = [("period", period), ("minTruFalHol", 1.0)];
+///     let values = values.map(|(name, value)| (name.into(), Value::Real(value)));
+///     let params = ParamTable { values: values.to_vec() };
+///     let used = used_parameter_values("CDL.Logical.VariablePulse", &params);
+///     used.map(|used| (used.parameter, used.operand, used.value)).collect::<Vec<_>>()
+/// };
+/// assert_eq!(used(-4.0), [("period", "minTruFalHol", 2.02)]);
+/// assert_eq!(used(4.0), [("period", "minTruFalHol", 4.0)]);
 /// ```
-#[must_use]
-pub fn used_parameter_operand(class_path: &str, parameter: &str) -> Option<&'static str> {
+pub fn used_parameter_values(
+    class_path: &str,
+    params: &ParamTable,
+) -> impl Iterator<Item = UsedParameterValue> {
     USED_VALUES
         .iter()
-        .find(|row| row.class_path == class_path && row.parameter == parameter)
-        .map(|row| row.operand)
+        .filter(move |row| row.class_path == class_path)
+        .filter_map(move |row| {
+            let given = super::find(params, row.parameter)?;
+            if parameter_kind_fault(class_path, row.parameter, given).is_some() {
+                return None;
+            }
+            Some(UsedParameterValue {
+                parameter: row.parameter,
+                operand: row.operand,
+                value: (row.value)(params),
+            })
+        })
 }
 
 #[cfg(test)]

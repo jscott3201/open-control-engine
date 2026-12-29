@@ -6,8 +6,8 @@ use alloc::vec::Vec;
 
 use oce_model::{ParamTable, Value};
 
-use super::{USED_VALUES, used_parameter_operand, used_parameter_value};
-use crate::{LogicalVariablePulse, PARAM_LIMITS, catalog, class_parameters};
+use super::{USED_VALUES, UsedParameterValue, used_parameter_values};
+use crate::{LogicalVariablePulse, catalog, class_parameters};
 
 const PULSE: &str = "CDL.Logical.VariablePulse";
 
@@ -18,10 +18,23 @@ fn table(values: Vec<(&str, Value)>) -> ParamTable {
     }
 }
 
+fn all(class: &str, params: &ParamTable) -> Vec<UsedParameterValue> {
+    used_parameter_values(class, params).collect()
+}
+
+/// The one used value of a pulse with `params`, which gives a period.
+fn used_period(params: &ParamTable) -> f64 {
+    let [used] = all(PULSE, params)[..] else {
+        panic!("one used value");
+    };
+    assert_eq!((used.parameter, used.operand), ("period", "minTruFalHol"));
+    used.value
+}
+
 fn used(period: f64, hold: Option<f64>) -> f64 {
     let mut values = vec![("period", Value::Real(period))];
     values.extend(hold.map(|hold| ("minTruFalHol", Value::Real(hold))));
-    used_parameter_value(PULSE, "period", &table(values)).expect("a given period")
+    used_period(&table(values))
 }
 
 #[test]
@@ -60,30 +73,25 @@ fn an_integer_period_is_its_real_value() {
         ("period", Value::Integer(5)),
         ("minTruFalHol", Value::Integer(1)),
     ];
-    assert_eq!(
-        used_parameter_value(PULSE, "period", &table(values)),
-        Some(5.0)
-    );
+    assert_eq!(used_period(&table(values)), 5.0);
 }
 
 #[test]
 fn there_is_no_answer_where_no_value_is_given_or_none_can_be_replaced() {
-    let period = table(vec![("period", Value::Real(-4.0))]);
-    assert!(used_parameter_value(PULSE, "period", &period).is_some());
-    for (class, parameter, params) in [
-        (PULSE, "minTruFalHol", &period),
-        (PULSE, "deltaU", &period),
-        (PULSE, "junk", &period),
-        ("CDL.Logical.Sources.Pulse", "period", &period),
-        ("CDL.Junk", "period", &period),
-        (PULSE, "period", &table(vec![])),
+    let hold = || ("minTruFalHol", Value::Real(1.0));
+    let period = table(vec![("period", Value::Real(-4.0)), hold()]);
+    assert_eq!(used_period(&period), 2.02);
+    for (class, params) in [
+        ("CDL.Logical.Sources.Pulse", &period),
+        ("CDL.Junk", &period),
+        (PULSE, &table(vec![])),
+        (PULSE, &table(vec![hold()])),
         (
             PULSE,
-            "period",
-            &table(vec![("period", Value::Boolean(true))]),
+            &table(vec![("period", Value::Boolean(true)), hold()]),
         ),
     ] {
-        assert_eq!(used_parameter_value(class, parameter, params), None);
+        assert_eq!(all(class, params), [], "{class} {params:?}");
     }
 }
 
@@ -109,12 +117,6 @@ fn every_row_names_a_registered_class_and_a_parameter_of_it_once() {
         assert!(parameters.iter().any(|p| p.name == row.parameter));
         assert!(parameters.iter().any(|p| p.name == row.operand));
         assert_ne!(row.operand, row.parameter);
-        let operand = used_parameter_operand(row.class_path, row.parameter);
-        assert_eq!(operand, Some(row.operand));
-        // A value that overflows is refused for every row, or the check has to say why not.
-        let limits = PARAM_LIMITS.iter();
-        let mut limits = limits.filter(|limits| limits.class_path == row.class_path);
-        assert!(limits.any(|limits| limits.finite_when_used.contains(&row.parameter)));
         let same = |other: &&super::UsedValue| {
             (other.class_path, other.parameter) == (row.class_path, row.parameter)
         };
@@ -144,17 +146,5 @@ fn the_used_period_overflows_from_one_double_on() {
         // The largest hold time leaves the largest finite period, whatever period is given.
         assert_eq!(used(period, Some(largest)), f64::MAX);
         assert_eq!(used(period, Some(largest.next_up())), f64::INFINITY);
-    }
-}
-
-#[test]
-fn there_is_no_operand_where_no_value_is_replaced() {
-    for (class, parameter) in [
-        (PULSE, "minTruFalHol"),
-        (PULSE, "junk"),
-        ("CDL.Logical.Sources.Pulse", "period"),
-        ("CDL.Junk", "period"),
-    ] {
-        assert_eq!(used_parameter_operand(class, parameter), None);
     }
 }

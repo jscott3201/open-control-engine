@@ -70,7 +70,7 @@ pub(crate) const MAX_DELTA_U: f64 = 0.5;
 /// `minTruFalHol` is the minimum dwell time for either output state. If
 /// `period < 2*minTruFalHol`, the Buildings source emits a warning and uses
 /// `max(period, 2.02*minTruFalHol)` internally; the registry publishes that warning and this block
-/// uses the adjusted period, which [`crate::used_parameter_value`] gives to the finding.
+/// uses the adjusted period, which [`crate::used_parameter_values`] gives to the finding.
 ///
 /// The block has one `Real` input `u` in the source-declared `[0, 1]` duty-ratio range and one
 /// `Boolean` output `y`. It is stateful and feeds through from `u` because a same-tick width change

@@ -184,8 +184,8 @@ pub use reals_sources::{CalendarTime, CivilTime, SourceRamp, SourceSin};
 pub use reals_transcendental::{Acos, Asin, Atan, Atan2, Cos, Exp, Log, Log10, Sin, Tan};
 pub use reals_vector_reductions::{MultiMax, MultiMin, MultiSum};
 pub use registry::{
-    DerivedParameterValue, derived_parameter_operand, derived_parameter_value,
-    derived_parameter_values, lookup, used_parameter_operand, used_parameter_value,
+    DerivedParameterValue, UsedParameterValue, derived_parameter_operand, derived_parameter_value,
+    derived_parameter_values, lookup, used_parameter_values,
 };
 pub use routing::{
     RealExtractSignal, RealExtractor, RealScalarReplicator, RealVectorFilter, RealVectorReplicator,

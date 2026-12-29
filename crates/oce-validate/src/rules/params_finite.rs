@@ -21,6 +21,7 @@
 //! value, whatever produced it, against any future ingest path or grounding regression.
 
 use crate::findings::Findings;
+use oce_blocks::UsedParameterValue;
 use oce_diag::quoted_identifier;
 use oce_diag::{DiagCode, Diagnostic};
 use oce_model::{BlockInstance, Value};
@@ -62,22 +63,19 @@ pub(super) fn non_finite(blk: &BlockInstance, name: &str, v: f64, note: &str) ->
     .with_subject(block_subject_of(blk))
 }
 
-/// The error about a block that would run on the value `used` for `parameter`, which is not finite
-/// although every given value is. It is worked out from `operand`, the value to correct.
-pub(super) fn non_finite_used(
-    blk: &BlockInstance,
-    parameter: &str,
-    used: f64,
-    operand: &str,
-) -> Diagnostic {
+/// The error about a block that would run on the value `used`, which is not finite although every given
+/// value is. The value to correct is the one of its operand.
+pub(super) fn non_finite_used(blk: &BlockInstance, used: &UsedParameterValue) -> Diagnostic {
+    let (parameter, operand) = (used.parameter, used.operand);
     let given = find_param(&blk.params, operand).and_then(real_value);
-    let given_text = given.map_or_else(String::new, |given| format!("got {given:?}, with which "));
+    let given = given.map_or_else(String::new, |given| format!("got {given:?}, with which "));
     Diagnostic::error(
         DiagCode::NonFiniteParameter,
         format!(
             "parameter `{operand}` on block `{}` must leave a finite `{parameter}` to run on; \
-             {given_text}the block would run on `{parameter}` = {used}",
+             {given}the block would run on `{parameter}` = {}",
             quoted_identifier(&blk.class_iri),
+            used.value,
         ),
     )
     .with_subject(block_subject_of(blk))
