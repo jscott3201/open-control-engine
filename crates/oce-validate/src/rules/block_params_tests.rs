@@ -316,6 +316,54 @@ fn an_error_about_a_worked_out_value_names_what_it_is_worked_out_from() {
     }
 }
 
+/// The same where the value is worked out: the class rule refuses the hold of 0, so the stricter
+/// limit on it adds nothing. Where only the limit refuses it, the limit is the finding.
+#[test]
+fn a_limit_on_a_worked_out_value_waits_for_the_class_rule_that_refuses_it() {
+    let limits = [ParamLimits::new(
+        PULSE,
+        &[ParamRule::RealGreaterOrEqual {
+            name: "minTruFalHol",
+            min: 1e-3,
+        }],
+        &["minTruFalHol"],
+    )];
+    let texts = |period: f64| texts(&findings(PULSE, &[("period", period)], &limits));
+    let class_rule = "must be >= 0.0000000000000000000000000000000000001; got 0;";
+    let refused = texts(0.0);
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    assert!(refused[0].contains(class_rule), "{refused:?}");
+    let refused = texts(0.05);
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    assert!(
+        refused[0].contains("must be >= 0.001; got 0.0005;"),
+        "{refused:?}"
+    );
+    assert_eq!(texts(1.0), Vec::<String>::new());
+}
+
+/// `judged_when_left_out` names the worked-out values that the rules read. A rule that reads one of
+/// them and another parameter left out finds nothing, as where the model gives the first.
+#[test]
+fn a_rule_does_not_read_a_worked_out_value_that_is_not_judged() {
+    const LIMITER: &str = "CDL.Reals.LimitSlewRate";
+    const RULES: &[ParamRule] = &[ParamRule::RealLessOrEqual {
+        lower: "Td",
+        upper: "fallingSlewRate",
+    }];
+    let limits = |judged| [ParamLimits::new(LIMITER, RULES, judged)];
+    let td = limits(&["Td"]);
+    let left_out = [("raisingSlewRate", 1.0)];
+    let given = [("raisingSlewRate", 1.0), ("Td", 10.0)];
+    assert_eq!(findings(LIMITER, &given, &td), []);
+    assert_eq!(findings(LIMITER, &left_out, &td), []);
+    // With the falling rate given, or judged as well, the rule has both values.
+    let falling = [("raisingSlewRate", 1.0), ("fallingSlewRate", -1.0)];
+    assert_eq!(findings(LIMITER, &falling, &td).len(), 1);
+    let both = limits(&["Td", "fallingSlewRate"]);
+    assert_eq!(findings(LIMITER, &left_out, &both).len(), 1);
+}
+
 /// A limit waits for the class rule that refuses the same value, and only for that.
 #[test]
 fn a_limit_waits_only_where_the_same_value_is_refused_already() {

@@ -360,7 +360,13 @@ fn notes_match_the_reviewed_classes_kinds_and_subjects() {
         ("CDL.Reals.Switch", order("u2")),
         ("CDL.Reals.IntegratorWithReset", pitfall("trigger")),
         ("CDL.Reals.Derivative", pitfall("T")),
-        ("CDL.Reals.LimitSlewRate", pitfall("Td")),
+        (
+            "CDL.Reals.LimitSlewRate",
+            vec![
+                (NoteKind::Pitfall, "Td".to_owned()),
+                (NoteKind::Pitfall, "raisingSlewRate".to_owned()),
+            ],
+        ),
         ("CDL.Reals.MovingAverage", pitfall("delta")),
         ("CDL.Reals.Ramp", pitfall("active")),
         ("CDL.Reals.PID", pitfall("reverseActing")),

@@ -572,7 +572,13 @@
           "evidence": "Pinned Reals/LimitSlewRate.mo and crates/oce-blocks/src/reals_filters.rs; engine_agreement::reals_control::slew_moves_toward_the_input_of_the_frame_before",
           "kind": "pitfall",
           "subject": "Td",
-          "text": "y moves toward the u of the frame before, so a change of u shows from the next frame on. With Td = 1 s and raisingSlewRate = 2 per second, one second from 0 toward 10 reaches 2; within 2 of u it slows to a decay with time constant Td. Left out, Td is ten times the number of raisingSlewRate, in seconds. With enable false y is the current u, but raisingSlewRate is still required."
+          "text": "y moves toward the u of the frame before, so a change of u shows from the next frame on. With Td = 1 s and raisingSlewRate = 2 per second, one second from 0 toward 10 reaches 2; within 2 of u it slows to a decay with time constant Td. A load needs Td >= 1e-15 s; left out, it is 10 * raisingSlewRate. With enable false y is the current u, but raisingSlewRate is still required."
+        },
+        {
+          "evidence": "Pinned Reals/LimitSlewRate.mo and crates/oce-blocks/src/param_limits.rs; engine_agreement::reals_control::the_slew_classes_refuse_a_value_outside_the_limits_of_their_source",
+          "kind": "pitfall",
+          "subject": "raisingSlewRate",
+          "text": "A load needs raisingSlewRate >= 1e-37 per second and, where it is given, fallingSlewRate <= -1e-37 per second. The falling rate is a negative number; left out, it is minus raisingSlewRate."
         }
       ]
     },

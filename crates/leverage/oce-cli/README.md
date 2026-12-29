@@ -891,7 +891,10 @@ from the facade's catalog; the meanings come from the block vocabulary
   (`uLow <= uHigh`), a relation the engine only warns about (`uLow == uHigh warns`; `validate`
   reports every such warning as an error) and an element bound (`1 <= extract_<i> <= nin`). It
   is rendered from the catalog's rules on every run, never read from the vocabulary's data, so
-  it cannot drift from what a load enforces. Ports have no `range`: the catalog has no rule
+  it cannot drift from the rules that a load enforces. A load also enforces limits that are not
+  catalog rules, and `range` does not show those yet
+  ([#1399](https://github.com/jscott3201/open-control-engine/issues/1399)): today the three of
+  `CDL.Reals.LimitSlewRate`, which its `notes` give. Ports have no `range`: the catalog has no rule
   about a port's value.
 - **`notes`** are the curated notes: `kind` is `convention`, `pitfall`, `port-order`, `loop` or
   `units`; `subject` names a parameter or connector, or is `""` for the class; `text` is the

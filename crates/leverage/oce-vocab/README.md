@@ -367,10 +367,10 @@ string in both files to plain agent-facing text: no absolute path, no UUID-shape
 
 Units in use: `s`, `rad`, `1`, `K`, `1/s`, `Hz`, `J/kg`, `Pa`. Every generated description, unit
 and quantity is found in its vendored `.mo` declaration, and every unit and quantity a public
-declaration carries is generated (`tests/vocabulary/declared_units.rs`). Curated: 135 notes over
+declaration carries is generated (`tests/vocabulary/declared_units.rs`). Curated: 136 notes over
 all 133 authorable classes: 45 direct Reals, seven Discrete, 22 direct Logical, 21 direct Integers,
 four Conversions, 15 Routing, 14 Sources, three Psychrometrics and two Utilities.
 `TrueHoldWithReset` also has four curated descriptions.
-The standard CLI text cases cover 132 notes; explicit matrices expose the
+The standard CLI text cases cover 133 notes; explicit matrices expose the
 three remaining `TimeTable` notes in both text and JSON. See the
 [curation plan](../../../docs/design/vocabulary-curation.md).

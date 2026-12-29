@@ -1,6 +1,7 @@
 ---
 section: Fixed
 ---
-- **Breaking (API):** `oce-api` refuses a `LimitSlewRate` whose `raisingSlewRate` is below `1e-37`,
+- **Breaking (API):** `oce-api` refuses a `LimitSlewRate` with `raisingSlewRate` below `1e-37`,
   `fallingSlewRate` above `-1e-37` or `Td` below `1e-15` s, at load and at a parameter change. Before,
-  a rate of 0 or of the wrong sign loaded and the output stood still (#1338).
+  a raising rate of 0 or below stood still and a falling rate of 0 or above ran as minus that
+  (#1338).

@@ -297,6 +297,12 @@ fn slew_moves_toward_the_input_of_the_frame_before() {
 #[test]
 fn the_slew_classes_refuse_a_value_outside_the_limits_of_their_source() {
     for path in ["CDL.Reals.LimitSlewRate", "CDL.Reals.Ramp"] {
+        let limits = [
+            ("raisingSlewRate", real(1e-37)),
+            ("fallingSlewRate", real(-1e-37)),
+            ("Td", real(1e-15)),
+        ];
+        let _ = loaded(path, &limits);
         for raising in [-2., 0., 9.9e-38] {
             reject(path, &[("raisingSlewRate", real(raising))]);
         }

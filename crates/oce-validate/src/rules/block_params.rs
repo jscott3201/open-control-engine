@@ -158,9 +158,12 @@ fn judge_rules(
     if waiting.is_empty() {
         return;
     }
-    // The block with those values in place, as if the model gave them.
+    // The block with the judged values in place, as if the model gave them. A rule finds any other
+    // parameter left out here too, so a value gets the same verdict given or worked out.
     let mut block = blk.clone();
-    let values = usable.iter();
+    let values = usable
+        .iter()
+        .filter(|value| judged.contains(&value.parameter));
     let values = values.map(|value| (Arc::from(value.parameter), Value::Real(value.value)));
     block.params.values.extend(values);
     for (rule, is_limit, read) in waiting {

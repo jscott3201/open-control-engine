@@ -2,8 +2,9 @@
 //! its source (issue #1338). `LimitSlewRate` and `Ramp` declare the same three limits:
 //! `raisingSlewRate` at least `1e-37`, `fallingSlewRate` at most `-1e-37`, `Td` at least `1e-15`.
 //!
-//! Before, `LimitSlewRate` loaded a rate of the wrong sign without a finding and moved its output
-//! by `1e-13` per second, a controller that stands still.
+//! Before, `LimitSlewRate` loaded rates of the wrong sign without a finding. It ran a raising rate
+//! of 0 or below as `1e-13` per second, a controller that stands still when it should rise, and a
+//! falling rate of 0 or above as minus the raising rate.
 //!
 //! | Path | Outside its limit | NaN or infinite |
 //! | --- | --- | --- |

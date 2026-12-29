@@ -166,6 +166,23 @@ fn trace(values: &[(&str, f64)]) -> Vec<Vec<u64>> {
 }
 
 #[test]
+fn a_block_built_directly_with_a_falling_rate_outside_its_limit_falls_at_the_raising_rate() {
+    let with = |falling: f64| {
+        trace(&[
+            ("raisingSlewRate", 0.3),
+            ("fallingSlewRate", falling),
+            ("Td", 3.0),
+        ])
+    };
+    let mirrored = with(-0.3);
+    for falling in [-1e-38, -f64::from_bits(1), -0.0, 0.0, 2.0] {
+        assert_eq!(with(falling), mirrored, "{falling:e}");
+    }
+    // The limit itself is inside: the block falls at that rate, so its trace is another one.
+    assert_ne!(with(-1e-37), mirrored);
+}
+
+#[test]
 fn a_value_left_out_runs_as_the_worked_out_value_given() {
     for rate in [1e-16, 0.3, 7.0] {
         let left_out = trace(&[("raisingSlewRate", rate)]);

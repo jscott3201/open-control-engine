@@ -1,6 +1,7 @@
 //! Public-only host composition of accepted-frame replay records. No implementation crate access.
 
 use crate::expected_error::expected;
+use crate::parameter_documents::{Shape, document, typed, value};
 use crate::replay_oracle; // Shared helper, declared once in the binary root.
 
 use allocation_counter::measure;
@@ -337,14 +338,22 @@ fn host_eligibility_refusals_preserve_fresh_and_advanced_state_and_restore_windo
 
 /// `LimitSlewRate` has limits since issue #1338 that are no part of its class signature. The four
 /// payloads are the records that `development` at `92f0c2e9` wrote before that, for a step from 0
-/// to 10 at 1 s frames, and the content id is the one it gave the model. They stand under this
+/// to 10 at 1 s frames, and the content id is the one it gave this document. They stand under this
 /// build's own descriptor, as every record fixture here does, so that a new engine version does not
 /// refuse them.
 #[test]
 fn records_of_a_limited_class_written_before_its_limits_still_load_and_replay() {
-    let model = include_bytes!("fixtures/limit_slew_rate.jsonld");
+    let shape = Shape {
+        class: "CDL.Reals.LimitSlewRate",
+        output: ("y", "Real"),
+        inputs: &[("u", "Real")],
+    };
+    let given = |name, number| value(name, &typed(number, "double"));
+    let params = [given("raisingSlewRate", "4e0"), given("Td", "1.5e0")];
     let mut engine = Engine::new();
-    let _ = engine.load_cxf(model).unwrap();
+    let _ = engine
+        .load_cxf(document(&shape, &params, &[]).as_bytes())
+        .unwrap();
     assert_eq!(
         engine.content_id().unwrap().to_string(),
         "oce:canon1:3b6370ebf7098ae0852bba32df25d332978cce4204c189d0807e6e58f358f3ca"

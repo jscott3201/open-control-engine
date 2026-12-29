@@ -355,6 +355,53 @@ fn non_finite_parameter() {
     );
 }
 
+/// Equal limits load from a CXF document with a warning. An authored sequence is refused for them,
+/// because the validator makes that warning an error.
+#[test]
+fn equal_limits_are_out_of_range_in_an_authored_sequence() {
+    for (class, lower, upper, inputs) in [
+        ("CDL.Reals.Hysteresis", "uLow", "uHigh", &["u"][..]),
+        ("CDL.Reals.Limiter", "uMin", "uMax", &["u"]),
+        ("CDL.Reals.PID", "yMin", "yMax", &["u_s", "u_m"]),
+        (
+            "CDL.Reals.PIDWithReset",
+            "yMin",
+            "yMax",
+            &["u_s", "u_m", "trigger"],
+        ),
+    ] {
+        for (highest, expected) in [
+            (0.6, vec![]),
+            (
+                0.5,
+                vec![pair("parameter-out-of-range", &format!("lim.{lower}"))],
+            ),
+        ] {
+            let limits = [(lower, real(0.5)), (upper, real(highest))];
+            let mut sequence = with_block(assigned("lim", class, &limits));
+            if inputs.contains(&"trigger") {
+                let reset = Boundary::new(id("reset"), SignalType::Boolean);
+                sequence.inputs.push(reset);
+            }
+            for input in inputs {
+                let source = if *input == "trigger" {
+                    "reset"
+                } else {
+                    "src.y"
+                };
+                sequence.connections.push(Connection::new(
+                    Endpoint::parse(source),
+                    Endpoint::parse(&format!("lim.{input}")),
+                ));
+            }
+            let text = parse_text(&print_text(&sequence).unwrap()).expect("parses");
+            for sequence in [&sequence, &text] {
+                assert_eq!(codes(&validate(sequence)), expected, "{class} {highest}");
+            }
+        }
+    }
+}
+
 /// The limits that `LimitSlewRate` has beside its class rules (engine issue #1338), in the model and
 /// through both files. A time constant that is left out is worked out from the rate, so its finding
 /// is about the rate.

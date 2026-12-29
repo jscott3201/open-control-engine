@@ -29,6 +29,9 @@ mod frame_schedule;
 )]
 #[path = "../../oce-blocks/tests/support/hostile_tables.rs"]
 mod hostile_tables;
+#[allow(dead_code, reason = "this binary builds one of its documents")]
+#[path = "support/parameter_documents.rs"]
+mod parameter_documents;
 #[path = "replay_oracle/mod.rs"]
 mod replay_oracle;
 
