@@ -32,12 +32,14 @@ use std::sync::Arc;
 
 mod diagnostic_list;
 mod quoting;
+mod replaced_value;
 
 pub use diagnostic_list::{DiagnosticList, MAX_DIAGNOSTIC_TEXT_BYTES};
 pub use quoting::{
     EXCERPT_BYTES, FORMAT_RANGES, IDENTIFIER_BYTES, identifier_excerpt, is_cxf_invisible,
     is_format, is_format_or_control, quoted_identifier, reader_text_excerpt, visible,
 };
+pub use replaced_value::ReplacedValue;
 
 /// How severe a [`Diagnostic`] is. Only [`Severity::Error`] fails a load; warnings and info are
 /// advisory (e.g. `displayUnit` divergence is a should-warning per §7.10, never a hard error).
@@ -532,7 +534,7 @@ impl fmt::Display for DiagCode {
 /// fn inspect(row: Diagnostic) { let Diagnostic { .. } = row; }
 /// ```
 #[non_exhaustive]
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Diagnostic {
     /// How severe this diagnostic is.
     pub severity: Severity,
@@ -547,6 +549,8 @@ pub struct Diagnostic {
     /// Escaping controls and format characters can then lengthen the displayed text.
     /// Displayed subjects need not be unique.
     pub subject: Option<Arc<str>>,
+    // Boxed, because few findings have one and a list can hold a great many findings.
+    replaced: Option<Box<ReplacedValue>>,
 }
 
 impl Diagnostic {
@@ -558,6 +562,7 @@ impl Diagnostic {
             code,
             message: message.into(),
             subject: None,
+            replaced: None,
         }
     }
 
@@ -586,10 +591,48 @@ impl Diagnostic {
         self
     }
 
+    /// Attach the value that the block does not run on, and the one that it uses (builder style).
+    #[must_use]
+    pub fn with_replaced(mut self, replaced: ReplacedValue) -> Self {
+        self.replaced = Some(Box::new(replaced));
+        self
+    }
+
+    /// The two numbers of a finding about a value that the block does not run on: the value that
+    /// the model gives, and the value that the block uses in its place. `None` for every other
+    /// finding. [`Self::message`] names both and the parameter.
+    #[must_use]
+    pub fn replaced(&self) -> Option<ReplacedValue> {
+        self.replaced.as_deref().copied()
+    }
+
     /// Whether this diagnostic is an error (fails a load).
     #[must_use]
     pub fn is_error(&self) -> bool {
         self.severity.is_error()
+    }
+}
+
+/// The derived text, but `replaced` is shown only on a finding that has it. The text of every other
+/// finding is so the same as without the field, and recorded import outcomes stay valid.
+impl fmt::Debug for Diagnostic {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self {
+            severity,
+            code,
+            message,
+            subject,
+            replaced,
+        } = self;
+        let mut text = f.debug_struct("Diagnostic");
+        text.field("severity", severity)
+            .field("code", code)
+            .field("message", message)
+            .field("subject", subject);
+        if let Some(replaced) = replaced {
+            text.field("replaced", replaced);
+        }
+        text.finish()
     }
 }
 
@@ -631,7 +674,7 @@ mod tests {
     macro_rules! pinned_diag_code_strings {
         ($($variant:ident => $string:literal,)+) => {
             /// Every `DiagCode` variant, derived from the same list as the exhaustive match.
-            const PINNED_CODES: &[DiagCode] = &[$(DiagCode::$variant,)+];
+            pub(crate) const PINNED_CODES: &[DiagCode] = &[$(DiagCode::$variant,)+];
 
             /// The pinned kebab-case string for `code` — the compile-time exhaustiveness guard.
             fn pinned_str(code: DiagCode) -> &'static str {

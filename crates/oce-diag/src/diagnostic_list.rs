@@ -31,7 +31,7 @@
 //!   of a read is bounded as its memory is: past the budget a finding costs a counter and
 //!   nothing else.
 //!
-//! What a list holds beside its text is one record per listed diagnostic (48 bytes on a 64-bit
+//! What a list holds beside its text is one record per listed diagnostic (56 bytes on a 64-bit
 //! target, in a vector that may hold twice as many as it lists) and the header of each
 //! allocation. A listed message is shrunk to its length, so the capacity a `format!` leaves
 //! behind, up to twice the length, is not held.

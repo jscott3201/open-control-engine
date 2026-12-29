@@ -70,9 +70,11 @@ pub(crate) const MAX_DELTA_U: f64 = 0.5;
 /// `minTruFalHol` is the minimum dwell time for either output state. If
 /// `period < 2*minTruFalHol`, the Buildings source emits a warning and uses
 /// `max(period, 2.02*minTruFalHol)` internally; the registry publishes that warning and this block
-/// uses the adjusted period. The block has one `Real` input `u` in the source-declared `[0, 1]`
-/// duty-ratio range and one `Boolean` output `y`. It is stateful and feeds through from `u` because
-/// a same-tick width change can reset the cycle and affect the held output.
+/// uses the adjusted period, which [`crate::used_parameter_value`] gives to the finding.
+///
+/// The block has one `Real` input `u` in the source-declared `[0, 1]` duty-ratio range and one
+/// `Boolean` output `y`. It is stateful and feeds through from `u` because a same-tick width change
+/// can reset the cycle and affect the held output.
 ///
 /// The block never panics for finite or non-finite direct-construction values. Validated models
 /// reject invalid bounded parameters before runtime; direct non-finite or invalid bounded
@@ -98,6 +100,15 @@ impl Default for LogicalVariablePulse {
 }
 
 impl LogicalVariablePulse {
+    /// The period that the block pulses with: the source's
+    /// `adjustedPeriod = max(period, minTruFalHol*2.02)`. The block and the finding about a short
+    /// `period` both take it from here.
+    pub(crate) fn adjusted_period(self, probe: Probe<'_>) -> f64 {
+        let period = effective_period(self.period);
+        let min_hold = effective_min_hold(self.min_true_false_hold);
+        period.max(probe.real(Expression::MinimumCyclePeriod, min_hold * 2.02))
+    }
+
     fn step(self, ctx: &Ctx<'_>, inputs: &[Value], region: &[u64]) -> VariablePulseStep {
         let first_tick = ctx.is_initial();
         let t = ctx.t();
@@ -117,7 +128,7 @@ impl LogicalVariablePulse {
             old_t0
         };
         let next_sampled_u = if width_changed { u } else { sampled_u };
-        let cycle_y = cycle_output(ctx, u, next_t0, adjusted_period(self, ctx.numeric));
+        let cycle_y = cycle_output(ctx, u, next_t0, self.adjusted_period(ctx.numeric));
 
         let (next_held, next_timer) = if first_tick {
             (cycle_y, 0.0)
@@ -245,12 +256,6 @@ fn cycle_output(ctx: &Ctx<'_>, u: f64, t0: Time, period: f64) -> bool {
         return false;
     }
     rounded_cycle_high_with_probe(t, t0, period, u, ctx.numeric)
-}
-
-fn adjusted_period(block: LogicalVariablePulse, probe: Probe<'_>) -> f64 {
-    let period = effective_period(block.period);
-    let min_hold = effective_min_hold(block.min_true_false_hold);
-    period.max(probe.real(Expression::MinimumCyclePeriod, min_hold * 2.02))
 }
 
 fn effective_period(period: f64) -> f64 {

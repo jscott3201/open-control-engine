@@ -503,25 +503,25 @@ fn a_parameter_change_gets_the_findings_a_load_of_the_same_values_gets() {
     };
     untried.extend(beside(PARAM_LIMITS));
     assert_eq!(untried, Vec::<String>::new());
-    // A row that the grid does not reach is seen. The class limits `deltaU` itself, so changes of
-    // it are accepted and refused, but none is refused for being above 1e305.
-    const PULSE: &str = "CDL.Logical.VariablePulse";
+    // A row that the grid does not reach is seen. The class limits `raisingSlewRate` itself, so
+    // changes of it are accepted and refused, but none is refused for being above 1e305.
+    const RAMP: &str = "CDL.Reals.Ramp";
     const PLANTED: &[ParamLimits] = &[ParamLimits::new(
-        PULSE,
+        RAMP,
         &[ParamRule::RealLessOrEqualConstant {
-            name: "deltaU",
+            name: "raisingSlewRate",
             max: 1e305,
         }],
-        &["minTruFalHol"],
+        &["Td"],
     )];
     assert_eq!(
         beside(PLANTED),
         [
             format!(
-                "{PULSE}: `deltaU` on block `{PULSE}` must be <= {}; got",
+                "{RAMP}: `raisingSlewRate` on block `{RAMP}` must be <= {}; got",
                 1e305
             ),
-            format!("{PULSE}: `minTruFalHol` is left out, so it is"),
+            format!("{RAMP}: `Td` is left out, so it is"),
         ]
     );
     assert!(

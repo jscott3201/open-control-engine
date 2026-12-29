@@ -7,6 +7,7 @@ use super::real_param;
 use crate::{
     Block, LogicalVariablePulse, ParamDefault, ParamRule, RegistryEntry,
     logical_variable_pulse::{MAX_DELTA_U, MIN_DELTA_U, MIN_VARIABLE_PULSE_TIME},
+    numeric::Probe,
 };
 
 const PERIOD_FALLBACK: f64 = 1.0;
@@ -52,10 +53,19 @@ pub(super) fn variable_pulse_min_tru_fal_hol(p: &ParamTable) -> f64 {
     0.01 * real_param(p, "period", PERIOD_FALLBACK)
 }
 
+/// The period that a `VariablePulse` built from `p` pulses with.
+pub(super) fn variable_pulse_used_period(p: &ParamTable) -> f64 {
+    built(p).adjusted_period(Probe::default())
+}
+
 fn make_variable_pulse(p: &ParamTable) -> Box<dyn Block> {
-    Box::new(LogicalVariablePulse {
+    Box::new(built(p))
+}
+
+fn built(p: &ParamTable) -> LogicalVariablePulse {
+    LogicalVariablePulse {
         period: real_param(p, "period", PERIOD_FALLBACK),
         delta_u: real_param(p, "deltaU", DELTA_U_DEFAULT),
         min_true_false_hold: real_param(p, "minTruFalHol", variable_pulse_min_tru_fal_hol(p)),
-    })
+    }
 }

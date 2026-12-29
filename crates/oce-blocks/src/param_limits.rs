@@ -60,6 +60,10 @@ impl ParamLimits {
 
 /// The limits in force, at most one row for each class.
 pub const PARAM_LIMITS: &[ParamLimits] = &[
+    // The class has the minimum that `VariablePulse.mo` declares for `minTruFalHol` as a rule of its
+    // own. The row holds the value `0.01 * period` to it where the model leaves the parameter out, so
+    // a `period` of zero or below is refused there (issue #1343).
+    ParamLimits::new("CDL.Logical.VariablePulse", &[], &["minTruFalHol"]),
     // The limits that `LimitSlewRate.mo` declares (issue #1338). `fallingSlewRate` needs no
     // judging where it is left out: it is then the raising rate with its sign changed, and so
     // inside its limit exactly where that one is.

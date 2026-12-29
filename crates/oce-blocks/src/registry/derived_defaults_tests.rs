@@ -46,7 +46,7 @@ fn the_table_covers_every_scalar_the_catalog_calls_derived() {
 #[test]
 fn each_value_is_what_its_published_formula_gives() {
     let real = Value::Real;
-    let cases: [(&str, &str, &str, Value, &str, f64); 10] = [
+    let cases: [(&str, &str, &str, Value, &str, f64); 12] = [
         (
             "CDL.Integers.Stage",
             "h",
@@ -70,6 +70,23 @@ fn each_value_is_what_its_published_formula_gives() {
             real(-4.0),
             "0.01 * period",
             0.01 * -4.0,
+        ),
+        // The source's `0.01*period`, one double above what `period / 100` gives for both.
+        (
+            "CDL.Logical.VariablePulse",
+            "minTruFalHol",
+            "period",
+            real(35.0),
+            "0.01 * period",
+            f64::from_bits(0x3fd6_6666_6666_6667),
+        ),
+        (
+            "CDL.Logical.VariablePulse",
+            "minTruFalHol",
+            "period",
+            real(70.0),
+            "0.01 * period",
+            f64::from_bits(0x3fe6_6666_6666_6667),
         ),
         (
             "CDL.Reals.LimitSlewRate",

@@ -237,12 +237,9 @@ fn check_noted(blk: &BlockInstance, rule: ParamRule, origins: &str, diags: &mut 
     check_rule(blk, rule, &mut found);
     for finding in found.iter() {
         diags.raise(|| {
-            Diagnostic::new(
-                finding.severity,
-                finding.code,
-                format!("{}{origins}", finding.message),
-            )
-            .with_subject(block_subject_of(blk))
+            let mut noted = finding.clone().with_subject(block_subject_of(blk));
+            noted.message.push_str(origins);
+            noted
         });
     }
 }

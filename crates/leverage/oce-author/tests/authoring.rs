@@ -96,6 +96,7 @@ mod text_round_trip;
 mod text_spans;
 mod unit_suffixes;
 mod validate_cost;
+mod variable_pulse_periods;
 mod wire_closed_shapes;
 mod wire_codes;
 mod wire_refusals;

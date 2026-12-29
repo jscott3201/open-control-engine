@@ -50,6 +50,7 @@ mod state_skipped_total_tests;
 mod state_tests;
 mod state_time_boundary_tests;
 mod time_table_edits_tests;
+mod variable_pulse_model_tests;
 mod watch_tests;
 
 #[path = "../../../oce-graph/tests/support/frame_schedule.rs"]

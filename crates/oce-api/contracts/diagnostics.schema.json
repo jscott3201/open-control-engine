@@ -37,12 +37,17 @@
     },
     "DiagnosticRecord": {
       "key": "DiagnosticKey",
-      "message": "display-only String"
+      "message": "display-only String",
+      "replaced": "None | ReplacedValue; excluded from equality and order"
     },
     "OperationFailure": {
       "diagnostics": "completed and terminal producer evidence",
       "error": "original OcError with std::error::Error source chain",
       "stage": "terminal DiagnosticStage"
+    },
+    "ReplacedValue": {
+      "given": "f64 that the model gives for a parameter, bit-exact",
+      "used": "f64 that the block runs on in its place, bit-exact; can be infinite"
     }
   }
 }
