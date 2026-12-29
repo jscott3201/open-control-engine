@@ -87,7 +87,8 @@ fn a_file_with_a_short_period_is_refused_although_the_document_written_from_it_l
         for sequence in authored(period, Some(0.04)) {
             let found = validate(&sequence);
             assert_eq!(codes(&found), at_the_period, "{period:e}");
-            let both = format!("got {period} < 0.08; the block runs on `period` = {used} instead");
+            let both =
+                format!("got {period} < 0.08; the block would run on `period` = {used} instead");
             assert!(found[0].detail.ends_with(&both), "{}", found[0].detail);
 
             let document = emit(&sequence, &EmitOptions::new()).expect("emits");

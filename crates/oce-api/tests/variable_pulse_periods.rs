@@ -190,7 +190,7 @@ fn a_file_with_a_short_period_loads_and_its_finding_holds_the_period_given_and_t
             found[0].message,
             format!(
                 "parameters `period` and `minTruFalHol` on block `CDL.Logical.VariablePulse` \
-                 should satisfy period >= 2*minTruFalHol; got {period} < 0.08; the block runs on \
+                 should satisfy period >= 2*minTruFalHol; got {period} < 0.08; the block would run on \
                  `period` = 0.0808 instead"
             )
         );
@@ -242,8 +242,6 @@ fn the_block_pulses_with_the_used_period_of_its_finding() {
     }
 }
 
-/// A hold time so long that 2.02 times it overflows. The finding of the load is the only notice of it
-/// before a run: `Checked` refuses the first frame, and `Reference` leaves the output off.
 #[test]
 fn a_hold_time_left_out_keeps_a_pulse_on_for_a_hundredth_of_the_period() {
     // The pulse itself ends within a billionth of a period, so what keeps the output on is the
@@ -259,6 +257,8 @@ fn a_hold_time_left_out_keeps_a_pulse_on_for_a_hundredth_of_the_period() {
     }
 }
 
+/// A hold time so long that 2.02 times it overflows. The finding of the load is the only notice of it
+/// before a run: `Checked` refuses the first frame, and `Reference` leaves the output off.
 #[test]
 fn a_used_period_that_overflows_is_infinite_in_the_finding() {
     let document = file(4.0, Some(f64::MAX));

@@ -74,7 +74,7 @@ fn a_value_worked_out_is_judged_like_the_same_value_given_and_says_where_it_come
              0.0000000000000000000000000000000000001; got -0.04",
             "warning: parameters `period` and `minTruFalHol` on block \
              `CDL.Logical.VariablePulse` should satisfy period >= 2*minTruFalHol; got -4 < -0.08; \
-             the block runs on `period` = 0.000000000000000000000000000000000000202 instead",
+             the block would run on `period` = 0.000000000000000000000000000000000000202 instead",
         ]
     );
     // Judged alike, whatever the rule kind, with the same severity and code.

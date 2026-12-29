@@ -1,7 +1,7 @@
 //! A replaced value keeps the bits of both numbers, and its equality is total.
 
 use super::ReplacedValue;
-use crate::{DiagCode, Diagnostic};
+use crate::{DiagCode, Diagnostic, Severity};
 
 #[test]
 fn both_values_read_back_bit_for_bit_and_in_their_places() {
@@ -53,14 +53,66 @@ fn the_debug_text_shows_numbers() {
     );
 }
 
+/// A finding without the replaced value, with the derived `Debug`: what the hand-written one must
+/// print for a finding that has none.
+mod derived {
+    use std::sync::Arc;
+
+    use crate::{DiagCode, Severity};
+
+    #[derive(Debug)]
+    #[expect(dead_code, reason = "the fields are read by the derived `Debug` only")]
+    pub struct Diagnostic {
+        pub severity: Severity,
+        pub code: DiagCode,
+        pub message: String,
+        pub subject: Option<Arc<str>>,
+    }
+}
+
 #[test]
-fn the_debug_text_of_a_finding_shows_replaced_values_only_where_it_has_them() {
-    let plain = Diagnostic::warning(DiagCode::ParameterOutOfRange, "short").with_subject("b");
-    let fields = "Diagnostic { severity: Warning, code: ParameterOutOfRange, message: \"short\", \
-                  subject: Some(\"b\")";
-    assert_eq!(format!("{plain:?}"), format!("{fields} }}"));
+fn the_debug_text_of_a_finding_without_replaced_values_is_the_derived_one() {
+    let texts = [
+        "",
+        "short",
+        "two\nlines\tand \"quotes\" \\ {braces} {{}}",
+        "nul \0, bell \x07, delete \x7f",
+        "\u{202e}right to left\u{200b}\u{feff}, e\u{301}, \u{1f321}",
+        "Diagnostic { replaced: None }",
+    ];
+    let subjects = texts.map(Some).into_iter().chain([None]);
+    let subjects: Vec<Option<&str>> = subjects.collect();
+    for severity in [Severity::Error, Severity::Warning, Severity::Info] {
+        for &code in crate::tests::PINNED_CODES {
+            for message in texts {
+                for &subject in &subjects {
+                    let mut finding = Diagnostic::new(severity, code, message);
+                    finding.subject = subject.map(Into::into);
+                    let derived = derived::Diagnostic {
+                        severity,
+                        code,
+                        message: message.to_owned(),
+                        subject: subject.map(Into::into),
+                    };
+                    assert_eq!(format!("{finding:?}"), format!("{derived:?}"));
+                    assert_eq!(format!("{finding:#?}"), format!("{derived:#?}"));
+                    let (finding, derived) = (Some(vec![(1, finding)]), Some(vec![(1, derived)]));
+                    assert_eq!(format!("{finding:?}"), format!("{derived:?}"));
+                    assert_eq!(format!("{finding:#?}"), format!("{derived:#?}"));
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_debug_text_of_a_finding_with_replaced_values_ends_with_them() {
+    let finding = Diagnostic::warning(DiagCode::ParameterOutOfRange, "short")
+        .with_subject("b")
+        .with_replaced(ReplacedValue::new(1.0, 2.5));
     assert_eq!(
-        format!("{:?}", plain.with_replaced(ReplacedValue::new(1.0, 2.5))),
-        format!("{fields}, replaced: ReplacedValue {{ given: 1.0, used: 2.5 }} }}")
+        format!("{finding:?}"),
+        "Diagnostic { severity: Warning, code: ParameterOutOfRange, message: \"short\", \
+         subject: Some(\"b\"), replaced: ReplacedValue { given: 1.0, used: 2.5 } }"
     );
 }

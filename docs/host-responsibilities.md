@@ -1128,23 +1128,28 @@ the findings that refused a load.
 ### From 0.14 to 0.15
 
 Version 0.15.0 changes how a host writes errors and reports (issues #1379 and #1387). Codes and causes
-(`source()`) are the same. Messages are the same, except for two:
+(`source()`) are the same. Messages are the same, except for three:
 
 - `OcError::ParamRange` says what a load would refuse, with the text of the first finding: `a load would
   refuse this value of '...': ...`. In 0.14 it named the declared range for every cause.
 - `oce_verify::VerifyError`, where the engine refuses the parameter edits of a scenario or of a mutant,
   speaks of all the edits and gives up to eight errors. In 0.14 it named one edit.
+- The warning about a `VariablePulse` with a [short period](#a-short-period-of-variablepulse) (issue #1343)
+  ends with the period that is used: ``...; the block would run on `period` = 0.0808 instead``. In 0.14 it
+  gave only the period that was entered. An authored file is refused with the same text.
 
 It also refuses more: `LimitSlewRate` with a rate of zero, of the wrong sign or too small
 ([limits](#parameter-values-the-engine-does-not-check-yet), issue #1338), and `PID` or `PIDWithReset`
 with one output limit on the wrong side of the default of the other
 ([below](#what-a-parameter-change-is-checked-against), issue #1369), and `VariablePulse` with a `period`
-of zero or below where `minTruFalHol` is left out
+of zero or below, or below about `1e-35` s, where `minTruFalHol` is left out
 ([below](#a-short-period-of-variablepulse), issue #1343). A document that loaded in 0.14
 can fail here with `parameter-out-of-range` or `non-finite-parameter`.
 
-The text of `{:?}` differs for these two, and for each error that has another field now or another name
-for one: the cases of the second table, `ImportError` and `ImportReport`.
+The text of `{:?}` differs for these three, and for each error that has another field now or another name
+for one: the cases of the second table, `ImportError` and `ImportReport`. The `Diagnostic` of the
+`VariablePulse` warning shows `replaced` there, with both periods, and every other `Diagnostic` reads as in
+0.14. A `DiagnosticRecord` always shows `replaced`, which is `None` for every other finding.
 
 | In 0.14 | In 0.15 |
 | --- | --- |
@@ -1416,15 +1421,18 @@ for finding in &report.warnings {
   hold the change back or keep the output off if it is too short. To settle the finding, raise `period` or
   lower `minTruFalHol`.
 - **The used period can be infinite**, where 2.02 times `minTruFalHol` is above the largest Real. The
-  finding is the notice of it before a run: Checked execution refuses the first frame, and in Reference
-  execution the output stays off.
+  finding is the notice of it before a run, except where `period` is itself at least `2 * minTruFalHol`,
+  which takes a `period` above `1.77e308` s: there is no finding then. Checked execution refuses the first
+  frame, and in Reference execution the output stays off.
 - **From `2 * minTruFalHol` to `2.02 * minTruFalHol`** the block uses `2.02 * minTruFalHol` as well, and
   there is no finding, as in the source. The difference is at most one hundredth of the period.
 - **An authored file** (`.oce` or its JSON form) with such values is refused with
   `parameter-out-of-range`. So a CXF document that loads can be refused as an authored file.
 
-`replaced()` is `None` for every other finding of this version. Later versions can use it for other
-classes, so read the block from `subject` and the parameter from the message.
+In 0.15 `period` of `VariablePulse` is the only parameter for which a finding gives a replaced value:
+`replaced()` has both numbers, `subject` names the block, and `replaced()` is `None` for every other
+finding. Do not read the parameter from the message, whose text can change. A field that names it follows
+([#1410](https://github.com/jscott3201/open-control-engine/issues/1410)).
 
 ## CXF point identities are the authored `@id`s
 

@@ -674,7 +674,7 @@ mod tests {
     macro_rules! pinned_diag_code_strings {
         ($($variant:ident => $string:literal,)+) => {
             /// Every `DiagCode` variant, derived from the same list as the exhaustive match.
-            const PINNED_CODES: &[DiagCode] = &[$(DiagCode::$variant,)+];
+            pub(crate) const PINNED_CODES: &[DiagCode] = &[$(DiagCode::$variant,)+];
 
             /// The pinned kebab-case string for `code` — the compile-time exhaustiveness guard.
             fn pinned_str(code: DiagCode) -> &'static str {

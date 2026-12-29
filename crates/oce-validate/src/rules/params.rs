@@ -506,9 +506,9 @@ pub(super) fn check_rule(blk: &BlockInstance, rule: ParamRule, diags: &mut Findi
                     )
                     .with_subject(block_subject_of(blk));
                     if let Some(used) = used_parameter_value(&blk.class_iri, left, &blk.params) {
-                        finding
-                            .message
-                            .push_str(&format!("; the block runs on `{left}` = {used} instead"));
+                        finding.message.push_str(&format!(
+                            "; the block would run on `{left}` = {used} instead"
+                        ));
                         finding = finding.with_replaced(ReplacedValue::new(left_value, used));
                     }
                     diags.push(finding);
