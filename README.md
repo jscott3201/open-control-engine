@@ -25,8 +25,8 @@ change. Move to Library v0.4.1 in the same step, and read its
 [host duties](https://github.com/jscott3201/open-control-library/blob/v0.4.1/docs/releases/v0.4.1-host-duties.md)
 first. Rebuild compiled schedules from source, start with fresh state, recapture
 replay records, rerun verification and add `"provided": []` to bind requests.
-The engine still accepts
-[some wrong parameter values](docs/host-responsibilities.md#parameter-values-the-engine-does-not-check-yet).
+Version 0.14 still accepts
+[some wrong parameter values](docs/host-responsibilities.md#parameter-values-that-are-checked-from-0150).
 APIs and formats can change before 1.0. Nothing is published to crates.io, and
 there is no release schedule or support commitment.
 

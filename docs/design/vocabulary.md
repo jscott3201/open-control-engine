@@ -287,6 +287,10 @@ a view is built. Rejected: carrying CXF-Core's `value` and `min` (unevaluated ex
 second copy that can drift from the rules the engine enforces). Why: the engine's rules are the
 truth an author is judged against.
 
+*(Amended 2026-12-29, issue #1399. The engine also enforces limits that are not in the catalog, so
+that they move no tag, content id or signature. A range is rendered from both lists, `catalog()` and
+`parameter_limits()`, and a line of the second ends in `(not part of the catalog tag)`.)*
+
 **9. The Documentation HTML is not ingested in v1.** Readers get the links. Rejected: an
 HTML-to-text pass (lossy, images and `modelica://` links, and agent text must be plain). Why: a
 curated summary, where one helps, is v2 work and reviewable as text.

@@ -259,7 +259,7 @@ fn every_value_rule_of_every_class_reaches_a_parameter_of_that_class() {
     // listed twice. (176 before issue #773: `MatrixGain`'s four bounds on `nin`/`nout` and their
     // product.) 11 are of the limits beside it (issue #1399): seven one-parameter bounds and two
     // worked-out values listed twice.
-    assert_eq!((classes, ranged, lines), (55, 105, 181));
+    assert_eq!((classes, ranged, lines), (54, 105, 181));
 }
 
 #[test]

@@ -238,7 +238,12 @@ instance stays authoritative. Its relationship to the primary facade is classifi
 [product contract](product-contract.md), and its contracts are described in
 [facade contracts](facade-contracts.md).
 
-The same module exports the serialization and identity helpers:
+`oce_api::parameter_limits()` returns the limits that a load and a parameter change enforce beside
+those rules, such as `h >= 0` of `CDL.Reals.Greater`: one `ParameterLimits` for each class that has
+any, in the same `CatalogRule` form. They are in no catalog entry, so they are not in the JSON or the
+content tag below. `oce catalog` shows both lists.
+
+The catalog module exports the serialization and identity helpers:
 
 - `catalog_to_json` writes any catalog projection as canonical compact JSON (schema revision
   `CATALOG_SCHEMA_REVISION`).

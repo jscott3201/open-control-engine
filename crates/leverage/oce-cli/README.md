@@ -107,8 +107,8 @@ links:
 ```
 
 Under each parameter and port: its description, then the declared `unit` and `quantity` where
-the CDL source declares one, then (parameters only) `range:` with the catalog's value rules
-joined by `; `. A section with nothing in it prints `(none)`. Lines are never wrapped.
+the CDL source declares one, then (parameters only) `range:` with the limits that a load enforces
+on the value, joined by `; `. A section with nothing in it prints `(none)`. Lines are never wrapped.
 
 **Warning findings.** Every finding of `validate` is an error but one: stage 2 reports the
 engine's `stage-zero-hold` (a `CDL.Integers.Stage` at `holdDuration = 0`, which CDL admits, whose
@@ -886,16 +886,18 @@ from the facade's catalog; the meanings come from the block vocabulary
   source declares, in Modelica spelling (`s`, `K`, `1`; `Time`). `unit` and `quantity` are `""`
   where the source declares none, which is most ports. A port's text is its connector's: `u_1`,
   `u_2` and `u_3` of a `MultiSum` all carry the vector connector `u`'s.
-- **`range`** is a list of strings, one per catalog rule that constrains the parameter's value,
+- **`range`** is a list of strings, one per limit that a load enforces on the parameter's value,
   `[]` when there is none: a bound (`Ti >= 1e-13`), a relation, listed for both parameters
   (`uLow <= uHigh`), a relation the engine only warns about (`uLow == uHigh warns`; `validate`
   reports every such warning as an error) and an element bound (`1 <= extract_<i> <= nin`). It
-  is rendered from the catalog's rules on every run, never read from the vocabulary's data, so
-  it cannot drift from the rules that a load enforces. A load also enforces limits that are not
-  catalog rules, and `range` does not show those yet
-  ([#1399](https://github.com/jscott3201/open-control-engine/issues/1399)): today the three of
-  `CDL.Reals.LimitSlewRate`, which its `notes` give. Ports have no `range`: the catalog has no rule
-  about a port's value.
+  is rendered from the engine's own rules on every run, never read from the vocabulary's data, so
+  it cannot drift from the rules that a load enforces. Ports have no `range`: the engine has no
+  rule about a port's value.
+- **`(not part of the catalog tag)`** ends a line of `range` about a limit that a load enforces
+  beside the catalog's rules: `h >= 0.0 (not part of the catalog tag)`. Two engines with the same
+  catalog tag can differ in these limits, so compare the lines too where that matters. Such a line
+  can also be about a parameter that is left out: `Td left out is checked as raisingSlewRate * 10.0`,
+  with the same end. It is listed for `Td` and for `raisingSlewRate`, which is the value to correct.
 - **`notes`** are the curated notes: `kind` is `convention`, `pitfall`, `port-order`, `loop` or
   `units`; `subject` names a parameter or connector, or is `""` for the class; `text` is the
   note. A note's `evidence` (where the claim comes from) is for reviewers and is **never

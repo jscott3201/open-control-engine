@@ -1139,12 +1139,14 @@ Version 0.15.0 changes how a host writes errors and reports (issues #1379 and #1
   gave only the period that was entered. An authored file is refused with the same text.
 
 It also refuses more: `LimitSlewRate` with a rate of zero, of the wrong sign or too small
-([limits](#parameter-values-the-engine-does-not-check-yet), issue #1338), and `PID` or `PIDWithReset`
+([limits](#parameter-values-that-are-checked-from-0150), issue #1338), and `PID` or `PIDWithReset`
 with one output limit on the wrong side of the default of the other
 ([below](#what-a-parameter-change-is-checked-against), issue #1369), and `VariablePulse` with a `period`
 of zero or below, or below about `1e-35` s, where `minTruFalHol` is left out
-([below](#a-short-period-of-variablepulse), issue #1343). A document that loaded in 0.14
-can fail here with `parameter-out-of-range` or `non-finite-parameter`.
+([below](#a-short-period-of-variablepulse), issue #1343), and `Greater`, `GreaterThreshold`, `Less` and
+`LessThreshold` with a hysteresis `h` below 0 ([limits](#parameter-values-that-are-checked-from-0150),
+issue #1344). A document that loaded in 0.14 can fail here with `parameter-out-of-range` or
+`non-finite-parameter`.
 
 The text of `{:?}` differs for these three, and for each error that has another field now or another name
 for one: the cases of the second table, `ImportError` and `ImportReport`. The `Diagnostic` of the
@@ -1369,25 +1371,26 @@ requests on aliases of one driver. Rebuild old rows from source on migration and
 them on every load, even at equal computation IDs. An imported graph whose export would
 lose a captured endpoint fails with `io-identity-loss` and supplies no partial document.
 
-## Parameter values the engine does not check yet
+## Parameter values that are checked from 0.15.0
 
-The engine accepts the wrong values below without a message. The Modelica classes behind these
-blocks do not allow them. Engine 0.15.0 is planned to refuse them, at load and at a parameter change.
-Until then, check them yourself before you load a model and before each parameter change:
+Up to 0.14 the engine accepted the wrong values below without a message. The Modelica classes behind
+these blocks do not allow them. From 0.15.0 it refuses them with `parameter-out-of-range`, at a load and at
+a parameter change; a refused change leaves the engine as it was. With an engine before 0.15.0, check them
+yourself before you load a model and before each parameter change, also where a site enters the value.
+`oce_api::parameter_limits()` and `oce catalog` list these limits.
 
-| Class | Require | What the engine does with another value |
-| --- | --- | --- |
-| `CDL.Reals.Greater`, `GreaterThreshold`, `Less` and `LessThreshold` | `h >= 0` | It runs a negative hysteresis as 0, so the output switches at every crossing, without a dead band ([#1344](https://github.com/jscott3201/open-control-engine/issues/1344)). |
+The hysteresis `h` of `CDL.Reals.Greater`, `GreaterThreshold`, `Less` and `LessThreshold` must be at least
+0 ([#1344](https://github.com/jscott3201/open-control-engine/issues/1344)). Up to 0.14 a negative `h` ran
+as 0, so the output switched at every crossing, without a dead band. Where that is what you want, write
+`h = 0`: the output is the same. `-0.0` is allowed and runs as 0.
 
-A value that a site enters needs the same check as one in the document.
-
-From 0.15.0 the engine checks `CDL.Reals.LimitSlewRate` itself
-([#1338](https://github.com/jscott3201/open-control-engine/issues/1338)), at a load and at a parameter
-change: `raisingSlewRate` is at least `1e-37`, `fallingSlewRate` at most `-1e-37` and `Td` at least `1e-15` s.
+The rates and the time constant of `CDL.Reals.LimitSlewRate` have limits
+([#1338](https://github.com/jscott3201/open-control-engine/issues/1338)):
+`raisingSlewRate` is at least `1e-37`, `fallingSlewRate` at most `-1e-37` and `Td` at least `1e-15` s.
 A `Td` that is left out is ten times `raisingSlewRate` and must be inside its limit too. Up to 0.14 a
 rising rate of zero or below ran as `1e-13`, so the output practically stood still when it should rise.
 
-From 0.15.0 it also checks the hold time of `CDL.Logical.VariablePulse` where the model leaves
+The engine also checks the hold time of `CDL.Logical.VariablePulse` where the model leaves
 `minTruFalHol` out ([#1343](https://github.com/jscott3201/open-control-engine/issues/1343)). The value is
 then `0.01 * period` and must be at least `1e-37` s, so a `period` of zero or below is refused at a load
 and at a parameter change. Up to 0.14 such a block stayed off while `u` was 0 or below and was on almost
