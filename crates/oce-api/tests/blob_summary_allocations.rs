@@ -188,66 +188,77 @@ fn a_summary_of_a_blob_at_the_state_budget_holds_the_state_the_decoder_allocates
     assert_eq!(info.bytes_current, 0);
 }
 
-#[test]
-fn a_summary_of_blobs_at_and_past_the_constructed_budget_holds_what_the_decoder_holds() {
-    // Blobs whose shape-valid blocks hold the budget (issue #700; issue #772 refuses the lone
-    // table corner cells that once sized megabytes from one parameter name, see the case below).
-    // The verdict is the decoder's, so the summary constructs the blocks, holds them to the
-    // budget and frees them: its peak is the decoder's, bounded by the budget.
-    let budget = 8 * MAX_CONSTRUCTED_WORDS as u64;
-    let at_budget = sums_then_table(&AT_BUDGET_SUMS, false).to_bytes();
-    let past = sums_then_table(&AT_BUDGET_SUMS, true).to_bytes();
-    for (what, bytes, verdict, lists_bytes) in [
-        (
-            "at the constructed budget",
-            &at_budget,
-            None,
-            LISTS_AT_BUDGET,
-        ),
-        (
-            "past the constructed budget",
-            &past,
-            Some(expected!(BlobError::ConstructedTooLarge {
-                block: 4,
-                requested: MAX_CONSTRUCTED_WORDS as u64 + 4,
-            })),
-            LISTS_PAST_BUDGET,
-        ),
-    ] {
-        let (_, _, refusal) = core_cost_is_the_decoders_then_the_lists(bytes, what);
-        match verdict {
-            Some(ref verdict) => assert_eq!(&refusal, verdict, "{what}"),
-            None => assert_eq!(refusal, None, "{what}"),
-        }
-        let (_, decoder_peak) = decoder_cost(bytes);
-        let mut lists = (0, 0);
-        let info = measure(|| lists = lists_cost(&inspect(bytes).unwrap()));
-        assert_eq!(lists.1, lists_bytes, "{what}: the lists");
-        assert_eq!(info.bytes_max, decoder_peak, "{what}");
-        assert!(
-            info.bytes_max >= budget - 64,
-            "{what}: the tables were held"
-        );
-        assert!(
-            info.bytes_max <= budget + 64 + 64 * bytes.len() as u64,
-            "{what}: peak {} bytes against a budget of {budget}",
-            info.bytes_max
-        );
-        // Nothing of it outlives the call.
-        assert_eq!(info.bytes_current, 0, "{what}");
-        facade_peak_is_within_the_decoders_or_the_result_bound(bytes, what);
-        let summary = inspect_blob(bytes).unwrap();
-        match verdict {
-            Some(verdict) => assert_eq!(summary.decode_refusal, verdict, "{what}: the facade"),
-            None => assert_eq!(summary.decode_refusal, None, "{what}: the facade"),
-        }
-    }
-}
+// Blobs whose shape-valid blocks hold the budget (issue #700; issue #772 refuses the lone table
+// corner cells that once sized megabytes from one parameter name, see the case below). The verdict
+// is the decoder's, so the summary constructs the blocks, holds them to the budget and frees them:
+// its peak is the decoder's, bounded by the budget. Each blob is 30 MB, and a test of it reads it
+// up to five times, so each blob and each reader has a test of its own (issue #1461).
 
 /// The bytes the summary's lists hold for the at-budget sums (classes, instances, one input).
 const LISTS_AT_BUDGET: u64 = 120;
 /// The same with the crossing table, refused.
 const LISTS_PAST_BUDGET: u64 = 164;
+
+fn at_the_constructed_budget() -> Vec<u8> {
+    sums_then_table(&AT_BUDGET_SUMS, false).to_bytes()
+}
+
+fn past_the_constructed_budget() -> (Vec<u8>, Expected<BlobError>) {
+    let refusal = expected!(BlobError::ConstructedTooLarge {
+        block: 4,
+        requested: MAX_CONSTRUCTED_WORDS as u64 + 4,
+    });
+    (sums_then_table(&AT_BUDGET_SUMS, true).to_bytes(), refusal)
+}
+
+/// The core reader's peak for `bytes`, whose blocks hold the constructed budget, is the decoder's,
+/// and its lists hold `lists_bytes`. Returns the summary's verdict.
+fn core_holds_the_budget_and_no_more(bytes: &[u8], lists_bytes: u64) -> Option<BlobError> {
+    let budget = 8 * MAX_CONSTRUCTED_WORDS as u64;
+    let (_, _, refusal) = core_cost_is_the_decoders_then_the_lists(bytes, "the budget");
+    let (_, decoder_peak) = decoder_cost(bytes);
+    let mut lists = (0, 0);
+    let info = measure(|| lists = lists_cost(&inspect(bytes).unwrap()));
+    assert_eq!(lists.1, lists_bytes, "the lists");
+    assert_eq!(info.bytes_max, decoder_peak);
+    assert!(info.bytes_max >= budget - 64, "the tables were held");
+    assert!(
+        info.bytes_max <= budget + 64 + 64 * bytes.len() as u64,
+        "peak {} bytes against a budget of {budget}",
+        info.bytes_max
+    );
+    // Nothing of it outlives the call.
+    assert_eq!(info.bytes_current, 0);
+    refusal
+}
+
+#[test]
+fn a_summary_of_a_blob_at_the_constructed_budget_holds_what_the_decoder_holds() {
+    let bytes = at_the_constructed_budget();
+    let refusal = core_holds_the_budget_and_no_more(&bytes, LISTS_AT_BUDGET);
+    assert_eq!(refusal, None);
+}
+
+#[test]
+fn a_summary_of_a_blob_past_the_constructed_budget_holds_what_the_decoder_holds() {
+    let (bytes, verdict) = past_the_constructed_budget();
+    let refusal = core_holds_the_budget_and_no_more(&bytes, LISTS_PAST_BUDGET);
+    assert_eq!(refusal, verdict);
+}
+
+#[test]
+fn the_facade_summary_of_a_blob_at_the_constructed_budget_stays_within_its_bound() {
+    let bytes = at_the_constructed_budget();
+    facade_peak_is_within_the_decoders_or_the_result_bound(&bytes, "at the budget");
+    assert_eq!(inspect_blob(&bytes).unwrap().decode_refusal, None);
+}
+
+#[test]
+fn the_facade_summary_of_a_blob_past_the_constructed_budget_stays_within_its_bound() {
+    let (bytes, verdict) = past_the_constructed_budget();
+    facade_peak_is_within_the_decoders_or_the_result_bound(&bytes, "past the budget");
+    assert_eq!(inspect_blob(&bytes).unwrap().decode_refusal, verdict);
+}
 
 #[test]
 fn a_summary_of_lone_table_corners_is_refused_before_any_table_is_built() {
