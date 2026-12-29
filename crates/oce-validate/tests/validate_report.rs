@@ -1,5 +1,5 @@
-//! [`ValidateReport`], the result of the seven calls that can warn (issue #1392): the compiler says
-//! so when a host drops one, and it holds every finding of the call, in the pinned order.
+//! [`ValidateReport`], the result of the seven calls that can warn (issue #1392): the compiler warns
+//! about one that is not used after `?`, and it holds every finding of the call, in the pinned order.
 
 // Each `drops_…` below compiles only while the lint fires on its dropped report: an `#[expect]`
 // that nothing meets is an error here.
@@ -224,6 +224,24 @@ fn each_call_on_one_block_reports_its_warning() {
     // This call has no name for the block.
     let report = validate_block_parameters(HYSTERESIS, &block.params).unwrap();
     assert_eq!(report.warnings, [equal_bounds_warning("block#0")]);
+}
+
+/// `validate_model_parameters` takes a shorter way when there are fewer than two findings to order.
+#[test]
+fn a_model_with_one_finding_about_its_parameters_reports_it() {
+    let mut model = advised();
+    model.blocks.remove(1);
+    let report = validate_model_parameters(&model, |_| None).unwrap();
+    assert_eq!(report.warnings, [equal_bounds_warning("urn:b")]);
+
+    // The same way refuses: `uLow` above `uHigh` is an error.
+    model.blocks[0].params = table([("uLow", Value::Real(2.0)), ("uHigh", Value::Real(1.0))]);
+    let refused = validate_model_parameters(&model, |_| None).unwrap_err();
+    let [error] = refused.diagnostics.as_slice() else {
+        panic!("one error, got {refused:?}");
+    };
+    assert!(error.is_error());
+    assert_eq!(error.subject.as_deref(), Some("urn:b"));
 }
 
 #[test]

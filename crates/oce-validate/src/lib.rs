@@ -92,8 +92,9 @@
 //!   graph), validate, then the label budget, concatenating the warning streams. Any failure
 //!   leaves all attributes unchanged. `oce-api` runs the same three passes one at a time.
 //!
-//! Each call that can warn returns a [`ValidateReport`], and the compiler says so when a host drops
-//! one (issue #1392). A single block's parameters have calls of their own, which return the same
+//! Each call that can warn returns a [`ValidateReport`]. The compiler warns about one that is not
+//! used, as in `validate(&model)?;`, and a host can still discard it on purpose with `let _ =` (issue
+//! #1392). A single block's parameters have calls of their own, which return the same
 //! report.
 //!
 //! The deep gate is implemented against hand-built and CXF-resolved graphs. Attribute extraction

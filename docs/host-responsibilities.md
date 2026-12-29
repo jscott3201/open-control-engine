@@ -1180,7 +1180,7 @@ message, and every other `Diagnostic` reads as in 0.14. A `DiagnosticRecord` alw
 | `oce_api::engineering::IoError { kind, field }` | `IoError { kind, field, .. }`, and `..` in `RecordError`, `IoFault`, `RecordFault`, `NumericRefusal` and `oce_bind::Error` |
 | `IoError { kind, field }`, built by the host's code | `IoError::new(kind, field)`, and `oce_api::semantic::RecordError::new` in the same way |
 | `engine.resume()?;` | `let _ = engine.resume()?;`, or better, [read the report](#read-each-report) |
-| `for warning in oce_validate::validate(&model)?`, and the same for `unify_attributes`, `unify_and_validate` and the four calls of `oce_validate` that check parameters | `for warning in oce_validate::validate(&model)?.warnings` (issue #1392) |
+| `for warning in oce_validate::validate(&model)?`, and the same for `validate_block_parameters`, `unify_attributes` and `unify_and_validate` | `for warning in oce_validate::validate(&model)?.warnings` (issue #1392) |
 | `OcError::UnknownPoint("a".into())` in a test | a real error, from an engine that refuses |
 | `StoreError::Backend(text)` in a storage adapter | `StoreError::Backend { detail: text }` |
 | `source` in `oce_author::ImportError` and `ImportReport` | `form`: it is the form of the document, not a cause |

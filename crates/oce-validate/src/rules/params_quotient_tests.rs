@@ -40,7 +40,7 @@ fn values(member: &str, td: Option<f64>, nd: Option<f64>) -> Values {
 /// Every finding, warnings included.
 fn findings(class: &str, values: Values) -> Vec<Diagnostic> {
     let checked = validate_block_parameters(class, &ParamTable { values });
-    checked.unwrap_or_else(|error| error.diagnostics)
+    checked.map_or_else(|error| error.diagnostics, |report| report.warnings)
 }
 
 fn texts(findings: &[Diagnostic]) -> Vec<&str> {
