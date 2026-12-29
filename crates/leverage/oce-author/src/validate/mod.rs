@@ -74,7 +74,8 @@ mod codes {
     pub const PARAMETER_KIND_MISMATCH: &str = "parameter-kind-mismatch";
     /// A value breaks a catalog rule, widths included (the engine's code).
     pub const PARAMETER_OUT_OF_RANGE: &str = "parameter-out-of-range";
-    /// A Real value is NaN or infinite (the engine's code).
+    /// A Real value, or one that a block works out from it or runs on in its place, is NaN or
+    /// infinite (the engine's code).
     pub const NON_FINITE_PARAMETER: &str = "non-finite-parameter";
     /// A text-form unit suffix the parameter it is written on cannot take: one that does not
     /// reduce to the block parameter's declared unit (`delayTime = 5 K`), a scaled one (`1 h`)

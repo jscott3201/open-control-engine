@@ -534,7 +534,10 @@ pub(crate) const STAGE_ONE_MEANINGS: &[(&str, &str)] = &[
         "parameter-out-of-range",
         "a value breaks a catalog rule, widths included",
     ),
-    ("non-finite-parameter", "a Real value is NaN or infinite"),
+    (
+        "non-finite-parameter",
+        "a Real value, or one that a block works out from it or runs on in its place, is NaN or infinite",
+    ),
     (
         "unit-suffix-mismatch",
         "a unit suffix that is not the parameter's declared unit, a scaled one where none is declared, or one that disagrees with its value",
