@@ -11,7 +11,7 @@ It is a leverage crate: it depends on `oce-api` only, loads no engine and is not
 **not engine behaviour**. Nothing on the load path, the emitter, the compiled-schedule blob, the
 content id or a class signature hash reads it, and `oce-api`'s catalog is unchanged by it. It never
 copies what the engine owns: port names and kinds, parameter types, defaults and ranges come from
-`oce_api::catalog()`, `class_metadata()` and `class_ports()` when a view is built.
+`oce_api::catalog()`, `parameter_limits()`, `class_metadata()` and `class_ports()` when a view is built.
 
 ```rust
 let delay = oce_vocab::class_vocab("CDL.Logical.TrueDelay").expect("an authorable class");
@@ -216,8 +216,8 @@ These are engine frame observations, not continuous-time simulations.
 The pinned `GreaterThreshold` and `LessThreshold` declarations require
 nonnegative `h` and enable hysteresis at `h >= 1e-10`. The engine enables
 it for any positive `h`: at `5e-11`, returning to the threshold after a
-true frame keeps the output true. It accepts negative `h` and uses the
-memoryless comparison. Use zero to request that behavior within the pin.
+true frame keeps the output true. A load refuses a negative `h`, which the
+declared `final min=0` excludes. Zero, of either sign, gives the memoryless comparison.
 
 The [Routing cases](tests/vocabulary/engine_agreement/routing.rs) distinguish
 configuration errors from runtime warnings for Boolean, Integer and Real signals.
@@ -264,7 +264,7 @@ class joined with it (`ClassVocab`):
 | `links` | derived from the class path and the pinned Buildings commit |
 | `connectors`: name, side, dims, description, unit, quantity | the two files; `origin` says which supplied the description |
 | `parameters`: the same, plus `catalog` (type, default, settable) | the two files and `class_metadata()` |
-| `parameters[].range` | rendered from `oce_api::catalog()`'s rules, never stored (below) |
+| `parameters[].range` | rendered from the rules of `oce_api::catalog()` and of `oce_api::parameter_limits()`, never stored (below) |
 | `notes` | `curated.json` |
 
 `links.pinned_source` is the class's Modelica source on GitHub at the pinned commit.
@@ -278,9 +278,10 @@ files break a rule panics on the first `vocabulary()` call; the tests prove they
 
 ## Ranges
 
-A parameter's range is **rendered from the catalog's rules every time a view is built**
-(`parameter_range(rules, name)`, `ParameterVocab::range`); neither data file holds a bound. It is
-one line of plain text per rule that constrains the parameter's *value*, in the rules' order:
+A parameter's range is **rendered from the engine's rules every time a view is built**
+(`parameter_range(class_path, name)`, `ParameterVocab::range`); neither data file holds a bound. It is
+one line of plain text per rule that constrains the parameter's *value*. The rules of
+`oce_api::catalog()` come first, then those of `oce_api::parameter_limits()`, each in its own order:
 
 | Rule kind | Line | Listed for |
 | --- | --- | --- |
@@ -292,6 +293,10 @@ one line of plain text per rule that constrains the parameter's *value*, in the 
 | `RealEqualWarning`, `RealLessOrEqualWarning`, `RealGreaterOrEqualScaledWarning` | `uLow == uHigh warns`, `debounce > feedbackDelay warns`, `period < 2.0 * minTruFalHol warns` | both |
 | `IntegerArrayElementsInRange` | `1 <= extract_<i> <= nin` | the array |
 | `BooleanArrayTrueCountEquals` | `the number of true msk_<i> == nout` | the array and the count |
+| a worked-out value of `parameter_limits()` | `Td left out is checked as raisingSlewRate * 10.0` | the parameter and the one that its value comes from |
+
+A load enforces both lists alike, but the catalog tag covers only the first. Each line of the second
+therefore ends in `(not part of the catalog tag)`, the constant `NOT_IN_CATALOG_TAG`.
 
 A `warns` line names the case the engine warns about and still loads; the authoring validator
 reports every such warning as an error (only `stage-zero-hold`, which no rule raises, stays advice
@@ -299,15 +304,35 @@ there; issue #879). A Real bound is spelled as Rust prints the `f64`, which
 reads back to the same bits. The twelve rule kinds about a value's type (`Required`, `Boolean`,
 `Real`, `EnumMembers`), an array's shape (`IntegerArrayElements`, `RealArrayElements`,
 `BooleanArrayElements`, `RealMatrixElements`, `TimeTableMatrix`, `TimeTableOffset`) and port
-structure (`Structural`, `StructuralArrayElements`) render nothing: the type, the default, the
-template name (`k_<i>`) and the resolved ports say that. Ports have no range: the catalog has no
-rule about a port's value.
+structure (`Structural`, `StructuralArrayElements`) render nothing. The type, the default, the
+template name (`k_<i>`) and the resolved ports show most of what they ask for. Ports have no range:
+the catalog has no rule about a port's value.
+
+**So no line does not mean that a load accepts every value.** These checks refuse a value and give no
+line:
+
+- its type: a value that cannot be read or is of another type, an unknown enumeration member, an Integer
+  above 2^53 in magnitude on a Real parameter;
+- a value that is not finite, given or worked out (`RealFinite` and `RealFiniteGreaterThan` do give a
+  line);
+- the shape of an array or a matrix: an element outside its length, a cell left out, too many
+  cells, or a time table of one column;
+- the cells of a time table: times that decrease or do not fit `timeScale`, `period` or
+  `extrapolation`; in an Integer or Boolean table also a first time other than 0, and an output cell
+  that is no Integer, or no 0 or 1;
+- the start in Checked execution, which is the default: a `MultiMax` or `MultiMin` with `nin` 0, and
+  values from which a block works out a start state that is not finite;
+- the size of the whole model, which a large array or table can exceed.
+
+The warning `stage-zero-hold`, about a `holdDuration` of 0, gives no line either.
 
 Every `CatalogRule` is named in one total `match`, so a new rule kind does not compile until it
 is rendered or listed with the twelve. `tests/vocabulary/ranges.rs` pins one catalog example per
 kind and checks every kind of line against the engine at its boundary: `class_ports` accepts the
 bound and refuses the next `f64` past it, and a load warns exactly where a `warns` line says.
-99 of the 187 parameters have a range.
+It also pins refusals that give no line, a time table with decreasing times among them.
+105 of the 187 parameters have a range. `oce-cli`'s `tests/enforced_limits.rs` holds every row of
+`parameter_limits()` to a load.
 
 ## Unit scale factors
 

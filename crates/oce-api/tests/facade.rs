@@ -74,6 +74,7 @@ mod checked_corpus;
 mod checked_execution;
 mod class_ports;
 mod class_ports_import;
+mod comparison_hysteresis;
 mod compatibility;
 mod composite_import;
 mod composition_identity;

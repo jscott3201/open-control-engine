@@ -4,7 +4,8 @@
 //! one-line description and each parameter's type, default and settable flag from
 //! `oce_api::class_metadata()` when it is built, and takes only meanings, declared units and
 //! quantities, links and notes from the vocabulary (design note decisions 8 and 10). A
-//! parameter's range is rendered from the catalog's rules the same way ([`crate::parameter_range`]).
+//! parameter's range is rendered the same way, from the catalog's rules and the limits that a load
+//! enforces beside them ([`crate::parameter_range`]).
 
 use oce_api::ClassParameter;
 
@@ -92,9 +93,11 @@ pub struct ParameterVocab<'a> {
     pub unit: &'a str,
     /// The declared Modelica quantity, or `""`.
     pub quantity: &'a str,
-    /// The constraints the catalog's rules place on the value, one line each, in rule order
-    /// (`uLow <= uHigh`, `uLow == uHigh warns`); empty when there is none. Rendered from
-    /// `oce_api::catalog()` when the view is built ([`crate::parameter_range`]), never stored.
+    /// The bounds and relations that a load enforces on the value, one line each, in rule order
+    /// (`uLow <= uHigh`, `uLow == uHigh warns`); empty when there is none. A load can refuse a value
+    /// without a line, for its type, an array's shape or the cells of a time table, for example:
+    /// [`crate::parameter_range`] lists these checks. Rendered from `oce_api::catalog()` and
+    /// `oce_api::parameter_limits()` when the view is built, never stored.
     pub range: Vec<String>,
 }
 

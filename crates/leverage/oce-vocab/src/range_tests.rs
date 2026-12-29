@@ -4,10 +4,10 @@
 
 use oce_api::{CatalogPortKind, CatalogRule, CatalogValueKind};
 
-use super::parameter_range;
+use super::{parameter_range, range_lines};
 
 fn range(rule: CatalogRule, parameter: &str) -> Vec<String> {
-    parameter_range(&[rule], parameter)
+    range_lines(&[rule], &[], &[], parameter)
 }
 
 fn one(text: &str) -> Vec<String> {
@@ -240,15 +240,15 @@ fn lines_keep_rule_order_and_real_bounds_read_back_to_the_same_bits() {
         },
     ];
     assert_eq!(
-        parameter_range(&rules, "p"),
+        range_lines(&rules, &[], &[], "p"),
         ["p >= 1e-13", "p <= q", "p == q warns"]
     );
     assert_eq!(
-        parameter_range(&rules, "q"),
+        range_lines(&rules, &[], &[], "q"),
         ["q <= 1.0", "p <= q", "p == q warns"]
     );
-    assert!(parameter_range(&rules, "r").is_empty());
-    assert!(parameter_range(&[], "p").is_empty());
+    assert!(range_lines(&rules, &[], &[], "r").is_empty());
+    assert!(range_lines(&[], &[], &[], "p").is_empty());
 
     // The spelling of a Real bound is exact: it parses back to the bits the rule holds.
     for bound in [
@@ -297,4 +297,72 @@ fn lines_keep_rule_order_and_real_bounds_read_back_to_the_same_bits() {
         ),
         one("p >= NaN")
     );
+}
+
+#[test]
+fn a_limit_beside_the_catalogs_rules_comes_after_them_and_says_that_the_tag_does_not_cover_it() {
+    let rules = [CatalogRule::RealGreaterThan {
+        name: "p",
+        min: 0.0,
+    }];
+    let limits = [
+        CatalogRule::RealGreaterOrEqual {
+            name: "p",
+            min: 1e-15,
+        },
+        CatalogRule::RealLessOrEqual {
+            lower: "p",
+            upper: "q",
+        },
+        CatalogRule::Real { name: "p" },
+    ];
+    let lines = |parameter| range_lines(&rules, &limits, &[], parameter);
+    assert_eq!(
+        lines("p"),
+        [
+            "p > 0.0",
+            "p >= 1e-15 (not part of the catalog tag)",
+            "p <= q (not part of the catalog tag)",
+        ]
+    );
+    assert_eq!(lines("q"), ["p <= q (not part of the catalog tag)"]);
+    assert!(lines("r").is_empty());
+    // The same rule in the catalog's own list has no mark.
+    assert_eq!(
+        range_lines(&limits, &[], &[], "p"),
+        ["p >= 1e-15", "p <= q"]
+    );
+}
+
+#[test]
+fn a_worked_out_value_is_listed_for_the_parameter_left_out_and_for_the_one_it_comes_from() {
+    let row = oce_api::parameter_limits()
+        .iter()
+        .find(|row| row.class_path == "CDL.Logical.VariablePulse")
+        .expect("the pulse has a row");
+    let lines = |parameter| range_lines(&[], &[], &row.worked_out, parameter);
+    let line =
+        one("minTruFalHol left out is checked as 0.01 * period (not part of the catalog tag)");
+    assert_eq!(lines("minTruFalHol"), line);
+    assert_eq!(lines("period"), line);
+    assert!(lines("deltaU").is_empty());
+}
+
+#[test]
+fn a_class_or_a_parameter_that_the_catalog_does_not_have_has_no_range() {
+    assert!(!parameter_range("CDL.Reals.Greater", "h").is_empty());
+    for (class_path, parameter) in [
+        ("CDL.Reals.Greater", "junk"),
+        ("CDL.Reals.Greater", ""),
+        ("CDL.Junk", "h"),
+        ("", "h"),
+        // The same parameter name in a class without a row.
+        ("CDL.Integers.Greater", "h"),
+        ("CDL.Integers.GreaterThreshold", "t"),
+    ] {
+        assert!(
+            parameter_range(class_path, parameter).is_empty(),
+            "{class_path} {parameter}"
+        );
+    }
 }

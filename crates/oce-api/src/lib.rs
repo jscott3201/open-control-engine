@@ -81,6 +81,7 @@ mod io;
 pub use oce_semantics::engineering;
 mod loading;
 mod observations;
+mod parameter_limits;
 mod params;
 mod program_identity;
 mod program_manifest;
@@ -189,6 +190,7 @@ pub use oce_graph::blob::{
     InstanceField, MalformedFault, OutputFault, ScheduleFault,
 };
 pub use oce_graph::frame::{MAX_FRAME_TIME_MAGNITUDE, NonFiniteInputPolicy};
+pub use parameter_limits::{ParameterLimits, WorkedOutLimit, parameter_limits};
 pub use params::{
     ParamAttrs, ParamRefusal, ParamRefusalCause, ParamTable, RefusedParams, ResumeReport, RunMode,
     SetParamsReport,

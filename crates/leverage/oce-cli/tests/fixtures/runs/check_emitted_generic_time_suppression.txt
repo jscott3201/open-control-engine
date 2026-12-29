@@ -92,7 +92,10 @@ exit: 0
     {
       "enumeration": null,
       "max": null,
-      "min": null,
+      "min": {
+        "kind": "real",
+        "value": 0.0
+      },
       "path": "http://example.org#g36.source.generic_time_suppression.greThr.h",
       "type": "Real",
       "value": {
@@ -125,7 +128,10 @@ exit: 0
     {
       "enumeration": null,
       "max": null,
-      "min": null,
+      "min": {
+        "kind": "real",
+        "value": 0.0
+      },
       "path": "http://example.org#g36.source.generic_time_suppression.pasSup.h",
       "type": "Real",
       "value": {

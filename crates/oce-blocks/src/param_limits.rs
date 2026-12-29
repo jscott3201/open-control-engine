@@ -6,9 +6,9 @@
 //! catalog tag.
 //!
 //! The parameter check of `oce-validate` applies the table, at a load and after a parameter
-//! change alike, and `oce-api` shows its bounds in `ParamAttrs`. Nothing that builds or runs a
-//! block reads it, and neither does the compiled-schedule blob decoder: like the class rules, a
-//! limit is the load gate's to enforce.
+//! change alike. `oce-api` shows its bounds in `ParamAttrs` and its rows in `parameter_limits()`,
+//! which `oce catalog` prints. Nothing that builds or runs a block reads it, and neither does the
+//! compiled-schedule blob decoder: like the class rules, a limit is the load gate's to enforce.
 
 use crate::ParamRule;
 use crate::slew_rate_limits::{SMALLEST_SLEW_RATE, SMALLEST_TIME_CONSTANT};
@@ -58,12 +58,27 @@ impl ParamLimits {
     }
 }
 
+/// The one limit of the four comparison blocks: a hysteresis of zero or more (issue #1344).
+/// `-0.0` is inside it, because `-0.0 >= 0` is true.
+const HYSTERESIS_NOT_NEGATIVE: &[ParamRule] = &[ParamRule::RealGreaterOrEqual {
+    name: "h",
+    min: 0.0,
+}];
+
 /// The limits in force, at most one row for each class.
 pub const PARAM_LIMITS: &[ParamLimits] = &[
     // The class has the minimum that `VariablePulse.mo` declares for `minTruFalHol` as a rule of its
     // own. The row holds the value `0.01 * period` to it where the model leaves the parameter out, so
     // a `period` of zero or below is refused there (issue #1343).
     ParamLimits::new("CDL.Logical.VariablePulse", &[], &["minTruFalHol"]),
+    // `Greater.mo`, `GreaterThreshold.mo`, `Less.mo` and `LessThreshold.mo` declare `h` with
+    // `final min=0`, which is what the rows hold a model to. Their assertion of `h >= 0` is in the
+    // inner block that exists only at `h >= 1E-10`, so it never sees a negative `h`. It is 0 where a
+    // model leaves it out.
+    ParamLimits::new("CDL.Reals.Greater", HYSTERESIS_NOT_NEGATIVE, &[]),
+    ParamLimits::new("CDL.Reals.GreaterThreshold", HYSTERESIS_NOT_NEGATIVE, &[]),
+    ParamLimits::new("CDL.Reals.Less", HYSTERESIS_NOT_NEGATIVE, &[]),
+    ParamLimits::new("CDL.Reals.LessThreshold", HYSTERESIS_NOT_NEGATIVE, &[]),
     // The limits that `LimitSlewRate.mo` declares (issue #1338). `fallingSlewRate` needs no
     // judging where it is left out: it is then the raising rate with its sign changed, and so
     // inside its limit exactly where that one is.

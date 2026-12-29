@@ -1,0 +1,37 @@
+exit: 0
+--- stdout
+CDL.Reals.LimitSlewRate
+  Limit the increase or decrease rate of input
+
+parameters:
+  raisingSlewRate : Real (required)
+      Speed with which to increase the output
+      unit: 1/s
+      range: raisingSlewRate >= 1e-37 (not part of the catalog tag); Td left out is checked as raisingSlewRate * 10.0 (not part of the catalog tag)
+  fallingSlewRate : Real (derived: -raisingSlewRate)
+      Speed with which to decrease the output
+      unit: 1/s
+      range: fallingSlewRate <= -1e-37 (not part of the catalog tag)
+  Td : Real (derived: raisingSlewRate * 10.0)
+      Derivative time constant
+      unit: s; quantity: Time
+      range: Td > 0.0; Td >= 1e-15 (not part of the catalog tag); Td left out is checked as raisingSlewRate * 10.0 (not part of the catalog tag)
+  enable : Boolean = true
+      Set to false to disable rate limiter
+
+inputs:
+  u : Real
+      Input signal to be rate of change limited
+
+outputs:
+  y : Real
+      Rate of change limited output signal
+
+notes:
+  pitfall (Td): y moves toward the u of the frame before, so a change of u shows from the next frame on. With Td = 1 s and raisingSlewRate = 2 per second, one second from 0 toward 10 reaches 2; within 2 of u it slows to a decay with time constant Td. A load needs Td >= 1e-15 s; left out, it is 10 * raisingSlewRate. With enable false y is the current u, but raisingSlewRate is still required.
+  pitfall (raisingSlewRate): A load needs raisingSlewRate >= 1e-37 per second and, where it is given, fallingSlewRate <= -1e-37 per second. The falling rate is a negative number; left out, it is minus raisingSlewRate.
+
+links:
+  source at the pinned Buildings commit: https://github.com/lbl-srg/modelica-buildings/blob/a131864e4c4df22ebcd52bb8da439de0087ac365/Buildings/Controls/OBC/CDL/Reals/LimitSlewRate.mo
+  help in the latest Buildings release (may drift from the pin): https://simulationresearch.lbl.gov/modelica/releases/latest/help/Buildings_Controls_OBC_CDL_Reals.html#Buildings.Controls.OBC.CDL.Reals.LimitSlewRate
+--- stderr

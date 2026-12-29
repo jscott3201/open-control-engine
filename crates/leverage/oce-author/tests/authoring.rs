@@ -44,6 +44,7 @@ expected_error::comparable!(
 mod array_extent;
 mod boundary_bounds;
 mod builder_errors;
+mod comparison_hysteresis;
 mod conditional_declarations;
 mod emit_bounds;
 mod emit_goldens;

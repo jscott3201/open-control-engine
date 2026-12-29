@@ -109,11 +109,22 @@ fn threshold_memory_moves_only_the_release_boundary() {
         for (t, u) in [(0., 5. + sign), (1., 5.)] {
             assert_boolean(&frame(&mut tiny, t, &[("u", real(u))], "y"), true);
         }
-        // The pin requires h >= 0. The engine currently selects the
-        // memoryless branch even for a negative h; do not rely on rejection.
-        let mut outside = loaded(path, &[("t", real(5.)), ("h", real(-1.))]);
-        for (t, u, y) in [(0., 5. + sign, true), (1., 5., false)] {
-            assert_boolean(&frame(&mut outside, t, &[("u", real(u))], "y"), y);
+    }
+}
+
+#[test]
+fn the_comparisons_refuse_a_hysteresis_below_the_minimum_of_their_source() {
+    for path in [
+        "CDL.Reals.Greater",
+        "CDL.Reals.GreaterThreshold",
+        "CDL.Reals.Less",
+        "CDL.Reals.LessThreshold",
+    ] {
+        for h in [0., -0., 5e-324, 2.] {
+            let _ = loaded(path, &[("h", real(h))]);
+        }
+        for h in [-5e-324, -5e-11, -1.] {
+            reject(path, &[("h", real(h))]);
         }
     }
 }

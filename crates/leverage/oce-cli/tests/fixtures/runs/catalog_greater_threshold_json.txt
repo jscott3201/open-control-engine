@@ -1,0 +1,93 @@
+exit: 0
+--- stdout
+{
+  "class": {
+    "class_path": "CDL.Reals.GreaterThreshold",
+    "description": "Output y is true, if input u is greater than threshold with hysteresis",
+    "inputs": [
+      {
+        "description": "Input to be compared against the threshold",
+        "kind": "Real",
+        "name": "u",
+        "quantity": "",
+        "unit": ""
+      }
+    ],
+    "links": {
+      "latest_help": "https://simulationresearch.lbl.gov/modelica/releases/latest/help/Buildings_Controls_OBC_CDL_Reals.html#Buildings.Controls.OBC.CDL.Reals.GreaterThreshold",
+      "pinned_source": "https://github.com/lbl-srg/modelica-buildings/blob/a131864e4c4df22ebcd52bb8da439de0087ac365/Buildings/Controls/OBC/CDL/Reals/GreaterThreshold.mo"
+    },
+    "notes": [
+      {
+        "kind": "pitfall",
+        "subject": "h",
+        "text": "With t = 5 and h = 2, the engine turns on above 5 and releases at 3. It enables hysteresis for any positive h; the pinned block requires h >= 1e-10 to enable it. At h = 5e-11, inputs [6,5] keep the engine output true on the second frame. At h = 0 it turns off there."
+      }
+    ],
+    "outputs": [
+      {
+        "description": "Outputs true if u is greater than the threshold with hysteresis",
+        "kind": "Boolean",
+        "name": "y",
+        "quantity": "",
+        "unit": ""
+      }
+    ],
+    "parameters": [
+      {
+        "default": {
+          "kind": "real",
+          "value": 0.0
+        },
+        "description": "Threshold for comparison",
+        "enumeration": null,
+        "name": "t",
+        "quantity": "",
+        "range": [],
+        "settable": true,
+        "type": "Real",
+        "unit": ""
+      },
+      {
+        "default": {
+          "kind": "real",
+          "value": 0.0
+        },
+        "description": "Hysteresis",
+        "enumeration": null,
+        "name": "h",
+        "quantity": "",
+        "range": [
+          "h >= 0.0 (not part of the catalog tag)"
+        ],
+        "settable": true,
+        "type": "Real",
+        "unit": ""
+      },
+      {
+        "default": {
+          "kind": "boolean",
+          "value": false
+        },
+        "description": "Value of pre(y) at initial time",
+        "enumeration": null,
+        "name": "pre_y_start",
+        "quantity": "",
+        "range": [],
+        "settable": true,
+        "type": "Boolean",
+        "unit": ""
+      }
+    ],
+    "reserved": false
+  },
+  "command": "catalog",
+  "errors": [],
+  "findings": [],
+  "input": null,
+  "ok": true,
+  "params": [],
+  "schema": "oce-report/1",
+  "tool": "oce"
+}
+--- stderr

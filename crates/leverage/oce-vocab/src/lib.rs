@@ -33,7 +33,8 @@
 //! the catalog: [`ClassVocab`]. A resolved port name maps to its connector with
 //! [`ClassVocab::connector_of_port`] (`u3` is element 3 of the vector connector `u`), and a
 //! catalog parameter name to its entry with [`parameter_base_name`]. A parameter's range is
-//! rendered from the catalog's rules ([`parameter_range`]), never stored.
+//! rendered from the catalog's rules and the limits that a load enforces beside them
+//! ([`parameter_range`]), never stored.
 //!
 //! # Unit scale factors
 //!
@@ -70,7 +71,7 @@ pub use data::{
 };
 pub use error::VocabError;
 pub use naming::{PortElement, parameter_base_name, port_element};
-pub use range::parameter_range;
+pub use range::{NOT_IN_CATALOG_TAG, parameter_range};
 pub use scale::{SCALE_FACTORS, ScaleFactor, scale_factor};
 pub use view::{CLASS_BASE, ClassLinks, ClassVocab, ConnectorVocab, ParameterVocab, TextOrigin};
 pub use vocabulary::Vocabulary;
