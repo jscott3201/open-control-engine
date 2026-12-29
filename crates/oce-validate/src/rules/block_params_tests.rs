@@ -11,7 +11,7 @@ use oce_model::{BlockId, BlockInstance, ModelGraph, ParamTable, Value, ValueType
 
 use super::check_block;
 use crate::findings::Findings;
-use crate::validate_model_parameters;
+use crate::{validate, validate_changed_parameters, validate_model_parameters};
 
 const PULSE: &str = "CDL.Logical.VariablePulse";
 
@@ -256,7 +256,7 @@ fn a_worked_out_value_that_overflows_is_refused_in_every_class() {
                     by_hand[0].message, derived.formula
                 )
             );
-            let refusal = crate::validate_changed_parameters(&left_out).expect_err("refused");
+            let refusal = validate_changed_parameters(&left_out).expect_err("refused");
             assert!(
                 refusal.reads(operand) && refusal.reads(parameter),
                 "{label}"
@@ -470,6 +470,49 @@ fn a_staged_block_is_judged_in_place_of_the_one_the_model_holds() {
     );
 }
 
+/// The check of one changed block, of a whole model and of a model with a pending edit all give the
+/// refusal of a load for a limit beside the class rules.
+#[test]
+fn every_check_of_parameters_refuses_a_value_outside_a_limit_as_a_load_does() {
+    for class in ["Greater", "GreaterThreshold", "Less", "LessThreshold"] {
+        let model = |h: f64| {
+            let mut model = ModelGraph::default();
+            model.blocks.push(BlockInstance {
+                id: BlockId(0),
+                class_iri: Arc::from(format!("CDL.Reals.{class}")),
+                inputs: Vec::new(),
+                outputs: Vec::new(),
+                params: ParamTable {
+                    values: vec![(Arc::from("h"), Value::Real(h))],
+                },
+                decl_order: 0,
+                instance_iri: Some(Arc::from("urn:test:block")),
+            });
+            model
+        };
+        let (negative, sound) = (model(-0.5), model(0.5));
+        // The model has no ports, which only the load refuses.
+        let mut of_a_load = validate(&negative).expect_err("refused").diagnostics;
+        of_a_load.retain(|found| found.code == DiagCode::ParameterOutOfRange);
+        assert_eq!(of_a_load.len(), 1, "{class}");
+
+        let changed = validate_changed_parameters(&negative.blocks[0]).expect_err("refused");
+        assert!(changed.reads("h"));
+        assert_eq!(changed.into_error().diagnostics, of_a_load);
+        let held = validate_model_parameters(&negative, |_| None).expect_err("refused");
+        assert_eq!(held.diagnostics, of_a_load);
+        let edit = |_: &BlockInstance| Some(negative.blocks[0].clone());
+        let staged = validate_model_parameters(&sound, edit).expect_err("refused");
+        assert_eq!(staged.diagnostics, of_a_load);
+
+        let repair = |_: &BlockInstance| Some(sound.blocks[0].clone());
+        assert_eq!(
+            validate_model_parameters(&negative, repair).expect("sound"),
+            []
+        );
+    }
+}
+
 /// The parameters of `values` that an error was read from, as
 /// [`crate::validate_changed_parameters`] tells it.
 fn at_fault<'a>(class: &str, values: &[(&'a str, Value)]) -> Vec<&'a str> {
@@ -487,7 +530,7 @@ fn at_fault<'a>(class: &str, values: &[(&'a str, Value)]) -> Vec<&'a str> {
         decl_order: 0,
         instance_iri: Some(Arc::from("urn:test:block")),
     };
-    let refused = crate::validate_changed_parameters(&block).expect_err("an error");
+    let refused = validate_changed_parameters(&block).expect_err("an error");
     let read = values.iter().map(|(name, _)| *name);
     let read = read.filter(|name| refused.reads(name)).collect();
     let same = crate::validate_instance_parameters(&block).expect_err("the same answer");
