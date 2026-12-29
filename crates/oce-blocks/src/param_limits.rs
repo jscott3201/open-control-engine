@@ -5,11 +5,13 @@
 //! it goes into the table here instead: a row moves no content id, no class signature and no
 //! catalog tag.
 //!
-//! The parameter check of `oce-validate` is the one reader, at a load and after a parameter
-//! change alike. Nothing that builds or runs a block reads the table, and neither does the
-//! compiled-schedule blob decoder: like the class rules, a limit is the load gate's to enforce.
+//! The parameter check of `oce-validate` applies the table, at a load and after a parameter
+//! change alike, and `oce-api` shows its bounds in `ParamAttrs`. Nothing that builds or runs a
+//! block reads it, and neither does the compiled-schedule blob decoder: like the class rules, a
+//! limit is the load gate's to enforce.
 
 use crate::ParamRule;
+use crate::slew_rate_limits::{SMALLEST_SLEW_RATE, SMALLEST_TIME_CONSTANT};
 
 /// What the parameter check applies to one class beside its own rules.
 ///
@@ -27,12 +29,13 @@ use crate::ParamRule;
 pub struct ParamLimits {
     /// The class, by its canonical path.
     pub class_path: &'static str,
-    /// Further rules, judged like the class's own.
+    /// Further rules, judged like the class's own, but not about a parameter that the class's own
+    /// rules or its kind already refuse: one wrong value is one finding.
     pub rules: &'static [ParamRule],
     /// The parameters that are judged where a model leaves them out: by the class's rules and by
     /// [`Self::rules`], on the value that the block works out
-    /// ([`crate::derived_parameter_value`]). A rule says nothing about any other parameter that
-    /// is left out.
+    /// ([`crate::derived_parameter_value`]), where the parameter it is worked out from is not
+    /// refused itself. A rule says nothing about any other parameter that is left out.
     pub judged_when_left_out: &'static [&'static str],
 }
 
@@ -52,8 +55,30 @@ impl ParamLimits {
     }
 }
 
-/// The limits in force, at most one row for each class. No class has one yet.
-pub const PARAM_LIMITS: &[ParamLimits] = &[];
+/// The limits in force, at most one row for each class.
+pub const PARAM_LIMITS: &[ParamLimits] = &[
+    // The limits that `LimitSlewRate.mo` declares (issue #1338). `fallingSlewRate` needs no
+    // judging where it is left out: it is then the raising rate with its sign changed, and so
+    // inside its limit exactly where that one is.
+    ParamLimits::new(
+        "CDL.Reals.LimitSlewRate",
+        &[
+            ParamRule::RealGreaterOrEqual {
+                name: "raisingSlewRate",
+                min: SMALLEST_SLEW_RATE,
+            },
+            ParamRule::RealLessOrEqualConstant {
+                name: "fallingSlewRate",
+                max: -SMALLEST_SLEW_RATE,
+            },
+            ParamRule::RealGreaterOrEqual {
+                name: "Td",
+                min: SMALLEST_TIME_CONSTANT,
+            },
+        ],
+        &["Td"],
+    ),
+];
 
 #[cfg(test)]
 #[path = "param_limits_tests.rs"]

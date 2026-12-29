@@ -38,8 +38,8 @@ pub(super) const ENTRIES: &[RegistryEntry] = &[
 ];
 
 /// Upstream `LimitSlewRate.mo` (pin `a131864`) declares `raisingSlewRate` with NO default
-/// (`fallingSlewRate` and `Td` default derived from it). Exact-bound alignment of the range
-/// rules to the upstream `min=` annotations is tracked separately.
+/// (`fallingSlewRate` and `Td` default derived from it). Its limits on the three are the class's row
+/// in [`crate::PARAM_LIMITS`], because a rule here is part of every content id (issue #1338).
 pub(super) const LIMIT_SLEW_RATE_PARAM_RULES: &[ParamRule] = &[
     ParamRule::Required {
         name: "raisingSlewRate",

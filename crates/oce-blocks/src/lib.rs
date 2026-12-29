@@ -131,6 +131,7 @@ mod routing_boolean;
 mod routing_integer;
 mod runtime_warning;
 mod settled;
+mod slew_rate_limits;
 mod source_pulse;
 mod source_timetable;
 mod state_contract;
@@ -180,7 +181,9 @@ pub use reals_ramp::Ramp;
 pub use reals_sources::{CalendarTime, CivilTime, SourceRamp, SourceSin};
 pub use reals_transcendental::{Acos, Asin, Atan, Atan2, Cos, Exp, Log, Log10, Sin, Tan};
 pub use reals_vector_reductions::{MultiMax, MultiMin, MultiSum};
-pub use registry::{DerivedParameterValue, derived_parameter_value, lookup};
+pub use registry::{
+    DerivedParameterValue, derived_parameter_value, derived_parameter_values, lookup,
+};
 pub use routing::{
     RealExtractSignal, RealExtractor, RealScalarReplicator, RealVectorFilter, RealVectorReplicator,
 };

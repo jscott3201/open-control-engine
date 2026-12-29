@@ -199,8 +199,8 @@ fn an_infinite_value_held_against_the_same_infinity_stores_the_canonical_nan() {
 
 #[test]
 fn a_time_constant_down_to_the_source_bound_is_used_as_given() {
-    // `Td = 1e-14` lies between this block's floor of 1e-15 and the 1e-13 of the two filters. The
-    // band is `Td` times the rate, 10, so a step of 1 is all lag: 1 - e^-1 after one `Td`.
+    // `Td = 1e-14` lies above the source's limit of 1e-15, and is not raised to the 1e-13 that
+    // `Derivative` floors its own time constant at. The band is `Td` times the rate, 10, so a step of 1 is all lag: 1 - e^-1 after one `Td`.
     let ramp = Ramp {
         raising_slew_rate: 1e15,
         falling_slew_rate: -1e15,

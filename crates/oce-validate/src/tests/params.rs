@@ -409,7 +409,8 @@ fn ramp_parameter_bounds_are_pinned() {
 fn strict_positive_param_rules_reject_zero() {
     // The PID-family zero cases moved to the inclusive upstream 100*eps floor
     // (`pid_range_rules_floor_at_the_upstream_min_annotation`); the strict `> 0` rules that
-    // remain are LimitSlewRate.Td and MovingAverage.delta.
+    // remain are MovingAverage.delta and LimitSlewRate.Td, which has the source's limit beside it
+    // (`params_slew_rates`).
     let slew = one_block_model(
         "CDL.Reals.LimitSlewRate",
         &[ValueType::Real],

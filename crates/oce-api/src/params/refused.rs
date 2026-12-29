@@ -123,9 +123,8 @@ pub enum ParamRefusalCause {
     /// The list gives the parameter more than once, with the same value or another.
     Repeated,
     /// A load would refuse the values that hold at the end ([`OcError::ParamRange`]). The paths
-    /// are the list's changes to the block that the violated rules read, and all of its changes to
-    /// the block where no rule reads one of them directly, as with a value that the block works
-    /// out for itself.
+    /// are the list's changes to the block that the violated rules read. For a value that the block
+    /// works out for itself, that is the change of the parameter it is worked out from.
     Range,
 }
 

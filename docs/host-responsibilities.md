@@ -1135,6 +1135,10 @@ Version 0.15.0 changes how a host writes errors and reports (issues #1379 and #1
 - `oce_verify::VerifyError`, where the engine refuses the parameter edits of a scenario or of a mutant,
   speaks of all the edits and gives up to eight errors. In 0.14 it named one edit.
 
+It also refuses more: `LimitSlewRate` with a rate of zero, of the wrong sign or too small
+([limits](#parameter-values-the-engine-does-not-check-yet), issue #1338). A document that loaded in 0.14
+can fail here with `parameter-out-of-range` or `non-finite-parameter`.
+
 The text of `{:?}` differs for these two, and for each error that has another field now or another name
 for one: the cases of the second table, `ImportError` and `ImportReport`.
 
@@ -1297,6 +1301,11 @@ parameter rules are suppressed, not just range rules: its
 `missing-required-parameter`, `parameter-kind-mismatch` and array/matrix/time-table shape
 diagnostics surface only once the value is fixed. The load fails either way.
 
+A value that a block works out for a parameter left out is held to the same rule from 0.15.0 on (issue
+#1338). `LimitSlewRate` with a `raisingSlewRate` of `1e308` and no `Td` would run on a `Td` of ten times
+that, which is infinite, so the gate refuses it. The finding names both parameters.
+`Modelica.Constants.inf` is the largest finite Real here, so it is refused in the same way as that rate.
+
 At rest, `set_param` returns `OcError::ParamRange` with the same finding and leaves the parameter
 unchanged. `set_params` refuses the whole list, with the same finding under the cause `Range` of
 `OcError::ParamsRefused`. The class rules of the block wait here as well: errors that they would
@@ -1354,11 +1363,16 @@ Until then, check them yourself before you load a model and before each paramete
 
 | Class | Require | What the engine does with another value |
 | --- | --- | --- |
-| `CDL.Reals.LimitSlewRate` | `raisingSlewRate > 0`, and `fallingSlewRate < 0` where it is given | It runs a rising rate of zero or below as `1e-13`, so the output practically stands still when it should rise. With `fallingSlewRate` left out it also stands still when it should fall. It replaces a falling rate of zero or above by minus the rising rate ([#1338](https://github.com/jscott3201/open-control-engine/issues/1338)). |
 | `CDL.Logical.VariablePulse` | `period > 0` where `minTruFalHol` is left out | The output stays off while `u` is 0 or below, and is on almost all the time at every `u` above 0. A check at `u` = 0 therefore looks healthy ([#1343](https://github.com/jscott3201/open-control-engine/issues/1343)). |
 | `CDL.Reals.Greater`, `GreaterThreshold`, `Less` and `LessThreshold` | `h >= 0` | It runs a negative hysteresis as 0, so the output switches at every crossing, without a dead band ([#1344](https://github.com/jscott3201/open-control-engine/issues/1344)). |
 
 A value that a site enters needs the same check as one in the document.
+
+From 0.15.0 the engine checks `CDL.Reals.LimitSlewRate` itself
+([#1338](https://github.com/jscott3201/open-control-engine/issues/1338)), at a load and at a parameter
+change: `raisingSlewRate` is at least `1e-37`, `fallingSlewRate` at most `-1e-37` and `Td` at least `1e-15` s.
+A `Td` that is left out is ten times `raisingSlewRate` and must be inside its limit too. Up to 0.14 a
+rising rate of zero or below ran as `1e-13`, so the output practically stood still when it should rise.
 
 **A short `period` beside a given `minTruFalHol` is another case.** The Modelica source defines it,
 so the engine does not refuse it, and Engine 0.15.0 will not either: at every `period` below

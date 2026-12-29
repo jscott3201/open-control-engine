@@ -113,7 +113,9 @@ pub(crate) fn all_entries() -> impl Iterator<Item = &'static RegistryEntry> {
     CATALOG.iter().flat_map(|entries| entries.iter())
 }
 
-pub use derived_defaults::{DerivedParameterValue, derived_parameter_value};
+pub use derived_defaults::{
+    DerivedParameterValue, derived_parameter_value, derived_parameter_values,
+};
 pub(crate) use param_defaults::param_defaults;
 pub(crate) use reals::line_from_params;
 

@@ -9,7 +9,7 @@
 //! never this table (perf §6). `resume` re-folds any edits back into the model and re-instantiates
 //! the affected blocks.
 
-use oce_blocks::{ParamRule, lookup};
+use oce_blocks::{PARAM_LIMITS, ParamRule, lookup};
 use oce_graph::allocate_state;
 use oce_model::{BlockId, ModelGraph, Value, ValueType};
 
@@ -64,8 +64,9 @@ pub enum RunMode {
 }
 
 /// Declared, non-computational metadata for a parameter (CDL §7.4.1) — a flat, owned, backend-free
-/// DTO (R-API-8). `value_type` is read from the value; `min`/`max` come from registry-published
-/// class parameter rules where they can be represented as static single-parameter bounds; `unit`
+/// DTO (R-API-8). `value_type` is read from the value; `min`/`max` come from the class's parameter
+/// rules and from the limits that the engine enforces beside them ([`oce_blocks::PARAM_LIMITS`]),
+/// where they can be represented as static single-parameter bounds; `unit`
 /// and `quantity` remain `None` until per-parameter attribute provenance is carried on
 /// `oce_model::ParamTable`. Surfaced as the third element of [`ParamTable::iter`].
 ///
@@ -478,80 +479,31 @@ impl Engine {
     }
 }
 
+/// The lower and the upper bound that the class rules and the limits beside them
+/// ([`PARAM_LIMITS`]) put on the parameter `name` alone: the tightest of each.
 fn static_param_bounds(class_path: &str, name: &str) -> (Option<f64>, Option<f64>) {
     let Some(entry) = lookup(class_path) else {
         return (None, None);
     };
+    let limits = PARAM_LIMITS
+        .iter()
+        .filter(|row| row.class_path == class_path)
+        .flat_map(|row| row.rules);
     let mut min = None::<f64>;
     let mut max = None::<f64>;
-    for rule in entry.param_rules() {
-        if let ParamRule::RealGreaterThan {
-            name: rule_name,
-            min: lower,
-        } = *rule
-            && rule_name == name
-        {
-            min = Some(match min {
-                Some(current) => current.max(lower),
-                None => lower,
-            });
-        }
-        if let ParamRule::RealFiniteGreaterThan {
-            name: rule_name,
-            min: lower,
-        } = *rule
-            && rule_name == name
-        {
-            min = Some(match min {
-                Some(current) => current.max(lower),
-                None => lower,
-            });
-        }
-        if let ParamRule::RealGreaterOrEqual {
-            name: rule_name,
-            min: lower,
-        } = *rule
-            && rule_name == name
-        {
-            min = Some(match min {
-                Some(current) => current.max(lower),
-                None => lower,
-            });
-        }
-        if let ParamRule::IntegerGreaterOrEqual {
-            name: rule_name,
-            min: lower,
-        } = *rule
-            && rule_name == name
-        {
-            let lower = lower as f64;
-            min = Some(match min {
-                Some(current) => current.max(lower),
-                None => lower,
-            });
-        }
-        if let ParamRule::IntegerLessOrEqualConstant {
-            name: rule_name,
-            max: upper,
-        } = *rule
-            && rule_name == name
-        {
-            let upper = upper as f64;
-            max = Some(match max {
-                Some(current) => current.min(upper),
-                None => upper,
-            });
-        }
-        if let ParamRule::RealLessOrEqualConstant {
-            name: rule_name,
-            max: upper,
-        } = *rule
-            && rule_name == name
-        {
-            max = Some(match max {
-                Some(current) => current.min(upper),
-                None => upper,
-            });
+    for rule in entry.param_rules().iter().chain(limits) {
+        let (bounded, lower, upper) = match *rule {
+            ParamRule::RealGreaterThan { name, min }
+            | ParamRule::RealFiniteGreaterThan { name, min }
+            | ParamRule::RealGreaterOrEqual { name, min } => (name, Some(min), None),
+            ParamRule::IntegerGreaterOrEqual { name, min } => (name, Some(min as f64), None),
+            ParamRule::RealLessOrEqualConstant { name, max } => (name, None, Some(max)),
+            ParamRule::IntegerLessOrEqualConstant { name, max } => (name, None, Some(max as f64)),
+            _ => continue,
+        };
+        if bounded == name {
+            min = lower.map_or(min, |lower| Some(min.map_or(lower, |min| min.max(lower))));
+            max = upper.map_or(max, |upper| Some(max.map_or(upper, |max| max.min(upper))));
         }
     }
     (min, max)

@@ -19,8 +19,8 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use oce_blocks::{
-    Block, BlockKind, DefaultLiteral, DefaultSource, PARAM_LIMITS, ParamNameTemplate, ParamRule,
-    catalog, class_parameters, lookup,
+    Block, BlockKind, DefaultLiteral, DefaultSource, ParamNameTemplate, ParamRule, catalog,
+    class_parameters, lookup,
 };
 use oce_model::{ParamTable, Value, ValueType, enum_descriptor, enum_member_ordinal};
 
@@ -261,9 +261,4 @@ fn a_block_built_from_refused_values_has_the_shape_that_one_parameter_decides() 
         }
     }
     assert!(built > 30_000 && refused > 2_000, "{refused} of {built}");
-    // An error about a value that the block works out names no change that is at fault, so a list
-    // that has one cannot tell which changes stay. A row here for such a class needs that first.
-    let judged_worked_out = PARAM_LIMITS.iter().map(|row| row.class_path);
-    let undecided = judged_worked_out.filter(|class| decides_the_shape(class).is_some());
-    assert_eq!(undecided.count(), 0);
 }

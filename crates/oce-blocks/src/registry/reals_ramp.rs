@@ -2,6 +2,7 @@ use alloc::boxed::Box;
 use oce_model::ParamTable;
 
 use super::real_param;
+use crate::slew_rate_limits::{SMALLEST_SLEW_RATE, SMALLEST_TIME_CONSTANT};
 use crate::{Block, ParamDefault, ParamRule, Ramp, RegistryEntry};
 
 const RAISING_SLEW_RATE_FALLBACK: f64 = 1.0;
@@ -11,9 +12,6 @@ pub(super) const RAMP_PARAM_DEFAULTS: &[ParamDefault] = &[
     param_default_derived!("fallingSlewRate", "-raisingSlewRate"),
     param_default_derived!("Td", "raisingSlewRate * 0.001"),
 ];
-
-const CDL_EPS: f64 = 1e-15;
-const CDL_SMALL: f64 = 1e-37;
 
 pub(super) const ENTRIES: &[RegistryEntry] = &[RegistryEntry {
     class_path: "CDL.Reals.Ramp",
@@ -27,15 +25,15 @@ pub(super) const RAMP_PARAM_RULES: &[ParamRule] = &[
     },
     ParamRule::RealGreaterOrEqual {
         name: "raisingSlewRate",
-        min: CDL_SMALL,
+        min: SMALLEST_SLEW_RATE,
     },
     ParamRule::RealLessOrEqualConstant {
         name: "fallingSlewRate",
-        max: -CDL_SMALL,
+        max: -SMALLEST_SLEW_RATE,
     },
     ParamRule::RealGreaterOrEqual {
         name: "Td",
-        min: CDL_EPS,
+        min: SMALLEST_TIME_CONSTANT,
     },
 ];
 

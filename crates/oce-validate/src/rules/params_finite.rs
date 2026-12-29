@@ -8,7 +8,9 @@
 //! opt-out.
 //!
 //! The predicate itself is [`crate::parameter_value_is_finite`]. A parameter change on a stopped
-//! engine passes this same gate, through [`crate::validate_instance_parameters`].
+//! engine passes this same gate, through [`crate::validate_instance_parameters`]. A value that a
+//! block works out for a parameter left out can overflow too: [`super::block_params`] refuses it
+//! with the same finding, once it knows that the value it is worked out from is not refused.
 //!
 //! For CXF loads the resolver refuses earlier and more broadly: strict-finite parameter grounding
 //! in `oce-cxf` rejects non-finite values at every composite level and any non-finite expression
@@ -39,18 +41,20 @@ pub(super) fn check_finite_params(blk: &BlockInstance, diags: &mut Findings) -> 
             continue;
         }
         found = true;
-        diags.push_about(
-            [name.clone()],
-            Diagnostic::error(
-                DiagCode::NonFiniteParameter,
-                format!(
-                    "parameter `{name}` on block `{}` must be finite; got {v}",
-                    quoted_identifier(&blk.class_iri),
-                    name = quoted_identifier(name.as_ref())
-                ),
-            )
-            .with_subject(block_subject_of(blk)),
-        );
+        diags.push_about([name.clone()], non_finite(blk, name, *v, ""));
     }
     found
+}
+
+/// The error about the value `v` of the parameter `name`, with `note` after it.
+pub(super) fn non_finite(blk: &BlockInstance, name: &str, v: f64, note: &str) -> Diagnostic {
+    Diagnostic::error(
+        DiagCode::NonFiniteParameter,
+        format!(
+            "parameter `{name}` on block `{}` must be finite; got {v}{note}",
+            quoted_identifier(&blk.class_iri),
+            name = quoted_identifier(name)
+        ),
+    )
+    .with_subject(block_subject_of(blk))
 }

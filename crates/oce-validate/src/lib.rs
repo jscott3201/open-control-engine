@@ -241,9 +241,9 @@ impl RefusedParameters {
     ///
     /// An error of a class rule was read from every parameter that the rule names. An error about
     /// one element of an array, or about two times of a table, was read from those elements and
-    /// from what they are compared with. `false` for a parameter that no error is about, and for
-    /// one that only took part in a value the block works out ([`oce_blocks::PARAM_LIMITS`]):
-    /// where that is the only error, no parameter that the block gives is named.
+    /// from what they are compared with. An error about a value that the block works out
+    /// ([`oce_blocks::derived_parameter_values`]) was read from the parameter it is worked out from
+    /// too. `false` for a parameter that no error is about.
     #[must_use]
     pub fn reads(&self, name: &str) -> bool {
         self.at_fault.reads(name)
