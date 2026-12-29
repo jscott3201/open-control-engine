@@ -239,7 +239,7 @@ fn a_change_of_any_of_the_three_parameters_is_refused_with_the_finding_of_a_load
                         assert!(param(&engine, name).bit_eq(&held), "{label}");
                         assert_unchanged(&engine, &state);
                     }
-                    assert_eq!(engine.resume().expect("resumes").findings, []);
+                    assert_eq!(engine.resume().expect("resumes").warnings, []);
                     let mut fresh = loaded(&file(class, start_mode, start));
                     assert_eq!(run(&mut engine, class), run(&mut fresh, class), "{label}");
                 }
@@ -263,7 +263,7 @@ fn a_list_is_judged_by_the_quotient_of_its_final_values() {
             assert!(engine.set_param(&td, real(1e-13)).is_err());
             let report = engine.set_params(&[(&td, real(1e-13)), (&nd, real(1.0))]);
             assert_eq!(report.expect("accepted").findings, []);
-            assert_eq!(engine.resume().expect("resumes").findings, []);
+            assert_eq!(engine.resume().expect("resumes").warnings, []);
             let mut fresh = loaded(&file(class, member, at_the_limit));
             assert_eq!(run(&mut engine, class), run(&mut fresh, class));
 
@@ -322,7 +322,7 @@ fn a_list_is_judged_by_the_quotient_of_its_final_values() {
                     continue;
                 }
                 assert_eq!(changed.expect("accepted").findings, []);
-                assert_eq!(engine.resume().expect("resumes").findings, []);
+                assert_eq!(engine.resume().expect("resumes").warnings, []);
                 loaded(&file(class, without, wrong));
             }
         }
@@ -345,7 +345,7 @@ fn a_refused_change_keeps_the_one_that_is_pending() {
             assert!(param(&engine, "Td").bit_eq(&Value::Real(1e-11)));
             assert!(param(&engine, "Nd").bit_eq(&Value::Real(10.0)));
             engine.set_param(&nd, Value::Real(50.0)).expect("sound");
-            assert_eq!(engine.resume().expect("resumes").findings, []);
+            assert_eq!(engine.resume().expect("resumes").warnings, []);
             let mut fresh = loaded(&file(class, member, (Some(1e-11), Some(50.0))));
             assert_eq!(run(&mut engine, class), run(&mut fresh, class));
         }

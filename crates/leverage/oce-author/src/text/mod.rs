@@ -16,6 +16,7 @@ mod codes;
 mod lexer;
 mod parser;
 mod printer;
+mod report;
 mod spans;
 mod spell;
 mod units;
@@ -24,10 +25,11 @@ use std::fmt;
 
 use crate::location::Location;
 use crate::model::Sequence;
-use crate::validate::{Finding, validate, validate_author_side};
+use crate::validate::{validate, validate_author_side};
 
 pub use codes::*;
 pub use printer::MAX_ONE_LINE_COLUMNS;
+pub use report::ValidateTextReport;
 pub use spans::SourceMap;
 pub use spell::PrintError;
 pub use units::BASE_UNIT_SYMBOLS;
@@ -209,16 +211,17 @@ pub fn fmt_text(text: &str) -> Result<String, ParseError> {
 }
 
 /// Parse, then both validator stages ([`crate::validate()`]), with every finding's
-/// [`Finding::span`] set from the text.
+/// [`Finding::span`](crate::Finding::span) set from the text.
 ///
 /// # Errors
 ///
-/// As [`parse_text`]; a document that parses always yields its findings.
-pub fn validate_text(text: &str) -> Result<Vec<Finding>, ParseError> {
+/// As [`parse_text`]. A document that parses always yields its report, also when a finding is an
+/// error: ask [`ValidateTextReport::has_errors`].
+pub fn validate_text(text: &str) -> Result<ValidateTextReport, ParseError> {
     let (sequence, spans) = parse_text_with_spans(text)?;
     let mut findings = validate(&sequence);
     spans.apply(&sequence, &mut findings);
-    Ok(findings)
+    Ok(ValidateTextReport { findings })
 }
 
 /// Parse, then stage 1 only ([`crate::validate_author_side`]), with spans set as
@@ -226,10 +229,10 @@ pub fn validate_text(text: &str) -> Result<Vec<Finding>, ParseError> {
 ///
 /// # Errors
 ///
-/// As [`parse_text`].
-pub fn validate_text_author_side(text: &str) -> Result<Vec<Finding>, ParseError> {
+/// As [`validate_text`].
+pub fn validate_text_author_side(text: &str) -> Result<ValidateTextReport, ParseError> {
     let (sequence, spans) = parse_text_with_spans(text)?;
     let mut findings = validate_author_side(&sequence);
     spans.apply(&sequence, &mut findings);
-    Ok(findings)
+    Ok(ValidateTextReport { findings })
 }

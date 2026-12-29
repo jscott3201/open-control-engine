@@ -2,7 +2,7 @@
 //! names every cause, and what a list costs.
 
 use allocation_counter::measure;
-use oce_diag::{DiagCode, MAX_DIAGNOSTIC_TEXT_BYTES};
+use oce_diag::MAX_DIAGNOSTIC_TEXT_BYTES;
 use oce_model::{EnumClassId, ModelGraph, ParamTable, Value};
 
 use super::change_list_load_agreement_tests::{
@@ -195,7 +195,7 @@ fn the_report_warns_about_the_values_that_hold_and_not_about_those_on_the_way() 
     // The warning is about the model, not about the list: another change repeats it.
     let other = engine.set_params(&[("urn:block:0.uMax", Value::Real(3.0))]);
     assert_eq!(other.unwrap().findings, report.findings);
-    assert_eq!(engine.resume().unwrap().findings, report.findings);
+    assert_eq!(engine.resume().unwrap().warnings, report.findings);
 }
 
 #[test]
@@ -609,26 +609,4 @@ fn a_resume_searches_no_table_for_a_value() {
         let held = resumed.iter().find(|(held, _)| **held == *name).unwrap();
         assert!(held.1.bit_eq(&Value::Real(value)), "{path}: {held:?}");
     }
-}
-
-/// Past the 8 MiB of a load's warnings the list is accepted, as a single change is, and `resume`
-/// refuses: the report says so.
-#[test]
-fn a_report_past_the_text_budget_says_what_resume_will_refuse() {
-    let pulse = reals(&[("period", 7e307), ("minTruFalHol", 0.04)]);
-    let model = unconnected(&vec![(PULSE, pulse); 12_000]);
-    let mut engine = stopped(&model);
-    let holds: Vec<_> = (0..12_000)
-        .map(|block| {
-            (
-                format!("urn:block:{block}.minTruFalHol"),
-                Value::Real(8e307),
-            )
-        })
-        .collect();
-    let report = engine.set_params(&list(&holds)).unwrap();
-    let codes: Vec<_> = report.findings.iter().map(|found| found.code).collect();
-    assert_eq!(codes, [DiagCode::ResourceLimitExceeded]);
-    let refused = engine.resume().unwrap_err();
-    assert_eq!(refused.diagnostics(), report.findings);
 }

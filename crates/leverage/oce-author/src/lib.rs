@@ -25,7 +25,7 @@
 //! - the **text form** ([`parse_text`], [`print_text`], [`fmt_text`]): a terse line grammar with a
 //!   hand-written recursive-descent parser, bounded at parse with one typed [`ParseError`] per
 //!   malformed construct, a canonical printer and an idempotent `fmt`; [`validate_text`] places
-//!   every finding on the text ([`SourceMap`]).
+//!   every finding on the text ([`SourceMap`]) and returns them in a [`ValidateTextReport`].
 //!
 //! The `oce` CLI is a later item of the M2 milestone. The crate sits above the
 //! facade: it depends on `oce-api` only, never evaluates an expression, and loads only throwaway
@@ -87,9 +87,9 @@ pub use text::{
     MISPLACED_VALUE, MISSING_DERIVED_FROM, MISSING_SEQUENCE, NESTING_TOO_DEEP, NON_FINITE_NUMBER,
     NOT_UTF8, PARSE_CODES, ParseError, PrintError, SEMANTIC_RECORD, STRAY_TOKEN, STRING_TOO_LONG,
     SourceMap, TOKEN_TOO_LONG, TOO_MANY_LINES, TOO_MANY_STATEMENTS, UNCLOSED_BRACKET,
-    UNIT_NOT_BASE, UNKNOWN_KEYWORD, UNKNOWN_TAG, UNKNOWN_TYPE, UNTERMINATED_STRING, fmt_text,
-    parse_text, parse_text_bytes, parse_text_with_spans, print_text, validate_text,
-    validate_text_author_side,
+    UNIT_NOT_BASE, UNKNOWN_KEYWORD, UNKNOWN_TAG, UNKNOWN_TYPE, UNTERMINATED_STRING,
+    ValidateTextReport, fmt_text, parse_text, parse_text_bytes, parse_text_with_spans, print_text,
+    validate_text, validate_text_author_side,
 };
 pub use validate::{
     CLASS_NOT_AUTHORABLE, CLASS_NOT_FOUND, CROSSED_BOUNDS, DOCUMENT_TOO_LARGE, DUPLICATE_NAME,

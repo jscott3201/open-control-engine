@@ -327,7 +327,8 @@ fn placing_findings_on_text_compares_subjects_near_linearly_in_the_document() {
     for n in [4_096, crate::text::MAX_STATEMENTS_PER_KIND] {
         // One finding on each block, each placed by its own subject [436,187 and 9,506,416].
         let text = blocks_text(n, false);
-        let (count, findings) = comparisons(|| validate_text_author_side(&text).expect("parses"));
+        let (count, findings) =
+            comparisons(|| validate_text_author_side(&text).expect("parses").findings);
         assert_findings(&findings, n, CLASS_NOT_FOUND);
         assert!(findings.iter().all(|f| f.span.is_some()));
         assert!(count <= bound(n), "{n} findings: {count} comparisons");
@@ -337,7 +338,7 @@ fn placing_findings_on_text_compares_subjects_near_linearly_in_the_document() {
         // declaration named like a header word on the header).
         let text = blocks_text(n, true);
         let (count, mut findings) =
-            comparisons(|| validate_text_author_side(&text).expect("parses"));
+            comparisons(|| validate_text_author_side(&text).expect("parses").findings);
         if n > 32_768 {
             // Each Abs costs two ports. Name checks already covered the whole input;
             // the additional finding belongs to the 32,769th declaration of `b`.
@@ -357,7 +358,8 @@ fn placing_findings_on_text_compares_subjects_near_linearly_in_the_document() {
         // index, to hold it at the first (GitHub #617) [480,519 and 10,559,655; without the base,
         // 431,370 and 9,511,084].
         let text = array_text(n - 1);
-        let (count, findings) = comparisons(|| validate_text_author_side(&text).expect("parses"));
+        let (count, findings) =
+            comparisons(|| validate_text_author_side(&text).expect("parses").findings);
         assert_findings(&findings, n - 1, UNKNOWN_PARAMETER_REFERENCE);
         assert!(findings.iter().all(|f| f.span.is_some()));
         assert!(count <= bound(n), "{n} array elements: {count} comparisons");

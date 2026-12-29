@@ -99,6 +99,7 @@ type Placed = Vec<(String, String, u32, u32)>;
 fn placed(text: &str) -> Placed {
     validate_text(text)
         .expect("parses")
+        .findings
         .iter()
         .map(|f| {
             let at = f.span.expect("placed");

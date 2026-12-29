@@ -9,7 +9,10 @@
 //! - an error enum, or a variant of one with fields, has no `#[non_exhaustive]`, or an error struct
 //!   with public fields has none;
 //! - a field of an error has no name, so that a host takes it by its number;
-//! - a report has no `#[must_use]` that says what it can hold;
+//! - a report has no `#[must_use]` that says what it can hold, or has public fields and no
+//!   `#[non_exhaustive]`;
+//! - a report that can hold only warnings has a list `findings`, or one that can hold an error has
+//!   none (issue #1426). The row says which it is: `report`, or `report-with-errors` and the error;
 //! - a row names a type that is gone.
 //!
 //! `tests/fixtures/error_cases_of_a_last_arm.tsv` lists each `match` over an error of another crate
@@ -36,6 +39,8 @@
 //! - which enum a case below two `use Enum::*` belongs to: it counts for each that has the case;
 //! - a report that is an enum, unless its name says so: what the cases of an enum hold is read for a
 //!   listed error alone;
+//! - whether a list can hold an error: the row says so, and the test holds the name to the row. A list
+//!   with a name other than `warnings` and `findings`, such as `diagnostics`, is not held to it;
 //! - a call that returns its findings as a bare list or a bare `Option`: only a type can say
 //!   `#[must_use]` for each call that returns it.
 

@@ -22,6 +22,8 @@ pub enum Verdict {
     ImplementerError,
     /// It says how a call went that did not fail, and can hold warnings.
     Report,
+    /// A report whose `findings` can hold an error too: the one that the note says.
+    ReportWithErrors,
     /// Neither, for the reason in the note.
     Neither,
 }
@@ -47,6 +49,7 @@ pub fn rows(text: &str) -> Vec<Row> {
                 "error" => Verdict::Error,
                 "implementer-error" => Verdict::ImplementerError,
                 "report" => Verdict::Report,
+                "report-with-errors" => Verdict::ReportWithErrors,
                 "neither" => Verdict::Neither,
                 other => panic!("{LIST}: `{path}` has the unknown verdict `{other}`"),
             };
@@ -110,7 +113,21 @@ pub fn problems(scan: &Scan, list: &[Row]) -> Vec<String> {
                 }
             }
             Verdict::ImplementerError => implementer_problems(scan, found, &mut problems),
-            Verdict::Report => report_problems(found, &mut problems),
+            Verdict::Report => {
+                report_problems(found, &mut problems);
+                if has_member(found, "findings") {
+                    problems.push(format!(
+                        "the list `findings` of the report `{}` can hold only warnings, as its row \
+                         in {LIST} says: call it `warnings`, or let the row say \
+                         `report-with-errors` and which error",
+                        found.path
+                    ));
+                }
+            }
+            Verdict::ReportWithErrors => {
+                report_problems(found, &mut problems);
+                error_list_problems(found, row, &mut problems);
+            }
             Verdict::Neither => {
                 if row.note.is_empty() {
                     problems.push(format!("{LIST}: `{}` needs a reason", found.path));
@@ -183,7 +200,7 @@ fn held_by_listed(scan: &Scan, listed: &BTreeMap<&str, &Row>) -> BTreeMap<String
                     (None, Some(of)) if matches!(holder.shape, Shape::Struct(_)) => {
                         let what = match of {
                             Verdict::Error | Verdict::ImplementerError => "error",
-                            Verdict::Report => "report",
+                            Verdict::Report | Verdict::ReportWithErrors => "report",
                             Verdict::Neither => continue,
                         };
                         (
@@ -308,8 +325,47 @@ fn implementer_problems(scan: &Scan, found: &PublicType, problems: &mut Vec<Stri
     }
 }
 
+/// Whether a host can read `name` from the type, as a field or by a method.
+fn has_member(found: &PublicType, name: &str) -> bool {
+    found.members.iter().any(|member| member.name == name)
+}
+
+/// What a report that can hold an error needs beside the rules of every report.
+fn error_list_problems(found: &PublicType, row: &Row, problems: &mut Vec<String>) {
+    let path = &found.path;
+    if row.note.is_empty() {
+        problems.push(format!(
+            "{LIST}: `{path}` needs the error that its list can hold"
+        ));
+    }
+    if !has_member(found, "findings") {
+        problems.push(format!(
+            "the list of the report `{path}` can hold an error, as its row in {LIST} says: call it \
+             `findings`"
+        ));
+    }
+    let says_error = |text: &String| text.contains("error");
+    if found
+        .must_use
+        .as_ref()
+        .is_some_and(|text| !says_error(text))
+    {
+        problems.push(format!(
+            "the `#[must_use]` of the report `{path}` has to say that it {CAN_HOLD} an error"
+        ));
+    }
+}
+
 fn report_problems(found: &PublicType, problems: &mut Vec<String>) {
     let path = &found.path;
+    if matches!(&found.shape, Shape::Struct(fields) if !fields.is_empty()) && !found.non_exhaustive
+    {
+        problems.push(format!(
+            "the report `{path}` has public fields and can not get another one without breaking a \
+             host: add `#[non_exhaustive]` above `pub struct {}`",
+            found.name
+        ));
+    }
     match &found.must_use {
         None => problems.push(format!(
             "a host that drops the report `{path}` does not hear about it: add \

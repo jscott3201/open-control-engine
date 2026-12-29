@@ -84,7 +84,7 @@ fn resume_past_the_text_budget_keeps_every_change_pending_and_works_once_they_ar
 
     set_all(&mut engine, LOADED);
     assert!(all_are(&engine, LOADED));
-    assert!(engine.resume().unwrap().findings.is_empty());
+    assert!(engine.resume().unwrap().warnings.is_empty());
     assert_eq!(engine.mode(), RunMode::Running);
     assert_eq!(engine.state_snapshot().unwrap().into_bytes(), before);
 }

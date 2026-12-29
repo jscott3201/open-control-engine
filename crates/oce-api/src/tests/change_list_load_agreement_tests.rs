@@ -94,7 +94,7 @@ pub(super) fn assert_resumes_like_a_load(
     let mode = engine.execution_mode();
     let mut fresh = match (engine.resume(), loaded(values, mode)) {
         (Ok(report), Ok(fresh)) => {
-            assert_eq!(report.findings, fresh.param_findings(), "{label}");
+            assert_eq!(report.warnings, fresh.param_findings(), "{label}");
             fresh
         }
         (Err(resumed), Err(load)) => {
@@ -600,7 +600,7 @@ fn a_list_of_changes_gives_the_engine_a_load_of_the_final_values_gives() {
             // goes on where it stopped.
             match (engine.resume(), untouched.resume()) {
                 (Ok(report), Ok(expected)) => {
-                    assert_eq!(report.findings, expected.findings, "{label}");
+                    assert_eq!(report.warnings, expected.warnings, "{label}");
                     let ran = assert_run_alike(&mut engine, &mut untouched, &label);
                     tally.ran_on += usize::from(ran);
                 }
