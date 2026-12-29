@@ -1081,7 +1081,7 @@ pub enum ParamRule {
     /// Two `Real` parameters must satisfy `dividend / divisor >= min` where the enumeration parameter
     /// `mode` has one of `members`, and nothing is asked in any other mode.
     ///
-    /// The check divides in `f64` and compares the rounded quotient, as the source and the block do. It
+    /// The check divides in `f64` and compares the rounded quotient, as the source does. It
     /// does not multiply, because the two round differently. A model that leaves `mode` out is not
     /// judged, so the default of `mode` must be none of `members`.
     RealQuotientGreaterOrEqual {

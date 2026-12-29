@@ -30,7 +30,8 @@ pub const NOT_IN_CATALOG_TAG: &str = "(not part of the catalog tag)";
 /// `class_path` is a class as the catalog spells it; `parameter` is the CDL name
 /// (`uLow`; `k` for the catalog's array template `k_<i>`, see
 /// [`crate::parameter_base_name`]). A rule that relates two parameters is listed for both
-/// (`uLow <= uHigh`). A relation the engine only warns about ends in `warns`
+/// (`uLow <= uHigh`), and one that holds in some modes of a block for the mode as well
+/// (`Td / Nd >= 1e-13 if controllerType is PD or PID`). A relation the engine only warns about ends in `warns`
 /// (`uLow == uHigh warns`); the authoring validator reports every such warning as an error (it
 /// keeps only `stage-zero-hold`, a warning no rule here raises, as advice; issue #879).
 /// Real bounds are spelled as Rust prints the `f64` (`1e-13`, `0.0`), which reads back to the
