@@ -1240,6 +1240,10 @@ or PID mode with a derivative time `Td/Nd` below `1e-13` s
 fail here with `parameter-out-of-range` or `non-finite-parameter`. One value that 0.14 refused loads now:
 an `h` of `Stage` equal to its lower limit, for some `n` from 16767 on.
 
+One accepted value runs in another way: with a positive `h` below `1e-10`, `Greater`, `GreaterThreshold`,
+`Less` and `LessThreshold` compare without memory
+([limits](#parameter-values-that-are-checked-from-0150), issue #1429).
+
 The text of `{:?}` differs for these four, and for each error that has another field now or another name
 for one: the cases of the second table, `ImportError` and `ImportReport`. The `Diagnostic` of the
 `VariablePulse` warning shows `replaced` there, with both periods, that of the `Stage` finding has the new
