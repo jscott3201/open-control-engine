@@ -21,14 +21,15 @@ use crate::engine::Engine;
 /// use oce_api::ResumeReport;
 /// fn inspect(row: ResumeReport) { let ResumeReport { .. } = row; }
 /// ```
-#[must_use = "the report can hold warnings about the values that the engine now runs on: read `findings`"]
+#[must_use = "the report can hold warnings about the values that the engine now runs on: read `warnings`"]
 #[derive(Clone, Debug, Default)]
 #[non_exhaustive]
 pub struct ResumeReport {
     /// What the parameter rules advise about the values the engine now runs on: the list
-    /// [`Engine::param_findings`] gives after the call. The engine runs whether or not a host
+    /// [`Engine::param_findings`] gives after the call. It holds no error, because
+    /// [`Engine::resume`] refuses what a load would refuse. The engine runs whether or not a host
     /// reads it, as after a load that returns [`crate::LoadReport::warnings`].
-    pub findings: Vec<Diagnostic>,
+    pub warnings: Vec<Diagnostic>,
 }
 
 impl Engine {
@@ -43,7 +44,8 @@ impl Engine {
     /// Every finding is advisory: a value that a rule refuses is never held, since a load and
     /// [`Engine::set_param`] both refuse it. The one exception is a list past the diagnostic text
     /// budget (8 MiB). A load refuses such a model, and so does [`Engine::resume`]; this call
-    /// then returns the one `resource-limit-exceeded` error that says how many were left out.
+    /// and the report of [`Engine::set_params`] then have the one `resource-limit-exceeded` error
+    /// that says how many were left out.
     ///
     /// May be called in any state of the engine; with no model loaded the list is empty. Changes
     /// nothing. Checks every parameter of the model on each call, so ask after a change and not

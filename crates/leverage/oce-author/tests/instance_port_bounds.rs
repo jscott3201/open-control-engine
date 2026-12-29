@@ -183,7 +183,7 @@ fn conflicting_output_bounds_point_to_the_override_in_the_authored_text() {
             .any(|r| r.key().code() == "bound-mismatch"
                 && r.key().subject() == &DiagnosticSubject::Opaque(raw.clone()))
     );
-    let findings = validate_text(&source).unwrap();
+    let findings = validate_text(&source).unwrap().findings;
     assert_eq!(codes(&findings), [("bound-mismatch", "abs.y".into())]);
     assert_eq!(
         (findings[0].origin, findings[0].span),

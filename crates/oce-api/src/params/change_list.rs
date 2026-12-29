@@ -38,13 +38,19 @@ use crate::error::OcError;
 /// use oce_api::SetParamsReport;
 /// fn inspect(row: SetParamsReport) { let SetParamsReport { .. } = row; }
 /// ```
-#[must_use = "the report can hold warnings about the values that now hold: read `findings`"]
+#[must_use = "the report can hold warnings about the values that now hold, or the error that there are too many to list: read `findings`"]
 #[derive(Clone, Debug, Default)]
 #[non_exhaustive]
 pub struct SetParamsReport {
     /// What the parameter rules advise about the values that hold after the change, for the whole
     /// model: the list [`Engine::param_findings`] gives after the call. The changes are made
     /// whether or not a host reads it.
+    ///
+    /// Each finding is a warning, with one exception. When the findings of the whole model take
+    /// more than 8 MiB of text, the list is one `resource-limit-exceeded` error, which says how
+    /// many were left out, and no warning. The changes are then pending all the same, and
+    /// [`Engine::resume`] refuses them with [`OcError::Validate`] until later changes bring the
+    /// findings within the budget.
     pub findings: Vec<Diagnostic>,
 }
 
@@ -71,7 +77,9 @@ impl Engine {
     /// `TimeTable`. An accepted list and [`Engine::resume`] give the engine that a load of the
     /// model with the final values gives.
     ///
-    /// The [`SetParamsReport`] carries what the rules advise about the values that now hold.
+    /// The [`SetParamsReport`] carries what the rules advise about the values that now hold, or
+    /// one error when that is more text than a load would accept: the changes are then made, and
+    /// [`Engine::resume`] refuses them ([`SetParamsReport::findings`]).
     ///
     /// A list with one change does what [`Engine::set_param`] does, with the same errors. An empty
     /// list is accepted in any mode and changes nothing.

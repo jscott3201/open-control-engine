@@ -467,6 +467,9 @@ case" is itself a finding to resolve, not a pass.
   `expected!(BlobError::UnknownClass { class: 0 })`.
 - **New errors and reports (issue #1379):** give a public error `#[non_exhaustive]` on the type and
   on each variant with fields, and a public report `#[must_use = "..."]` that says what it can hold.
+  A report with public fields is `#[non_exhaustive]` too. In the reports that the test below lists,
+  a list named `warnings` holds only warnings, and a list named `findings` can hold an error (issue
+  #1426).
   Give each field of an error a name, the one that other errors use for the same meaning, such as
   `path`. A variant that only wraps another error calls it `source`: `thiserror` then reports it as
   the cause, and `r#source` keeps it from doing so (issue #1387).

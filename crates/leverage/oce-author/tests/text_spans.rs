@@ -41,7 +41,7 @@ fn placed(findings: &[Finding]) -> Vec<(&str, &str, u32, u32)> {
 fn a_finding_on_an_assignment_points_at_the_assignment() {
     // The worked example with `uHigh` referencing a parameter that does not exist.
     let text = note_text_example().replace("uHigh = dTHys", "uHigh = dTHysX");
-    let findings = validate_text(&text).expect("parses");
+    let findings = validate_text(&text).expect("parses").findings;
     let finding = find(&findings, UNKNOWN_PARAMETER_REFERENCE, "hys.uHigh");
     // `block hys = CDL.Reals.Hysteresis(uLow = 0.0 K, uHigh = dTHysX)` is line 12; `uHigh` is
     // at column 48.
@@ -58,7 +58,7 @@ fn a_declared_name_of_129_bytes_parses_but_fails_stage_one() {
     let model = oce_author::parse_text(&text).expect("within the token budget");
     assert_eq!(model.inputs[0].name.as_str(), name);
     assert_eq!(
-        placed(&validate_text_author_side(&text).unwrap()),
+        placed(&validate_text_author_side(&text).unwrap().findings),
         [("invalid-name", name.as_str(), 3, 4)]
     );
 }
@@ -80,12 +80,17 @@ fn unused_inputs_keep_distinct_subjects_and_spans_through_the_display_limit() {
              in {first} : Real\nin {second} : Real\nout y : Real\n\
              block b = CDL.Reals.Sources.Constant(k = 1.0)\nb.y -> y\n"
         );
-        let findings = validate_text(&text).unwrap();
+        let findings = validate_text(&text).unwrap().findings;
         let code = if length <= 512 {
-            assert!(validate_text_author_side(&text).unwrap().is_empty());
+            assert!(
+                validate_text_author_side(&text)
+                    .unwrap()
+                    .findings
+                    .is_empty()
+            );
             "unused-boundary-input"
         } else {
-            assert_eq!(findings, validate_text_author_side(&text).unwrap());
+            assert_eq!(findings, validate_text_author_side(&text).unwrap().findings);
             assert!(
                 findings[0]
                     .detail
@@ -113,7 +118,7 @@ fn qualified_members_count_the_separator_and_use_their_own_declaration() {
         for bytes in [512, 513] {
             let block = "b".repeat(bytes - root.len() - 2 - member.len());
             let text = format!("{header}block {block} = {class}\n");
-            let findings = validate_text_author_side(&text).unwrap();
+            let findings = validate_text_author_side(&text).unwrap().findings;
             if bytes == 512 {
                 assert!(findings.is_empty(), "{findings:?}");
             } else {
@@ -134,7 +139,7 @@ fn qualified_members_count_the_separator_and_use_their_own_declaration() {
 fn stage_two_findings_are_placed_too() {
     // Drop the connection that uses `TOut`: the engine reports the unused input (decision 14).
     let text = note_text_example().replace("TOut -> sub.u2\n", "TOutCut -> sub.u2\n");
-    let findings = validate_text(&text).expect("parses");
+    let findings = validate_text(&text).expect("parses").findings;
     let unused = find(&findings, "unused-boundary-input", "TOut");
     assert_eq!(unused.span, at(7, 4));
     assert!(findings.iter().all(|f| f.span.is_some()), "{findings:#?}");
@@ -158,7 +163,7 @@ block s = CDL.Reals.Subtract
 a.b.c -> y
 u -> s.u9
 ";
-    let findings = validate_text_author_side(text).expect("parses");
+    let findings = validate_text_author_side(text).expect("parses").findings;
     for (code, subject, line, column) in [
         ("invalid-name", "sequence", 1, 10),
         ("invalid-provenance-id", "derived_from", 2, 14),
@@ -188,7 +193,7 @@ in x : Real
 out x : Real
 x.y -> x
 ";
-    let findings = validate_text_author_side(text).expect("parses");
+    let findings = validate_text_author_side(text).expect("parses").findings;
     let dups: Vec<Option<Location>> = findings
         .iter()
         .filter(|f| f.code == DUPLICATE_NAME)
@@ -213,7 +218,7 @@ block lim = CDL.Reals.Hysteresis(uLow = 0.0, uHigh = 1.0)
 block lim = CDL.Reals.Hysteresis(uLow = 0.0, uHigh = q)
 block lim = CDL.Reals.Nope
 ";
-    let findings = validate_text_author_side(text).expect("parses");
+    let findings = validate_text_author_side(text).expect("parses").findings;
     assert_eq!(
         placed(&findings),
         [
@@ -239,7 +244,7 @@ in sequence : Real @min 2 @max 1
 out sequence : Real
 block sequence = CDL.Reals.Nope
 ";
-    let findings = validate_text_author_side(text).expect("parses");
+    let findings = validate_text_author_side(text).expect("parses").findings;
     assert_eq!(
         placed(&findings),
         [
@@ -270,7 +275,7 @@ block sequence = CDL.Reals.Nope
 
     // A header finding no declaration can earn stays on the header beside one.
     let text = "sequence s\nderived_from none\nin sequence : Real\n";
-    let findings = validate_text_author_side(text).expect("parses");
+    let findings = validate_text_author_side(text).expect("parses").findings;
     assert_eq!(
         placed(&findings),
         [
@@ -293,7 +298,7 @@ in derived_from : Real @min 2 @max 1
 out derived_from : Real
 block derived_from = CDL.Reals.Nope
 ";
-    let findings = validate_text_author_side(text).expect("parses");
+    let findings = validate_text_author_side(text).expect("parses").findings;
     assert_eq!(
         placed(&findings),
         [
@@ -377,7 +382,7 @@ block b = CDL.Reals.Nope
         spans.locations(&model, "sequence"),
         [at(1, 10), at(3, 4)].map(Option::unwrap)
     );
-    let findings = validate_text_author_side(text).expect("parses");
+    let findings = validate_text_author_side(text).expect("parses").findings;
     assert_eq!(
         placed(&findings),
         [
@@ -451,7 +456,7 @@ fn wire_findings_keep_no_span() {
         }
     }
     let text = print_text(&spellable).expect("spellable");
-    let spanned = validate_text_author_side(&text).expect("parses");
+    let spanned = validate_text_author_side(&text).expect("parses").findings;
     let mut stripped = spanned.clone();
     for f in &mut stripped {
         f.span = None;
@@ -470,7 +475,7 @@ fn a_subject_the_text_does_not_name_keeps_no_span() {
     // place), and a path to nothing: `apply` leaves `None` rather than guessing.
     let (model, spans) = parse_text_with_spans(&note_text_example()).expect("parses");
     let text = note_text_example().replace("uHigh = dTHys", "uHigh = dTHysX");
-    let mut findings = validate_text(&text).expect("parses");
+    let mut findings = validate_text(&text).expect("parses").findings;
     assert!(findings[0].span.is_some());
     for subject in ["connector#3", "nothing.here", "connection[99]", ""] {
         findings[0].subject = subject.to_owned();

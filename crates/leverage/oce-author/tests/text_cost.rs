@@ -21,7 +21,7 @@ fn a_document_at_the_statement_cap_places_every_finding() {
     let n = MAX_STATEMENTS_PER_KIND;
     let text = document(n);
     assert!(text.len() <= MAX_TEXT_BYTES);
-    let findings = validate_text_author_side(&text).expect("parses");
+    let findings = validate_text_author_side(&text).expect("parses").findings;
     assert_eq!(findings.len(), n);
     let last = findings.last().expect("findings");
     assert_eq!(last.subject, format!("b{}", n - 1));

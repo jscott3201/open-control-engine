@@ -498,7 +498,7 @@ fn duplicate_names_and_unknown_classes_are_the_validators_not_the_parsers() {
     let text = body(
         "in x : Real\nout x : Real\nblock b = CDL.Reals.Nope(k = 1, k = 2)\nblock in = CDL.Reals.Abs\n",
     );
-    let findings = validate_text_author_side(&text).expect("parses");
+    let findings = validate_text_author_side(&text).expect("parses").findings;
     let codes: Vec<&str> = findings.iter().map(|f| f.code).collect();
     assert!(codes.contains(&DUPLICATE_NAME), "{codes:?}");
     assert!(codes.contains(&"class-not-found"), "{codes:?}");

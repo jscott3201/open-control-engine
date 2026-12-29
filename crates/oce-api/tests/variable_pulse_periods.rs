@@ -315,7 +315,7 @@ fn a_change_to_a_short_period_is_accepted_with_the_finding_of_a_load() {
             let mut engine = stopped(Some(0.04));
             engine.set_param(PERIOD, change.clone()).expect("accepted");
             assert_eq!(engine.param_findings(), of_a_load, "before `resume`");
-            assert_eq!(engine.resume().expect("resumes").findings, of_a_load);
+            assert_eq!(engine.resume().expect("resumes").warnings, of_a_load);
             assert_eq!(engine.param_findings(), of_a_load, "after `resume`");
             engine
         };
@@ -340,7 +340,7 @@ fn a_change_to_a_period_that_leaves_no_hold_time_is_refused_and_leaves_the_pulse
             assert_eq!(error.diagnostics(), of_a_load.diagnostics(), "{period:e}");
             assert!(param(&engine, "period").bit_eq(&Value::Real(4.0)));
             let report = engine.resume().expect("resumes");
-            assert!(report.findings.is_empty());
+            assert!(report.warnings.is_empty());
             engine
         };
         assert_eq!(quarters(&mut changed(), 4.0, 0.0), [false; 12]);
@@ -393,7 +393,7 @@ fn a_list_that_changes_both_values_is_judged_by_both_new_ones_in_either_order() 
             let mut engine = stopped(Some(0.04));
             let report = engine.set_params(&list).expect("accepted");
             assert_eq!(report.findings, of_a_load);
-            assert_eq!(engine.resume().expect("resumes").findings, of_a_load);
+            assert_eq!(engine.resume().expect("resumes").warnings, of_a_load);
             match used {
                 Some(used) => {
                     assert_eq!(periods(&report.findings), [period, used].map(f64::to_bits));

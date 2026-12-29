@@ -167,7 +167,7 @@ impl Table {
             engine
                 .set_param(&format!("{BLOCK}.{name}"), Value::Real(to))
                 .unwrap_or_else(|error| panic!("{self:?} by {name}: {error:?}"));
-            assert!(engine.resume().expect("resumes").findings.is_empty());
+            assert!(engine.resume().expect("resumes").warnings.is_empty());
             assert!(param(&engine, name).bit_eq(&Value::Real(to)));
         }
     }

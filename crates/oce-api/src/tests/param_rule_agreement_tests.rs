@@ -498,7 +498,7 @@ fn a_parameter_change_gets_the_findings_a_load_of_the_same_values_gets() {
                                 *accepted = true;
                                 tally.agreed += 1;
                             } else {
-                                assert_eq!(engine.resume().unwrap().findings, load, "{label}");
+                                assert_eq!(engine.resume().unwrap().warnings, load, "{label}");
                                 let texts = load.into_iter().map(|found| found.message);
                                 swept.findings.extend(texts);
                                 tally.warned += 1;
@@ -626,5 +626,5 @@ fn the_findings_of_several_blocks_are_those_of_a_load_in_its_order() {
         );
     }
     assert_eq!(found.iter().map(Vec::len).collect::<Vec<_>>(), [1, 2, 3]);
-    assert_eq!(engine.resume().unwrap().findings, found[2]);
+    assert_eq!(engine.resume().unwrap().warnings, found[2]);
 }

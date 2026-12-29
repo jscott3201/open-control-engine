@@ -311,7 +311,7 @@ impl Engine {
     ///
     /// The [`ResumeReport`] carries what the parameter rules advise about the values the engine now
     /// runs on, for the whole model, with or without an edit: [`Self::param_findings`], which a
-    /// load of a model with these values would report too. No finding stops the engine.
+    /// load of a model with these values would report too. No warning stops the engine.
     ///
     /// ```
     /// use oce_api::{Engine, Value};
@@ -326,7 +326,7 @@ impl Engine {
     /// assert_eq!(engine.param_findings().len(), 1);
     /// engine.set_param("http://example.org#m.b.feedbackDelay", Value::Real(2.0))?;
     /// let report = engine.resume()?;
-    /// assert!(report.findings.is_empty());
+    /// assert!(report.warnings.is_empty());
     /// # Ok(())
     /// # }
     /// ```
@@ -372,7 +372,7 @@ impl Engine {
     /// its model, blocks, run state, schedule and program record are the ones it had before the
     /// call, so a host can `set_param` the offending value back and resume. Never panics (R-ERR-1).
     pub fn resume(&mut self) -> Result<ResumeReport, OcError> {
-        let findings = if self.params_dirty {
+        let warnings = if self.params_dirty {
             // Fence before effective model mutation; even a failed rebuild cannot reuse old plans.
             self.frame_generation = std::sync::Arc::new((*self.frame_generation).clone());
             // Off-tick, `make_mut` deep-clones a graph still shared with a seed or sibling;
@@ -436,10 +436,10 @@ impl Engine {
                 )?;
                 // Each edit was judged when it was staged, so only a list of warnings past the
                 // text budget refuses here, as it does at a load.
-                let findings = oce_validate::validate_model_parameters(model, |_| None)?.warnings;
-                Ok((blocks, state, candidate, program, findings))
+                let warnings = oce_validate::validate_model_parameters(model, |_| None)?.warnings;
+                Ok((blocks, state, candidate, program, warnings))
             })();
-            let (blocks, state, candidate, program, findings) = match rebuilt {
+            let (blocks, state, candidate, program, warnings) = match rebuilt {
                 Ok(rebuilt) => rebuilt,
                 Err(error) => {
                     for (row, slot, old) in replaced.into_iter().rev() {
@@ -459,12 +459,14 @@ impl Engine {
             self.skipped = 0.0;
             self.params_dirty = false;
             self.durable_restore_ready = false;
-            findings
+            warnings
         } else {
+            // No change is pending, so a load or an earlier `resume` accepted these values within
+            // the text budget: the list holds no error.
             self.param_findings()
         };
         self.mode = RunMode::Running;
-        Ok(ResumeReport { findings })
+        Ok(ResumeReport { warnings })
     }
 
     /// Stage `value` for the parameter at `path` as `set_param` would, but without any of its

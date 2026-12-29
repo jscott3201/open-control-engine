@@ -42,12 +42,20 @@ fn summary(findings: &[Finding]) -> Vec<String> {
         .collect()
 }
 
-/// Compiles only while the compiler warns about the dropped list: `validate` has no `Result` for a
-/// `?` to take apart, so the marker on the call is enough (issue #1392).
+/// Compiles only while the compiler warns about the dropped list: `validate` and
+/// `validate_author_side` have no `Result` for a `?` to take apart, so the marker on the call is
+/// enough (issues #1392 and #1427).
 #[deny(unfulfilled_lint_expectations)]
 #[expect(unused_must_use, reason = "the findings are dropped on purpose")]
 fn drops_the_findings(sequence: &Sequence) {
     validate(sequence);
+}
+
+/// As [`drops_the_findings`]: one function for each call, because one warning meets the `#[expect]`.
+#[deny(unfulfilled_lint_expectations)]
+#[expect(unused_must_use, reason = "the findings are dropped on purpose")]
+fn drops_the_findings_of_the_author_side(sequence: &Sequence) {
+    validate_author_side(sequence);
 }
 
 #[test]
@@ -56,6 +64,9 @@ fn dropped_findings_warn_and_leave_the_next_answer_alone() {
     let before = validate(&s);
     drops_the_findings(&s);
     assert_eq!(validate(&s), before);
+    let before = validate_author_side(&s);
+    drops_the_findings_of_the_author_side(&s);
+    assert_eq!(validate_author_side(&s), before);
 }
 
 #[test]
