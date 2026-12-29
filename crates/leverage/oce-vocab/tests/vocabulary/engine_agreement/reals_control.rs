@@ -103,11 +103,17 @@ fn threshold_memory_moves_only_the_release_boundary() {
                 );
             }
         }
-        // The pinned have_hysteresis gate starts at 1e-10. Below it the pin
-        // compares strictly at 5, but the engine remembers the preceding true.
-        let mut tiny = loaded(path, &[("t", real(5.)), ("h", real(5e-11))]);
-        for (t, u) in [(0., 5. + sign), (1., 5.)] {
-            assert_boolean(&frame(&mut tiny, t, &[("u", real(u))], "y"), true);
+        // The pinned have_hysteresis gate starts at 1e-10. Below it the pinned block compares
+        // with 5 alone, whatever the output was, and so does the engine.
+        for (h, held) in [
+            (5e-11, false),
+            (1e-10_f64.next_down(), false),
+            (1e-10, true),
+        ] {
+            let mut small = loaded(path, &[("t", real(5.)), ("h", real(h))]);
+            for (t, u, y) in [(0., 5. + sign, true), (1., 5., held)] {
+                assert_boolean(&frame(&mut small, t, &[("u", real(u))], "y"), y);
+            }
         }
     }
 }
