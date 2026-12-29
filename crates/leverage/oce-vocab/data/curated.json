@@ -488,7 +488,7 @@
           "evidence": "Pinned Reals/GreaterThreshold.mo and crates/oce-blocks/src/reals_comparators.rs; engine_agreement::reals_control::threshold_memory_moves_only_the_release_boundary",
           "kind": "pitfall",
           "subject": "h",
-          "text": "With t = 5 and h = 2, the engine turns on above 5 and releases at 3. It enables hysteresis for any positive h; the pinned block requires h >= 1e-10 to enable it. At h = 5e-11, inputs [6,5] keep the engine output true on the second frame. At h = 0 it turns off there."
+          "text": "With t = 5 and h = 2, the engine turns on above 5 and releases at 3. The hysteresis starts at h = 1e-10, as in the pinned block: inputs [6,5] keep the output true on the second frame. With a smaller h, such as 5e-11 or 0, the block has no memory and turns off there."
         }
       ]
     },
@@ -524,7 +524,7 @@
           "evidence": "Pinned Reals/LessThreshold.mo and crates/oce-blocks/src/reals_comparators.rs; engine_agreement::reals_control::threshold_memory_moves_only_the_release_boundary",
           "kind": "pitfall",
           "subject": "h",
-          "text": "With t = 5 and h = 2, the engine turns on below 5 and releases at 7. Even h = 5e-11 keeps the output true as u moves from 4 to 5; h = 0 gives false at 5. The engine enables hysteresis for any positive h, while the pinned block enables it only at h >= 1e-10."
+          "text": "With t = 5 and h = 2, the engine turns on below 5 and releases at 7. The hysteresis starts at h = 1e-10, as in the pinned block: the output stays true as u moves from 4 to 5. With a smaller h, such as 5e-11 or 0, the block has no memory and gives false at 5."
         }
       ]
     },

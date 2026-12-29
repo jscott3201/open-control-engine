@@ -1,7 +1,8 @@
 //! Scalar `CDL.Reals` comparator blocks (`03` §4.1).
 //!
 //! Reals comparators use the Buildings asymmetric hysteresis band: set at the bare comparison point
-//! and reset at `point - h` for `Greater*` or `point + h` for `Less*` (not a ±h/2 band).
+//! and reset at `point - h` for `Greater*` or `point + h` for `Less*` (not a ±h/2 band). As in their
+//! sources, there is a band only from `h = 1e-10` on; below that they compare without memory.
 //! Comparator comparisons with NaN are false, so a held hysteretic latch resets to false.
 //! Runtime non-finite *signal* diagnostics remain deferred; non-finite *parameters* (`t`, `h`,
 //! `uLow`, `uHigh`) are refused engine-wide at load and at `set_param` (issue #362).
@@ -11,12 +12,25 @@ use oce_model::{ParamTable, Value};
 
 use crate::{Block, BlockKind, BlockSignature, Ctx, PortKind, read_real};
 
-fn is_hysteretic(h: f64) -> bool {
+/// The smallest hysteresis with which `Greater`, `GreaterThreshold`, `Less` and `LessThreshold`
+/// remember their output: `have_hysteresis=h >= 1E-10` in `Greater.mo` line 22,
+/// `GreaterThreshold.mo` line 21, `Less.mo` line 21 and `LessThreshold.mo` line 20.
+const SMALLEST_HYSTERESIS: f64 = 1e-10;
+
+/// Whether the source has its inner block with `pre(y)`. If not, `y` is the plain comparison
+/// (`y=u > t`, `GreaterThreshold.mo` line 46), whatever the output was before.
+fn has_hysteresis(h: f64) -> bool {
+    h >= SMALLEST_HYSTERESIS
+}
+
+/// Whether the block has a state word, which holds its last output. For a positive `h` below
+/// [`SMALLEST_HYSTERESIS`] the word only repeats the output: [`above`] and [`below`] do not use it.
+fn has_state_word(h: f64) -> bool {
     h > 0.0
 }
 
 fn kind_for_h(h: f64) -> BlockKind {
-    if is_hysteretic(h) {
+    if has_state_word(h) {
         BlockKind::Stateful
     } else {
         BlockKind::Algebraic
@@ -24,7 +38,7 @@ fn kind_for_h(h: f64) -> BlockKind {
 }
 
 fn state_len_for_h(h: f64) -> usize {
-    usize::from(is_hysteretic(h))
+    usize::from(has_state_word(h))
 }
 
 fn prev_bool(region: &[u64]) -> bool {
@@ -41,8 +55,9 @@ fn emit_bool(value: bool, emit: &mut dyn FnMut(usize, Value)) {
     emit(0, Value::Boolean(value));
 }
 
+/// `u > threshold`, or `u > threshold - h` while the output is on and there is a hysteresis.
 fn above(ctx: &Ctx<'_>, u: f64, threshold: f64, h: f64, prev: bool) -> bool {
-    u > if prev {
+    u > if prev && has_hysteresis(h) {
         ctx.numeric
             .real(Expression::LowerHysteresisThreshold, threshold - h)
     } else {
@@ -50,16 +65,19 @@ fn above(ctx: &Ctx<'_>, u: f64, threshold: f64, h: f64, prev: bool) -> bool {
     }
 }
 
+/// `u < threshold`, or `u < threshold + h` while the output is on and there is a hysteresis.
 fn below(ctx: &Ctx<'_>, u: f64, threshold: f64, h: f64, prev: bool) -> bool {
-    u < if prev {
+    u < if prev && has_hysteresis(h) {
         ctx.numeric
             .real(Expression::UpperHysteresisThreshold, threshold + h)
     } else {
         threshold
     }
 }
+
 /// `CDL.Reals.Greater` — `y = u1 > u2` with optional hysteresis `h` (`03` §4.1).
 /// Param-dependent `[A]`/`[S]`: `h == 0` is combinational, `h > 0` stores `pre(y)` in one word.
+/// The output depends on that word only from `h = 1e-10` on, as in the source.
 /// Full feedthrough in both modes: even stateful hysteresis is **not** a loop cut (R-REALS-1).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Greater {
@@ -125,6 +143,7 @@ impl Block for Greater {
 
 /// `CDL.Reals.GreaterThreshold` — `y = u > t` with optional hysteresis `h` (`03` §4.1).
 /// Param-dependent `[A]`/`[S]`: `h == 0` is combinational, `h > 0` stores `pre(y)` in one word.
+/// The output depends on that word only from `h = 1e-10` on, as in the source.
 /// Full feedthrough in both modes: even stateful hysteresis is **not** a loop cut (R-REALS-1).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct GreaterThreshold {
@@ -185,6 +204,7 @@ impl Block for GreaterThreshold {
 
 /// `CDL.Reals.Less` — `y = u1 < u2` with optional hysteresis `h` (`03` §4.1).
 /// Param-dependent `[A]`/`[S]`: `h == 0` is combinational, `h > 0` stores `pre(y)` in one word.
+/// The output depends on that word only from `h = 1e-10` on, as in the source.
 /// Full feedthrough in both modes: even stateful hysteresis is **not** a loop cut (R-REALS-1).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Less {
@@ -250,6 +270,7 @@ impl Block for Less {
 
 /// `CDL.Reals.LessThreshold` — `y = u < t` with optional hysteresis `h` (`03` §4.1).
 /// Param-dependent `[A]`/`[S]`: `h == 0` is combinational, `h > 0` stores `pre(y)` in one word.
+/// The output depends on that word only from `h = 1e-10` on, as in the source.
 /// Full feedthrough in both modes: even stateful hysteresis is **not** a loop cut (R-REALS-1).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct LessThreshold {

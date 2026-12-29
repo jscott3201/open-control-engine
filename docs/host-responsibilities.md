@@ -1240,6 +1240,10 @@ or PID mode with a derivative time `Td/Nd` below `1e-13` s
 fail here with `parameter-out-of-range` or `non-finite-parameter`. One value that 0.14 refused loads now:
 an `h` of `Stage` equal to its lower limit, for some `n` from 16767 on.
 
+One accepted value runs in another way: with a positive `h` below `1e-10`, `Greater`, `GreaterThreshold`,
+`Less` and `LessThreshold` compare without memory
+([limits](#parameter-values-that-are-checked-from-0150), issue #1429).
+
 The text of `{:?}` differs for these four, and for each error that has another field now or another name
 for one: the cases of the second table, `ImportError` and `ImportReport`. The `Diagnostic` of the
 `VariablePulse` warning shows `replaced` there, with both periods, that of the `Stage` finding has the new
@@ -1496,6 +1500,12 @@ as 0, so the output switched at every crossing, without a dead band. Where that 
 `h = 0`: the output is the same. `-0.0` is allowed and runs as 0. The sources declare this limit as
 `final min=0`. They also have an `assert(h >= 0)`, but in an inner block that is there only from
 `h = 1e-10` on, so a negative `h` does not reach it.
+
+A positive `h` below `1e-10` is accepted, and from 0.15.0 on the block then compares without memory, as
+with `h = 0` ([#1429](https://github.com/jscott3201/open-control-engine/issues/1429)). The sources have
+their hysteresis only from `h = 1e-10` on. Up to 0.14 every positive `h` had a dead band, so the output
+stayed on when the input returned to the limit. For a dead band, give an `h` of `1e-10` or more; in
+practice that is the width of the band that you want.
 
 The rates and the time constant of `CDL.Reals.LimitSlewRate` have limits
 ([#1338](https://github.com/jscott3201/open-control-engine/issues/1338)):

@@ -23,6 +23,8 @@
 //! **`-0.0` is allowed.** The source declares a minimum of 0, and `-0.0 >= 0` is true. The block
 //! runs as with 0, and the value keeps its sign bit where it is read back.
 //!
+//! Whether a block with a small `h` remembers its output is in `comparison_memory.rs`.
+//!
 //! The limit is in `oce_blocks::PARAM_LIMITS` and not in the class rules, so no content id, class
 //! signature or catalog tag moved with it. The pins of all classes (`blob_goldens.rs`,
 //! `content_id_pin.rs`, `catalog_contract.rs`) hold that.
@@ -40,7 +42,7 @@ use oce_graph::blob::{BlobError, decode};
 use oce_graph::{EvalContext, eval_tick};
 
 const BLOCK: &str = "http://example.org#S.blk";
-const H: &str = "http://example.org#S.blk.h";
+pub(crate) const H: &str = "http://example.org#S.blk.h";
 const PRE_Y_START: &str = "http://example.org#S.blk.pre_y_start";
 const OUT_OF_RANGE: &str = "parameter-out-of-range";
 
@@ -50,19 +52,19 @@ const NEGATIVE: [f64; 6] = [-5e-324, -f64::MIN_POSITIVE, -1e-10, -1.0, -1e300, f
 const ALLOWED: [f64; 7] = [0.0, -0.0, 5e-324, 1e-10, 0.5, 1.0, f64::MAX];
 
 /// What the inputs of a test are compared with.
-const LIMIT: f64 = 5.0;
+pub(crate) const LIMIT: f64 = 5.0;
 
 /// One of the four classes.
 #[derive(Clone, Copy, Debug)]
-struct Comparison {
-    class: &'static str,
+pub(crate) struct Comparison {
+    pub(crate) class: &'static str,
     /// Whether the output is on above the limit, and not below it.
-    greater: bool,
+    pub(crate) greater: bool,
     /// Whether the limit is the parameter `t`, and not the second input.
-    threshold: bool,
+    pub(crate) threshold: bool,
 }
 
-const COMPARISONS: [Comparison; 4] = [
+pub(crate) const COMPARISONS: [Comparison; 4] = [
     Comparison {
         class: "CDL.Reals.Greater",
         greater: true,
@@ -88,6 +90,11 @@ const COMPARISONS: [Comparison; 4] = [
 impl Comparison {
     /// A file with one block of the class and, if there is one, `h` as `written`.
     fn written(self, h: Option<Param>) -> String {
+        self.written_from(h, false)
+    }
+
+    /// The same, with the output that the block starts from.
+    fn written_from(self, h: Option<Param>, pre_y_start: bool) -> String {
         let shape = Shape {
             class: self.class,
             output: ("y", "Boolean"),
@@ -97,7 +104,7 @@ impl Comparison {
                 &[("u1", "Real"), ("u2", "Real")]
             },
         };
-        let mut params = vec![value("pre_y_start", "false")];
+        let mut params = vec![value("pre_y_start", &pre_y_start.to_string())];
         if self.threshold {
             params.push(value("t", &format!("{LIMIT:?}")));
         }
@@ -107,13 +114,24 @@ impl Comparison {
 
     /// A file with `h` as a typed double that reads back to the same bits.
     fn file(self, h: f64) -> String {
-        self.written(Some(value("h", &typed(&format!("{h:e}"), "double"))))
+        self.file_from(h, false)
     }
 
-    /// The output for each of `inputs`, a second apart, compared with [`LIMIT`].
-    fn run(self, engine: &mut Engine, inputs: &[f64]) -> Values {
+    /// The same, with the output that the block starts from.
+    pub(crate) fn file_from(self, h: f64, pre_y_start: bool) -> String {
+        let h = value("h", &typed(&format!("{h:e}"), "double"));
+        self.written_from(Some(h), pre_y_start)
+    }
+
+    /// The output for each of `inputs`, a second apart from 0 on, compared with [`LIMIT`].
+    pub(crate) fn run(self, engine: &mut Engine, inputs: &[f64]) -> Values {
+        self.run_from(engine, 0, inputs)
+    }
+
+    /// The same from `start` on, in seconds.
+    pub(crate) fn run_from(self, engine: &mut Engine, start: u32, inputs: &[f64]) -> Values {
         let mut frames = Vec::new();
-        for (second, &u) in (0_u32..).zip(inputs) {
+        for (second, &u) in (start..).zip(inputs) {
             let driven = if self.threshold {
                 vec![("u", Value::Real(u))]
             } else {
@@ -125,11 +143,16 @@ impl Comparison {
     }
 
     /// What the source gives for `inputs`: `y = (not pre(y) and u > t or pre(y) and u > t - h)`,
-    /// and for the two `Less` classes the same with `<` and `t + h`.
-    fn source(self, h: f64, inputs: &[f64]) -> Vec<Value> {
-        let mut before = false;
+    /// and for the two `Less` classes the same with `<` and `t + h`. Below `h = 1E-10`, where its
+    /// parameter `have_hysteresis` is false, `y = u > t` or `y = u < t`. `pre(y)` is `before` at
+    /// the first of them. The lines are `GreaterThreshold.mo` 21, 46 and 87, `Greater.mo` 22, 46
+    /// and 88, `Less.mo` 21, 45 and 85, and `LessThreshold.mo` 20, 45 and 85.
+    pub(crate) fn source(self, h: f64, mut before: bool, inputs: &[f64]) -> Vec<Value> {
+        let have_hysteresis = h >= 1E-10;
         let mut step = |&u: &f64| {
-            before = if self.greater {
+            before = if !have_hysteresis {
+                if self.greater { u > LIMIT } else { u < LIMIT }
+            } else if self.greater {
                 !before && u > LIMIT || before && u > LIMIT - h
             } else {
                 !before && u < LIMIT || before && u < LIMIT + h
@@ -140,7 +163,7 @@ impl Comparison {
     }
 
     /// `above`, or for the two `Less` classes its mirror image at [`LIMIT`].
-    fn inputs(self, above: &[f64]) -> Vec<f64> {
+    pub(crate) fn inputs(self, above: &[f64]) -> Vec<f64> {
         let mirror = |u: &f64| if self.greater { *u } else { 2.0 * LIMIT - u };
         above.iter().map(mirror).collect()
     }
@@ -265,7 +288,7 @@ fn an_allowed_hysteresis_runs_as_the_equation_of_the_source() {
                 .iter()
                 .flat_map(|before| near.iter().flat_map(move |now| [*before, *now]))
                 .collect();
-            let expected = comparison.source(h, &inputs);
+            let expected = comparison.source(h, false, &inputs);
             let ran = comparison.run(&mut loaded(&comparison.file(h)), &inputs);
             assert_eq!(ran, expected[..], "{}: {h:e}", comparison.class);
             on_inside_the_band += inputs

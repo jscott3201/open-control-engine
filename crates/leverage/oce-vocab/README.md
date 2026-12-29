@@ -215,10 +215,10 @@ the proportional term from the requested total to find its integral state.
 These are engine frame observations, not continuous-time simulations.
 
 The pinned `GreaterThreshold` and `LessThreshold` declare a minimum of 0
-for `h` and enable hysteresis at `h >= 1e-10`. The engine enables
-it for any positive `h`: at `5e-11`, returning to the threshold after a
-true frame keeps the output true. A load refuses a negative `h`, which
-breaks the declared `final min=0`. Zero, of either sign, gives the memoryless comparison.
+for `h` and enable hysteresis at `h >= 1e-10`, and so does the engine: at
+`1e-10`, returning to the threshold after a true frame keeps the output
+true, and at `5e-11` or zero, of either sign, it turns off there. A load
+refuses a negative `h`, which breaks the declared `final min=0`.
 
 The [Routing cases](tests/vocabulary/engine_agreement/routing.rs) distinguish
 configuration errors from runtime warnings for Boolean, Integer and Real signals.
