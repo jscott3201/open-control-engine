@@ -10,7 +10,9 @@
 //! The predicate itself is [`crate::parameter_value_is_finite`]. A parameter change on a stopped
 //! engine passes this same gate, through [`crate::validate_instance_parameters`]. A value that a
 //! block works out for a parameter left out can overflow too: [`super::block_params`] refuses it
-//! with the same finding, once it knows that the value it is worked out from is not refused.
+//! with the same finding, once it knows that the value it is worked out from is not refused. It also
+//! refuses, under the same code, a value that overflows where a block runs on it in place of a given
+//! one.
 //!
 //! For CXF loads the resolver refuses earlier and more broadly: strict-finite parameter grounding
 //! in `oce-cxf` rejects non-finite values at every composite level and any non-finite expression
@@ -24,6 +26,7 @@ use oce_diag::{DiagCode, Diagnostic};
 use oce_model::{BlockInstance, Value};
 
 use super::block_subject_of;
+use super::params_flattened::{find_param, real_value};
 
 /// Emit one [`DiagCode::NonFiniteParameter`] error per non-finite Real parameter on `blk`, in
 /// parameter declaration order, and report whether any was found.
@@ -54,6 +57,27 @@ pub(super) fn non_finite(blk: &BlockInstance, name: &str, v: f64, note: &str) ->
             "parameter `{name}` on block `{}` must be finite; got {v}{note}",
             quoted_identifier(&blk.class_iri),
             name = quoted_identifier(name)
+        ),
+    )
+    .with_subject(block_subject_of(blk))
+}
+
+/// The error about a block that would run on the value `used` for `parameter`, which is not finite
+/// although every given value is. It is worked out from `operand`, the value to correct.
+pub(super) fn non_finite_used(
+    blk: &BlockInstance,
+    parameter: &str,
+    used: f64,
+    operand: &str,
+) -> Diagnostic {
+    let given = find_param(&blk.params, operand).and_then(real_value);
+    let given_text = given.map_or_else(String::new, |given| format!("got {given:?}, with which "));
+    Diagnostic::error(
+        DiagCode::NonFiniteParameter,
+        format!(
+            "parameter `{operand}` on block `{}` must leave a finite `{parameter}` to run on; \
+             {given_text}the block would run on `{parameter}` = {used}",
+            quoted_identifier(&blk.class_iri),
         ),
     )
     .with_subject(block_subject_of(blk))

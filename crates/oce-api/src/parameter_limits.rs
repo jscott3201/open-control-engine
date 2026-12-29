@@ -69,8 +69,8 @@ pub struct WorkedOutLimit {
 /// bounds that either list puts on one parameter alone. It has no rule about several parameters, such
 /// as [`crate::CatalogRule::RealQuotientGreaterOrEqual`].
 ///
-/// Some checks of a load are in neither list: that a value is finite, that an Integer on a Real
-/// parameter is exact, the size of the whole model, and the start of a run in Checked execution.
+/// Some checks of a load are in neither list: that a value is finite, given, worked out or used in
+/// place of a given one ([`crate::ReplacedValue`]), that an Integer on a Real parameter is exact, the size of the whole model, and the start of a run in Checked execution.
 ///
 /// The first call allocates the rows once. It reads no engine and is never called by a tick.
 ///

@@ -6,8 +6,8 @@ use alloc::vec::Vec;
 
 use oce_model::{ParamTable, Value};
 
-use super::{USED_VALUES, used_parameter_value};
-use crate::{LogicalVariablePulse, catalog, class_parameters};
+use super::{USED_VALUES, used_parameter_operand, used_parameter_value};
+use crate::{LogicalVariablePulse, PARAM_LIMITS, catalog, class_parameters};
 
 const PULSE: &str = "CDL.Logical.VariablePulse";
 
@@ -107,6 +107,14 @@ fn every_row_names_a_registered_class_and_a_parameter_of_it_once() {
         );
         let parameters = class_parameters(row.class_path).expect("registered");
         assert!(parameters.iter().any(|p| p.name == row.parameter));
+        assert!(parameters.iter().any(|p| p.name == row.operand));
+        assert_ne!(row.operand, row.parameter);
+        let operand = used_parameter_operand(row.class_path, row.parameter);
+        assert_eq!(operand, Some(row.operand));
+        // A value that overflows is refused for every row, or the check has to say why not.
+        let limits = PARAM_LIMITS.iter();
+        let mut limits = limits.filter(|limits| limits.class_path == row.class_path);
+        assert!(limits.any(|limits| limits.finite_when_used.contains(&row.parameter)));
         let same = |other: &&super::UsedValue| {
             (other.class_path, other.parameter) == (row.class_path, row.parameter)
         };
@@ -126,5 +134,27 @@ fn the_block_pulses_with_the_published_period() {
         };
         let pulses_with = block.adjusted_period(crate::numeric::Probe::default());
         assert_eq!(pulses_with.to_bits(), used(period, Some(hold)).to_bits());
+    }
+}
+
+#[test]
+fn the_used_period_overflows_from_one_double_on() {
+    let largest = 8.899470964664929e307_f64;
+    for period in [f64::MIN, -4.0, 4.0, 1.79e308, f64::MAX] {
+        // The largest hold time leaves the largest finite period, whatever period is given.
+        assert_eq!(used(period, Some(largest)), f64::MAX);
+        assert_eq!(used(period, Some(largest.next_up())), f64::INFINITY);
+    }
+}
+
+#[test]
+fn there_is_no_operand_where_no_value_is_replaced() {
+    for (class, parameter) in [
+        (PULSE, "minTruFalHol"),
+        (PULSE, "junk"),
+        ("CDL.Logical.Sources.Pulse", "period"),
+        ("CDL.Junk", "period"),
+    ] {
+        assert_eq!(used_parameter_operand(class, parameter), None);
     }
 }
