@@ -27,9 +27,9 @@
 # default); each of its jobs takes the tip as it is when the job starts, so a merge that lands
 # during the run can hand the fan-in cells built from two commits, which fails the comparison
 # rather than passing it (re-run it). `docs-section` calls a workflow of open-control-docs and hands
-# it the same ref (docs/ci-and-the-gate.md, "The documentation section"). A dispatched run and a push run
-# check out the commit the event names (`github.sha`), the same one in every job: `gh workflow run
-# release-gate.yml --ref <branch>` therefore tests that branch's head with that branch's workflow
+# it the same ref (docs/ci-and-the-gate.md, "The documentation section"). A dispatched run and a
+# push run check out the commit the event names (`github.sha`), the same one in every job: `gh
+# workflow run release-gate.yml --ref <branch>` therefore tests that branch's head with that branch's workflow
 # file, which is how a PR that changes this file shows it green before it merges. A release PR
 # checks out its merge ref.
 #
@@ -171,7 +171,7 @@ jobs:
   # permissions of its own because the file grants only `contents: read`.
   docs-section:
     name: documentation section
-    uses: jscott3201/open-control-docs/.github/workflows/section.yml@343b6d43bd691cd55fcb64245e9be45305ad8744
+    uses: jscott3201/open-control-docs/.github/workflows/section.yml@5beafc3e69690f78d8f791c916ed1ac5e09bb7f7
     with:
       section: engine
       ref: ${{ github.event_name == 'schedule' && 'development' || (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.sha || github.ref }}

@@ -354,9 +354,8 @@ heavy set, which does not include the strict-bit matrix or the macOS cell; a man
 the `pr-gate` run on the pull request's head SHA: name the workflow when checking
 (`gh pr checks <N>` prints each check's run). That is a procedure, not a control; GitHub #552
 tracks making it one. A scheduled run checks out the `development` tip as each job
-starts, except in `docs-section`, which builds
-[the default branch at the time of the event](#the-documentation-section); a merge landing during
-such a run can hand the fan-in cells built from two commits, which fails the comparison instead of passing it. `check-workflow-gates.sh` pins the triggers, the
+starts; a merge landing during such a run can hand the fan-in cells built from two commits, which
+fails the comparison instead of passing it. `check-workflow-gates.sh` pins the triggers, the
 checkout refs and both concurrency lines of both files.
 
 **How a skip passes `CI OK`.** Each lane-filtered job has exactly one job-level `if:`,
