@@ -21,7 +21,7 @@ outputs:
       Outputs true if u is greater than the threshold with hysteresis
 
 notes:
-  pitfall (h): With t = 5 and h = 2, the engine turns on above 5 and releases at 3. It enables hysteresis for any positive h; the pinned block requires h >= 1e-10 to enable it. At h = 5e-11, inputs [6,5] keep the engine output true on the second frame. At h = 0 it turns off there.
+  pitfall (h): With t = 5 and h = 2, the engine turns on above 5 and releases at 3. The hysteresis starts at h = 1e-10, as in the pinned block: inputs [6,5] keep the output true on the second frame. With a smaller h, such as 5e-11 or 0, the block has no memory and turns off there.
 
 links:
   source at the pinned Buildings commit: https://github.com/lbl-srg/modelica-buildings/blob/a131864e4c4df22ebcd52bb8da439de0087ac365/Buildings/Controls/OBC/CDL/Reals/GreaterThreshold.mo

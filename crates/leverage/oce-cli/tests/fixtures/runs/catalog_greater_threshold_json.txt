@@ -21,7 +21,7 @@ exit: 0
       {
         "kind": "pitfall",
         "subject": "h",
-        "text": "With t = 5 and h = 2, the engine turns on above 5 and releases at 3. It enables hysteresis for any positive h; the pinned block requires h >= 1e-10 to enable it. At h = 5e-11, inputs [6,5] keep the engine output true on the second frame. At h = 0 it turns off there."
+        "text": "With t = 5 and h = 2, the engine turns on above 5 and releases at 3. The hysteresis starts at h = 1e-10, as in the pinned block: inputs [6,5] keep the output true on the second frame. With a smaller h, such as 5e-11 or 0, the block has no memory and turns off there."
       }
     ],
     "outputs": [
