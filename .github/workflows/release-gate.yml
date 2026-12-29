@@ -26,12 +26,10 @@
 # the default branch; the pin keeps them on the integration tip even after `main` becomes the
 # default); each of its jobs takes the tip as it is when the job starts, so a merge that lands
 # during the run can hand the fan-in cells built from two commits, which fails the comparison
-# rather than passing it (re-run it). ONE JOB DIFFERS: `docs-section` calls a workflow of
-# open-control-docs that takes no ref, so on a schedule it builds the default branch at the time of
-# the event. That is `development` today; the pin does not hold it there if `main` becomes the
-# default (docs/ci-and-the-gate.md, "The documentation section"). A dispatched run and a push run
-# check out the commit the event names (`github.sha`), the same one in every job: `gh workflow run
-# release-gate.yml --ref <branch>` therefore tests that branch's head with that branch's workflow
+# rather than passing it (re-run it). `docs-section` calls a workflow of open-control-docs and hands
+# it the same ref (docs/ci-and-the-gate.md, "The documentation section"). A dispatched run and a
+# push run check out the commit the event names (`github.sha`), the same one in every job: `gh
+# workflow run release-gate.yml --ref <branch>` therefore tests that branch's head with that branch's workflow
 # file, which is how a PR that changes this file shows it green before it merges. A release PR
 # checks out its merge ref.
 #
@@ -102,7 +100,7 @@ on:
     branches: [main]
   schedule:
     # Nightly development-tip heavy gate. Schedules run on the default branch, so checkout below
-    # pins scheduled jobs back to `development` (all but `docs-section`; see the header).
+    # pins scheduled jobs back to `development`.
     - cron: "17 8 * * *"
   workflow_dispatch:
 
@@ -167,16 +165,16 @@ jobs:
         run: python3 scripts/ci/library_canary.py --publish "$RUNNER_TEMP/report" "$(git -C "$RUNNER_TEMP/library" rev-parse HEAD)"
 
   # The engine's section of the documentation site, as pr-gate.yml's job of the same name builds it
-  # and at the same commit of open-control-docs (check-workflow-gates.sh). The called workflow checks
-  # out the event's own commit and takes no other: the merge ref of a release PR, the pushed or
-  # dispatched commit, and on a schedule the default branch (`development` today) at the time of the
-  # event, whatever CHECKOUT_REF says. It has no permissions of its own because the file grants only
-  # `contents: read`.
+  # and at the same commit of open-control-docs (check-workflow-gates.sh). Its checkout
+  # takes `ref`, the value of CHECKOUT_REF. GitHub has no `env` in the inputs of a called workflow, so
+  # the expression stands here once more, and check-workflow-gates.sh holds the two equal. It has no
+  # permissions of its own because the file grants only `contents: read`.
   docs-section:
     name: documentation section
-    uses: jscott3201/open-control-docs/.github/workflows/section.yml@7efed4b289651f95f26b0351af1a3445038800c1
+    uses: jscott3201/open-control-docs/.github/workflows/section.yml@44ce0f55969397fae025c0bf809eaea2d6e1054a
     with:
       section: engine
+      ref: ${{ github.event_name == 'schedule' && 'development' || (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.sha || github.ref }}
 
   # The book that docs-pages.yml publishes from `main` (mdBook, until the documentation site
   # replaces it). A release PR, a push to `main` and a dispatch on `main` render and check it here,

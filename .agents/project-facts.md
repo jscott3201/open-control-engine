@@ -365,7 +365,7 @@ so a change to a state layout moves neither file (the blobs and `class_signature
 instead); a change to a class's ports, parameter rules or defaults moves that class's row here and
 the id of every document that holds the class, in the pin and wherever else an id is recorded
 (receipts under `oce-verify`, CLI transcripts, `oce-diff` comparisons, blob headers and
-summaries, hand-pinned ids in tests and in `scripts/quantity-evidence/`).
+summaries, hand-pinned ids in tests).
 
 ## Formats stay at revision 1, and the workspace version separates layouts
 

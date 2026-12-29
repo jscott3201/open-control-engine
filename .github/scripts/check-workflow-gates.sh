@@ -2433,8 +2433,11 @@ require_no_job_conditions "$release" ci-ok 'CI OK' library-canary
 # The documentation section (issue #1376): both workflows call the one workflow of open-control-docs
 # that builds it, at the same full commit, and each job is held to its whole definition. So it cannot
 # get a secret, more rights, the input `pinned` (which would not read this repository's texts), a
-# condition of its own or a step. The commit stands in the two workflow files alone, so moving it
-# changes no line here; that it is on `main` of that repository is for the reviewer to look up.
+# condition of its own or a step. In release-gate.yml it passes the value of CHECKOUT_REF, which is
+# pinned above, as `ref`, so a nightly section stays on `development` by name (issue #1439); a pull
+# request passes none and builds its merge commit. The commit stands in the two workflow files
+# alone, so moving it changes no line here; that it is on `main` of that repository is for the
+# reviewer to look up.
 section_workflow='jscott3201/open-control-docs/.github/workflows/section.yml'
 section_commit="$(sed -n "s|^    uses: ${section_workflow//./\\.}@\([0-9a-f]\{40\}\)\$|\1|p" "$ci")"
 if [[ ! "$section_commit" =~ ^[0-9a-f]{40}$ ]]; then
@@ -2454,6 +2457,9 @@ for workflow in "$ci" "$release"; do
     echo "    uses: $section_workflow@$section_commit"
     echo '    with:'
     echo '      section: engine'
+    if [ "$workflow" = "$release" ]; then
+      sed -n 's/^  CHECKOUT_REF: /      ref: /p' "$release"
+    fi
   )"
   if [ "$(job_definition "$workflow" docs-section)" != "$expected_section" ]; then
     echo "FAIL: $workflow must run the pinned docs-section job, at the commit that $ci calls"

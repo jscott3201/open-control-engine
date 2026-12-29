@@ -309,10 +309,11 @@ whole, and the CLI's replay JSON prints the raw bytes, so a trace with snapshots
 
 * `EngineStateSnapshot::portability()` reads the manifest, and then the placement field.
 * The snapshot's `Debug` prints a block count, which goes. The connector count stays.
-* `scripts/quantity-evidence/capture.rs` hashes the snapshot under the key `manifest`. It should
-  hash the export instead.
-* `scripts/connector-evidence/check_post.py` reads fixed offsets, but only in outputs of engines
-  0.11.0 and 0.12.0. It stays.
+* Two evidence scripts did. No gate ran them, and #1438 removed them; the links show the last commit
+  that has them. [`capture.rs`](https://github.com/jscott3201/open-control-engine/blob/454be052b364f12ba6b25a7fbc33c05adbbaf04b/scripts/quantity-evidence/capture.rs)
+  of the quantity evidence hashes the snapshot under the key `manifest`, and
+  [`check_post.py`](https://github.com/jscott3201/open-control-engine/blob/454be052b364f12ba6b25a7fbc33c05adbbaf04b/scripts/connector-evidence/check_post.py)
+  of the connector evidence reads fixed offsets in outputs of engines 0.11.0 and 0.12.0.
 
 ## Order of pull requests
 
