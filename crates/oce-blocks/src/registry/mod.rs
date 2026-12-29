@@ -208,7 +208,7 @@ static CATALOG: &[&[RegistryEntry]] = &[
 
 // ---- parameter readers ----------------------------------------------------------------------
 
-fn find<'a>(params: &'a ParamTable, name: &str) -> Option<&'a Value> {
+pub(crate) fn find<'a>(params: &'a ParamTable, name: &str) -> Option<&'a Value> {
     params
         .values
         .iter()

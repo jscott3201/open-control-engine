@@ -49,6 +49,7 @@ mod catalog_rules;
 mod class_descriptions;
 mod class_metadata;
 mod class_signature;
+mod compared_defaults;
 mod constructed;
 mod declared_parameters;
 mod element_extents;
@@ -58,6 +59,7 @@ pub use catalog_rules::ParamRuleProjection;
 pub use class_signature::{
     ClassIdentityHash, class_identity_hash, class_is_target_bound, class_signature_hash,
 };
+pub use compared_defaults::compared_defaults;
 pub use constructed::{ConstructedBudget, MAX_CONSTRUCTED_WORDS, MAX_CONSTRUCTION_PEAK_BYTES};
 pub use feedthrough::FeedthroughInputs;
 pub use frame_period::{FramePeriod, FramePeriodError};

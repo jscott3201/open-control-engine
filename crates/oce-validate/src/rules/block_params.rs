@@ -6,25 +6,32 @@
 //! same values give the same findings whichever way they came.
 //!
 //! **What a rule judges.** A class rule judges the values that a model gives, and says nothing
-//! about a parameter that the model leaves out. The exceptions are listed in
-//! [`oce_blocks::PARAM_LIMITS`]: for a parameter named there as judged when it is left out, the
-//! rules are applied to the value that the block works out for it, and the finding says so. That
-//! table also holds limits beside the class rules, which move no content id. A worked-out value
-//! that overflows is refused in every class, listed there or not (issue #1338).
+//! about a parameter that the model leaves out, with these exceptions. In each of them the finding
+//! says which parameter was left out and what value it has:
+//!
+//! - A rule that compares two parameters compares the literal default of one that is left out with
+//!   the other ([`oce_blocks::compared_defaults`], issue #1369). That holds in every class and
+//!   needs no table, because the default is a constant that the block runs on. A rule about one
+//!   parameter does not read its default: every default is inside its own limit.
+//! - For a parameter that [`oce_blocks::PARAM_LIMITS`] names as judged when it is left out, the
+//!   rules are applied to the value that the block works out for it.
+//!
+//! That table also holds limits beside the class rules, which move no content id. A worked-out
+//! value that overflows is refused in every class, listed there or not (issue #1338).
 
 use std::collections::HashSet;
 use std::sync::Arc;
 
 use crate::findings::Findings;
 use oce_blocks::{
-    DerivedParameterValue, PARAM_LIMITS, ParamLimits, ParamRule, derived_parameter_values, lookup,
-    parameter_kind_fault,
+    DerivedParameterValue, PARAM_LIMITS, ParamLimits, ParamRule, compared_defaults,
+    derived_parameter_values, lookup, parameter_kind_fault,
 };
 use oce_diag::{DiagCode, Diagnostic, quoted_identifier};
 use oce_model::{BlockInstance, ModelGraph, Value, enum_descriptor};
 
 use super::params::check_rule;
-use super::params_flattened::range_error;
+use super::params_flattened::{range_error, real_value};
 use super::{block_subject_of, params_finite, params_kinds};
 
 /// Check raw resolved block parameters against the registry-published class rules.
@@ -105,6 +112,8 @@ pub(crate) fn check_block(blk: &BlockInstance, limits: &[ParamLimits], diags: &m
 ///
 /// - The values that the model gives come first. A limit waits where a class rule or the kind of
 ///   the value already refuses a parameter that the limit names.
+/// - A rule that compares a literal default waits in the same way: the value beside the default is
+///   the one to correct, and one finding says so.
 /// - A value that the block works out waits where the value it is worked out from is refused: that
 ///   one is the value to correct.
 /// - A worked-out value that is not finite is refused in every class, as the same value given by
@@ -131,9 +140,7 @@ fn judge_rules(
             .collect();
         if !read.is_empty() {
             waiting.push((rule, is_limit, read));
-        } else if !(is_limit && is_refused_already(blk, rule, &refused))
-            && diags.judge(rule, |diags| check_rule(blk, rule, diags))
-        {
+        } else if judge_rule(blk, rule, is_limit, String::new(), &refused, diags) {
             refused.push(rule);
         }
     }
@@ -167,20 +174,52 @@ fn judge_rules(
     let values = values.map(|value| (Arc::from(value.parameter), Value::Real(value.value)));
     block.params.values.extend(values);
     for (rule, is_limit, read) in waiting {
-        if !read.iter().all(|value| usable.contains(value))
-            || is_limit && is_refused_already(&block, rule, &refused)
-        {
+        if !read.iter().all(|value| usable.contains(value)) {
             continue;
         }
-        if diags.judge(rule, |diags| check_worked_out(&block, rule, &read, diags)) {
+        let origins = read.iter().map(|value| origin(&block, value)).collect();
+        if judge_rule(&block, rule, is_limit, origins, &refused, diags) {
             diags.also_about(read.iter().map(|value| Arc::from(value.operand)));
             refused.push(rule);
         }
     }
 }
 
+/// Judge `rule` on `blk` and on the literal defaults that it compares, unless it waits for a rule
+/// in `refused`, and say whether it raised an error. Each finding ends with `origins`, where the
+/// values in `blk` that the model leaves out come from, and with the defaults compared.
+fn judge_rule(
+    blk: &BlockInstance,
+    rule: ParamRule,
+    is_limit: bool,
+    mut origins: String,
+    refused: &[ParamRule],
+    diags: &mut Findings,
+) -> bool {
+    let mut defaults = compared_defaults(&blk.class_iri, rule, &blk.params).peekable();
+    let is_given = |(name, _): &(Arc<str>, Value)| rule.names_parameter(name);
+    // Defaults alone need no judging: those of a class agree with each other.
+    let reads_a_default = defaults.peek().is_some() && blk.params.values.iter().any(is_given);
+    if (is_limit || reads_a_default) && is_refused_already(blk, rule, refused) {
+        return false;
+    }
+    if !reads_a_default {
+        return diags.judge(rule, |diags| check_noted(blk, rule, &origins, diags));
+    }
+    let mut block = blk.clone();
+    for (name, value) in defaults {
+        if let Some(number) = real_value(&value) {
+            origins.push_str(&format!(
+                "; `{name}` is left out, so it has its default of {number}"
+            ));
+        }
+        block.params.values.push((Arc::from(name), value));
+    }
+    diags.judge(rule, |diags| check_noted(&block, rule, &origins, diags))
+}
+
 /// Whether the kind of a value or one of the rules in `refused` already refuses a parameter of
-/// `blk` that the limit `rule` names.
+/// `blk` that `rule` names.
 fn is_refused_already(blk: &BlockInstance, rule: ParamRule, refused: &[ParamRule]) -> bool {
     blk.params.values.iter().any(|(name, value)| {
         rule.names_parameter(name)
@@ -189,17 +228,13 @@ fn is_refused_already(blk: &BlockInstance, rule: ParamRule, refused: &[ParamRule
     })
 }
 
-/// Judge `rule` on a block that holds the worked-out values `read`, and say in each finding how
-/// they were worked out.
-fn check_worked_out(
-    block: &BlockInstance,
-    rule: ParamRule,
-    read: &[&DerivedParameterValue],
-    diags: &mut Findings,
-) {
-    let origins: String = read.iter().map(|value| origin(block, value)).collect();
+/// What `rule` says about `blk`, with `origins` at the end of each finding.
+fn check_noted(blk: &BlockInstance, rule: ParamRule, origins: &str, diags: &mut Findings) {
+    if origins.is_empty() {
+        return check_rule(blk, rule, diags);
+    }
     let mut found = Findings::default();
-    check_rule(block, rule, &mut found);
+    check_rule(blk, rule, &mut found);
     for finding in found.iter() {
         diags.raise(|| {
             Diagnostic::new(
@@ -207,7 +242,7 @@ fn check_worked_out(
                 finding.code,
                 format!("{}{origins}", finding.message),
             )
-            .with_subject(block_subject_of(block))
+            .with_subject(block_subject_of(blk))
         });
     }
 }
@@ -231,3 +266,7 @@ fn origin(blk: &BlockInstance, value: &DerivedParameterValue) -> String {
 #[cfg(test)]
 #[path = "block_params_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "left_out_defaults_tests.rs"]
+mod left_out_defaults_tests;
