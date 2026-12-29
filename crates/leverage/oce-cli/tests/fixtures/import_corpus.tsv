@@ -58,6 +58,7 @@ same-id	-	0	0	crates/oce-api/tests/fixtures/library_rules/HW-0011/graph.cxf.json
 same-id	-	0	0	crates/oce-api/tests/fixtures/library_rules/SYS-0006/graph.cxf.jsonld
 same-id	-	0	0	crates/oce-api/tests/fixtures/library_rules/VAV-0005/graph.cxf.jsonld
 same-id	-	0	0	crates/oce-api/tests/fixtures/library_rules/VFD-0004/graph.cxf.jsonld
+refused	invalid-name	-	-	crates/oce-api/tests/fixtures/limit_slew_rate.jsonld
 same-id	-	0	0	crates/oce-api/tests/fixtures/moving_window_count.jsonld
 same-id	-	4	0	crates/oce-api/tests/fixtures/previous_time_layout/proof.jsonld
 author-refused	invalid-name	20	0	crates/oce-api/tests/fixtures/previous_time_layout/reals.jsonld
