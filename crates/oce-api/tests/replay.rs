@@ -334,3 +334,51 @@ fn host_eligibility_refusals_preserve_fresh_and_advanced_state_and_restore_windo
         }
     }
 }
+
+/// `LimitSlewRate` has limits since issue #1338 that are no part of its class signature. The four
+/// payloads are the records that `development` at `92f0c2e9` wrote before that, for a step from 0
+/// to 10 at 1 s frames, and the content id is the one it gave the model. They stand under this
+/// build's own descriptor, as every record fixture here does, so that a new engine version does not
+/// refuse them.
+#[test]
+fn records_of_a_limited_class_written_before_its_limits_still_load_and_replay() {
+    let model = include_bytes!("fixtures/limit_slew_rate.jsonld");
+    let mut engine = Engine::new();
+    let _ = engine.load_cxf(model).unwrap();
+    assert_eq!(
+        engine.content_id().unwrap().to_string(),
+        "oce:canon1:3b6370ebf7098ae0852bba32df25d332978cce4204c189d0807e6e58f358f3ca"
+    );
+    let payloads = include_str!("fixtures/replay_limit_slew_rate.hex");
+    let mut outputs = Vec::new();
+    for payload in payloads.lines() {
+        let written = replay_oracle::assemble(
+            replay_oracle::DESCRIPTOR,
+            None,
+            &replay_oracle::hex(payload),
+        );
+        let record = ReplayRecord::from_bytes(&written).unwrap();
+        record
+            .check_compatible(&CompatibilityDescriptor::current(None))
+            .unwrap();
+        let inputs: Vec<_> = record
+            .inputs()
+            .iter()
+            .map(|(path, value)| (path.as_str(), value.clone()))
+            .collect();
+        let plan = engine.prepare_frame(record.time(), &inputs).unwrap();
+        let completed = engine.execute_frame(plan).unwrap();
+        record.verify(&completed).unwrap();
+        assert_eq!(completed.replay_record().unwrap().as_bytes(), written);
+        outputs.push(record.outputs()[0].1.clone());
+    }
+    // At rest, then held until the step acts, then two seconds of it.
+    let expected = [0.0, 0.0, 4.0, 6.919_497_285_804_448].map(Value::Real);
+    assert_eq!(outputs.len(), expected.len());
+    for (output, expected) in outputs.iter().zip(&expected) {
+        let (Value::Real(output), Value::Real(expected)) = (output, expected) else {
+            panic!("Real outputs");
+        };
+        assert!((output - expected).abs() < 1e-12, "{output} {expected}");
+    }
+}

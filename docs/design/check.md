@@ -159,8 +159,8 @@ absent, as it is from the topology; its `undriven-boundary-output` warning is in
 
 **A parameter** is `{ "path", "type", "enumeration", "value", "min", "max" }`, from one row of
 `ParamTable::iter()` (`crates/oce-api/src/params.rs`: path, value, `ParamAttrs`). `min` and `max`
-are `ParamAttrs::min`, `max`: the static single-parameter bounds of the class's rules, `null` where
-none; cross-parameter rules are not listed (`oce catalog`'s `range` already renders them per
+are `ParamAttrs::min`, `max`: the static single-parameter bounds of the class's rules and of
+the limits beside them (`oce_blocks::PARAM_LIMITS`), `null` where none; cross-parameter rules are not listed (`oce catalog`'s `range` already renders them per
 class). It has no `unit` or `quantity`: `ParamAttrs` documents both as "`None` until
 per-parameter attribute provenance is carried on `oce_model::ParamTable`", so the keys would always
 be `null` (ruling 6). `ParamTable::iter` yields rows in entry order, and two rows can share a path

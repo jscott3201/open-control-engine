@@ -44,8 +44,8 @@
 //!   #1227 measured `4.4e12`). At `td >= 1e-290` a `t1` or an `h - t1` that is subnormal stands
 //!   for a travel below `2^-1022 r`, and outside the band `r < |d| / td <= 2M / 1e-290`, which
 //!   is below `2^965 M`: that travel is below `2^-57 M`, under a unit of `M` whatever the
-//!   division rounds to. The rows at `td = 1e-290` and at the classes' floors (`1e-13` for
-//!   `LimitSlewRate`, `1e-15` for `Ramp`) hold the bound there.
+//!   division rounds to. The rows at `td = 1e-290`, at `1e-13` and at `1e-15`, the smallest
+//!   `td` that `LimitSlewRate` and `Ramp` pass, hold the bound there.
 //!
 //!   **Where `v - y` overflows** the same operations run on halves, and halving and doubling
 //!   are exact, so the count and the bound are the same. The end-of-rate-phase guard returns

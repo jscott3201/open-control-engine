@@ -89,6 +89,10 @@ const DERIVED_DEFAULTS: &[DerivedDefault] = &[
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DerivedParameterValue {
+    /// The parameter that the model leaves out.
+    pub parameter: &'static str,
+    /// The parameter that the value is worked out from.
+    pub operand: &'static str,
     /// The value the block runs on.
     pub value: f64,
     /// How the class works it out: its [`DefaultSource::Derived`] formula.
@@ -121,33 +125,68 @@ pub fn derived_parameter_value(
     parameter: &str,
     params: &ParamTable,
 ) -> Option<DerivedParameterValue> {
-    let row = DERIVED_DEFAULTS
+    DERIVED_DEFAULTS
         .iter()
-        .find(|row| row.class_path == class_path && row.parameter == parameter)?;
-    let given = |name: &str| -> Option<&Value> { super::find(params, name) };
-    if given(parameter).is_some() {
-        return None;
-    }
-    let operand_is_usable = match given(row.operand) {
-        Some(value) => parameter_kind_fault(class_path, row.operand, value).is_none(),
-        None => !super::param_rules(class_path)
+        .find(|row| row.class_path == class_path && row.parameter == parameter)?
+        .worked_out(params)
+}
+
+/// Every value that a block of `class_path` built from `params` works out for itself: what
+/// [`derived_parameter_value`] gives for each parameter of the class. Total; never panics.
+///
+/// ```
+/// use oce_blocks::derived_parameter_values;
+/// use oce_model::{ParamTable, Value};
+///
+/// let params = ParamTable { values: vec![("raisingSlewRate".into(), Value::Real(2.0))] };
+/// let worked_out: Vec<_> = derived_parameter_values("CDL.Reals.LimitSlewRate", &params)
+///     .map(|derived| (derived.parameter, derived.value, derived.operand))
+///     .collect();
+/// assert_eq!(
+///     worked_out,
+///     [("fallingSlewRate", -2.0, "raisingSlewRate"), ("Td", 20.0, "raisingSlewRate")]
+/// );
+/// ```
+pub fn derived_parameter_values(
+    class_path: &str,
+    params: &ParamTable,
+) -> impl Iterator<Item = DerivedParameterValue> {
+    DERIVED_DEFAULTS
+        .iter()
+        .filter(move |row| row.class_path == class_path)
+        .filter_map(move |row| row.worked_out(params))
+}
+
+impl DerivedDefault {
+    /// The value for `params`, or `None` as [`derived_parameter_value`] says.
+    fn worked_out(&self, params: &ParamTable) -> Option<DerivedParameterValue> {
+        let given = |name: &str| -> Option<&Value> { super::find(params, name) };
+        if given(self.parameter).is_some() {
+            return None;
+        }
+        let operand_is_usable = match given(self.operand) {
+            Some(value) => parameter_kind_fault(self.class_path, self.operand, value).is_none(),
+            None => !super::param_rules(self.class_path).iter().any(
+                |rule| matches!(rule, ParamRule::Required { name, .. } if *name == self.operand),
+            ),
+        };
+        if !operand_is_usable {
+            return None;
+        }
+        let formula = super::param_defaults(self.class_path)
             .iter()
-            .any(|rule| matches!(rule, ParamRule::Required { name, .. } if *name == row.operand)),
-    };
-    if !operand_is_usable {
-        return None;
+            .find(|default| default.name == self.parameter)
+            .and_then(|default| match default.default {
+                DefaultSource::Derived { formula } => Some(formula),
+                _ => None,
+            })?;
+        Some(DerivedParameterValue {
+            parameter: self.parameter,
+            operand: self.operand,
+            value: (self.value)(params),
+            formula,
+        })
     }
-    let formula = super::param_defaults(class_path)
-        .iter()
-        .find(|default| default.name == parameter)
-        .and_then(|default| match default.default {
-            DefaultSource::Derived { formula } => Some(formula),
-            _ => None,
-        })?;
-    Some(DerivedParameterValue {
-        value: (row.value)(params),
-        formula,
-    })
 }
 
 #[cfg(test)]

@@ -5,8 +5,8 @@ use crate::support;
 
 use oce_author::{
     Block, Boundary, Connection, Endpoint, Finding, Identifier, Literal, MemberRef, Origin,
-    ParamValue, ProvenanceId, STAGE_ONE_CODES, Sequence, Severity, SignalType, validate,
-    validate_author_side,
+    ParamValue, ProvenanceId, STAGE_ONE_CODES, Sequence, Severity, SignalType, from_wire_str,
+    parse_text, print_text, to_wire_string, validate, validate_author_side,
 };
 
 use support::{codes, econ_enable, id};
@@ -353,6 +353,52 @@ fn non_finite_parameter() {
             pair("non-finite-parameter", "hys.uLow")
         ]
     );
+}
+
+/// The limits that `LimitSlewRate` has beside its class rules (engine issue #1338), in the model and
+/// through both files. A time constant that is left out is worked out from the rate, so its finding
+/// is about the rate.
+#[test]
+fn a_slew_rate_outside_the_limits_of_its_source_is_out_of_range() {
+    const OUT: &str = "parameter-out-of-range";
+    let (raising, falling, td) = ("raisingSlewRate", "fallingSlewRate", "Td");
+    let given =
+        |values: [f64; 3]| vec![(raising, values[0]), (falling, values[1]), (td, values[2])];
+    let mut cases = vec![
+        (given([1e-37, -1e-37, 1e-15]), None),
+        (vec![(raising, 1e-16)], None),
+        (vec![(raising, 1e-16_f64.next_down())], Some((OUT, raising))),
+        (
+            vec![(raising, 1e308)],
+            Some(("non-finite-parameter", raising)),
+        ),
+        (vec![(raising, -1.0)], Some((OUT, raising))),
+    ];
+    for value in [1e-37_f64.next_down(), 0.0, -0.0, -1.0] {
+        cases.push((given([value, -1.0, 1.0]), Some((OUT, raising))));
+        cases.push((given([1.0, -value, 1.0]), Some((OUT, falling))));
+    }
+    for value in [1e-15_f64.next_down(), 0.0, -0.0, -1.0] {
+        cases.push((given([1.0, -1.0, value]), Some((OUT, td))));
+    }
+    for (values, refused) in cases {
+        let values: Vec<_> = values.iter().map(|&(name, v)| (name, real(v))).collect();
+        let limiter = assigned("lim", "CDL.Reals.LimitSlewRate", &values);
+        let mut sequence = with_block(limiter);
+        sequence.connections.push(Connection::new(
+            Endpoint::parse("src.y"),
+            Endpoint::parse("lim.u"),
+        ));
+        let expected: Vec<_> = refused
+            .map(|(code, name)| pair(code, &format!("lim.{name}")))
+            .into_iter()
+            .collect();
+        let wire = from_wire_str(&to_wire_string(&sequence).unwrap()).expect("reads");
+        let text = parse_text(&print_text(&sequence).unwrap()).expect("parses");
+        for sequence in [&sequence, &wire, &text] {
+            assert_eq!(codes(&validate(sequence)), expected, "{values:?}");
+        }
+    }
 }
 
 #[test]

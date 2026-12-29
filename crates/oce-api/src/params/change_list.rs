@@ -217,8 +217,9 @@ impl Engine {
                 let (mut about, mut kept): (Vec<Placed>, Vec<Placed>) =
                     block.iter().copied().partition(is_read);
                 if about.is_empty() {
-                    // The errors are about a value that the block works out. Any change can be
-                    // the one to correct, so nothing else about this block holds for certain.
+                    // No error says that it was read from a changed parameter. None is known to
+                    // do that: a value that the block works out names what it comes from. Any
+                    // change can then be the one to correct, so nothing else holds for certain.
                     std::mem::swap(&mut about, &mut kept);
                 }
                 let findings = refused.into_error().diagnostics;

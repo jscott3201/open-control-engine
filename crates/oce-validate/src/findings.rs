@@ -16,6 +16,8 @@ pub(crate) struct Findings {
     sources: HashMap<*const u8, Arc<str>>,
     // The class rule being judged, for the errors it raises.
     judging: Option<ParamRule>,
+    // Whether the rule being judged raised an error.
+    refused: bool,
     at_fault: AtFault,
 }
 
@@ -45,12 +47,21 @@ impl Findings {
         self.raise(|| diagnostic);
     }
 
-    /// Judge `rule` with `check`; an error that it raises was read from every parameter of that
-    /// rule, unless it names its own ([`Self::push_about`]).
-    pub(crate) fn judge(&mut self, rule: ParamRule, check: impl FnOnce(&mut Self)) {
+    /// Judge `rule` with `check`, and say whether it raised an error. An error that it raises was
+    /// read from every parameter of that rule, unless it names its own ([`Self::push_about`]).
+    pub(crate) fn judge(&mut self, rule: ParamRule, check: impl FnOnce(&mut Self)) -> bool {
         self.judging = Some(rule);
+        self.refused = false;
         check(self);
         self.judging = None;
+        self.refused
+    }
+
+    /// The error raised last was read from the parameters `names` too.
+    pub(crate) fn also_about(&mut self, names: impl IntoIterator<Item = Arc<str>>) {
+        if !self.has_ended() {
+            self.at_fault.parameters.extend(names);
+        }
     }
 
     /// [`Self::push`] an error that was read from the parameters `names` alone.
@@ -62,9 +73,7 @@ impl Findings {
         let judging = self.judging.take();
         self.push(diagnostic);
         self.judging = judging;
-        if !self.has_ended() {
-            self.at_fault.parameters.extend(names);
-        }
+        self.also_about(names);
     }
 
     pub(crate) fn raise(&mut self, build: impl FnOnce() -> Diagnostic) {
@@ -76,6 +85,7 @@ impl Findings {
             is_error = diagnostic.is_error();
             diagnostic
         });
+        self.refused |= is_error;
         if is_error
             && let Some(rule) = self.judging
             && self.at_fault.rules.last() != Some(&rule)

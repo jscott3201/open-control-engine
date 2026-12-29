@@ -7,7 +7,7 @@ use alloc::vec::Vec;
 
 use oce_model::{ParamTable, Value};
 
-use super::{DERIVED_DEFAULTS, derived_parameter_value};
+use super::{DERIVED_DEFAULTS, derived_parameter_value, derived_parameter_values};
 use crate::{DefaultSource, ParamNameTemplate, catalog, class_parameters};
 
 fn table(values: Vec<(&str, Value)>) -> ParamTable {
@@ -139,6 +139,7 @@ fn each_value_is_what_its_published_formula_gives() {
             "{class}.{parameter}"
         );
         assert_eq!(derived.formula, formula, "{class}.{parameter}");
+        assert_eq!((derived.parameter, derived.operand), (parameter, operand));
     }
 }
 
@@ -179,4 +180,50 @@ fn nothing_is_worked_out_for_a_given_parameter_or_from_an_unusable_one() {
             None
         );
     }
+}
+
+/// A formula names the parameter that the row works the value out from, so a finding that shows the
+/// formula names it too.
+#[test]
+fn each_formula_reads_the_operand_of_its_row() {
+    for row in DERIVED_DEFAULTS {
+        let given = class_parameters(row.class_path).expect("registered");
+        let parameter = given.iter().find(|given| given.name == row.parameter);
+        let Some(DefaultSource::Derived { formula }) = parameter.map(|given| given.default) else {
+            panic!("{}.{}", row.class_path, row.parameter);
+        };
+        let mut words = formula.split(|c: char| !c.is_alphanumeric() && c != '_');
+        assert!(words.any(|word| word == row.operand), "{formula}");
+    }
+}
+
+#[test]
+fn all_values_of_a_class_are_those_of_its_parameters_one_by_one() {
+    let values = [
+        ("n", Value::Integer(3)),
+        ("trueHoldDuration", Value::Real(2.0)),
+        ("period", Value::Real(3.0)),
+        ("raisingSlewRate", Value::Real(5.0)),
+        ("xi_start", Value::Real(7.0)),
+        ("Td", Value::Real(0.5)),
+    ];
+    for given in [&values[..], &values[..5], &[]] {
+        let params = table(given.to_vec());
+        for entry in catalog() {
+            let class = entry.class_path;
+            let one_by_one: Vec<_> = DERIVED_DEFAULTS
+                .iter()
+                .filter(|row| row.class_path == class)
+                .filter_map(|row| derived_parameter_value(class, row.parameter, &params))
+                .collect();
+            let all: Vec<_> = derived_parameter_values(class, &params).collect();
+            assert_eq!(all, one_by_one, "{class}");
+        }
+    }
+    let of =
+        |class, count| derived_parameter_values(class, &table(values[..count].to_vec())).count();
+    assert_eq!(of("CDL.Reals.LimitSlewRate", 5), 2);
+    assert_eq!(of("CDL.Reals.LimitSlewRate", 6), 1);
+    assert_eq!(of("CDL.Reals.PID", 6), 0);
+    assert_eq!(of("CDL.Junk", 6), 0);
 }

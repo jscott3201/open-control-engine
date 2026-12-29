@@ -1,11 +1,13 @@
 //! Limits beside the class rules, and values that a block works out for itself, judged through
-//! rows that exist only here: the shipped table is empty.
+//! rows that exist only here, and what holds for every value that a class works out.
 
 use std::sync::Arc;
 
-use oce_blocks::{PARAM_LIMITS, ParamLimits, ParamRule};
+use oce_blocks::{
+    PARAM_LIMITS, ParamLimits, ParamRule, catalog, class_parameters, derived_parameter_value,
+};
 use oce_diag::{DiagCode, Diagnostic};
-use oce_model::{BlockId, BlockInstance, ModelGraph, ParamTable, Value};
+use oce_model::{BlockId, BlockInstance, ModelGraph, ParamTable, Value, ValueType};
 
 use super::check_block;
 use crate::findings::Findings;
@@ -14,7 +16,7 @@ use crate::validate_model_parameters;
 const PULSE: &str = "CDL.Logical.VariablePulse";
 
 /// One `VariablePulse` whose `minTruFalHol` is judged when it is left out, and one
-/// `LimitSlewRate` with a limit of its own beside its class rules.
+/// `LimitSlewRate` with a single limit beside its class rules.
 const LIMITS: &[ParamLimits] = &[
     ParamLimits::new(PULSE, &[], &["minTruFalHol"]),
     ParamLimits::new(
@@ -84,7 +86,7 @@ fn a_value_worked_out_is_judged_like_the_same_value_given_and_says_where_it_come
         assert_eq!(
             left_out.message,
             format!(
-                "{}; `minTruFalHol` is left out, so it is `0.01 * period`",
+                "{}; `minTruFalHol` is left out, so it is `0.01 * period` with `period` = -4",
                 given.message
             )
         );
@@ -105,14 +107,12 @@ fn a_finding_about_given_values_carries_no_note() {
 }
 
 #[test]
-fn a_limit_is_judged_beside_the_class_rules_and_each_cause_is_reported() {
+fn a_limit_is_judged_beside_the_class_rules_and_one_wrong_value_is_one_finding() {
     let class = "CDL.Reals.LimitSlewRate";
     assert_eq!(findings(class, &[("raisingSlewRate", 0.0)], &[]), []);
     assert_eq!(
         texts(&findings(class, &[("raisingSlewRate", 0.0)], LIMITS)),
         [
-            "error: parameter `Td` on block `CDL.Reals.LimitSlewRate` must be > 0; got 0; `Td` is \
-             left out, so it is `raisingSlewRate * 10.0`",
             "error: parameter `raisingSlewRate` on block `CDL.Reals.LimitSlewRate` must be >= \
              0.0000000000000000000000000000000000001; got 0",
         ]
@@ -139,23 +139,220 @@ fn a_required_parameter_left_out_is_one_finding_and_no_worked_out_one() {
     );
 }
 
-/// The shipped table is empty, so a value that a block works out is not judged yet: these load
-/// today, and each issue that adds a row changes that with a migration note of its own.
+/// A class without a row has none of its worked-out values judged. These load today, and each issue
+/// that adds a row changes that with a migration note of its own.
 #[test]
-fn the_shipped_table_judges_no_worked_out_value_yet() {
-    assert!(PARAM_LIMITS.is_empty());
+fn a_class_without_a_row_has_no_worked_out_value_judged() {
     for (class, name, value) in [
         (PULSE, "period", 0.0),
         (PULSE, "period", -4.0),
-        ("CDL.Reals.LimitSlewRate", "raisingSlewRate", 0.0),
         ("CDL.Reals.Ramp", "raisingSlewRate", 1e-13),
     ] {
+        assert!(PARAM_LIMITS.iter().all(|row| row.class_path != class));
         assert_eq!(
             findings(class, &[(name, value)], PARAM_LIMITS),
             [],
             "{class}"
         );
     }
+}
+
+/// A block of `class` that gives `operand` and, if there is one, `parameter`.
+fn with_operand(
+    class: &str,
+    operand: (&str, Value),
+    parameter: Option<(&str, f64)>,
+) -> BlockInstance {
+    let mut values = vec![(Arc::from(operand.0), operand.1)];
+    values.extend(parameter.map(|(name, value)| (Arc::from(name), Value::Real(value))));
+    // `Stage` requires this one beside its operand.
+    if class == "CDL.Integers.Stage" {
+        values.push((Arc::from("holdDuration"), Value::Real(1.0)));
+    }
+    BlockInstance {
+        id: BlockId(0),
+        class_iri: Arc::from(class),
+        inputs: Vec::new(),
+        outputs: Vec::new(),
+        params: ParamTable { values },
+        decl_order: 0,
+        instance_iri: Some(Arc::from("urn:test:block")),
+    }
+}
+
+/// The scalar parameters that a class works out from another one, with that one and its type.
+fn worked_out() -> Vec<(&'static str, &'static str, &'static str, ValueType)> {
+    let mut rows = Vec::new();
+    for entry in catalog() {
+        let class = entry.class_path;
+        for parameter in class_parameters(class).expect("registered") {
+            for operand in class_parameters(class).expect("registered") {
+                let one = match operand.value_type {
+                    ValueType::Integer => Value::Integer(1),
+                    _ => Value::Real(1.0),
+                };
+                let params = ParamTable {
+                    values: vec![(Arc::from(operand.name), one)],
+                };
+                let derived = derived_parameter_value(class, parameter.name, &params);
+                if derived.is_some_and(|derived| derived.operand == operand.name) {
+                    rows.push((class, parameter.name, operand.name, operand.value_type));
+                }
+            }
+        }
+    }
+    rows
+}
+
+/// A worked-out value that overflows is refused as the same value given by the model is, whatever
+/// the class, and a load says nothing about one that does not overflow beyond what the rules say.
+#[test]
+fn a_worked_out_value_that_overflows_is_refused_in_every_class() {
+    let rows = worked_out();
+    assert_eq!(rows.len(), 8, "{rows:?}");
+    let refused = |block: &BlockInstance, parameter: &str| -> Vec<Diagnostic> {
+        let mut found = Findings::default();
+        check_block(block, PARAM_LIMITS, &mut found);
+        let about = format!("parameter `{parameter}` on block");
+        let mut found = found.to_vec();
+        found.retain(|finding| {
+            finding.code == DiagCode::NonFiniteParameter && finding.message.starts_with(&about)
+        });
+        found
+    };
+    let mut overflowed = Vec::new();
+    for &(class, parameter, operand, kind) in &rows {
+        let operands: Vec<Value> = match kind {
+            ValueType::Integer => [1, 2, 1 << 30, i64::MAX].map(Value::Integer).to_vec(),
+            _ => [5e-324, 1.0, 1e300, 1e307, 2e307, 1e308, f64::MAX]
+                .map(Value::Real)
+                .to_vec(),
+        };
+        for given in operands {
+            let label = format!("{class}.{parameter} from {operand} = {given:?}");
+            let number = match given {
+                Value::Integer(given) => given.to_string(),
+                Value::Real(given) => given.to_string(),
+                _ => unreachable!("numbers"),
+            };
+            let left_out = with_operand(class, (operand, given.clone()), None);
+            let derived = derived_parameter_value(class, parameter, &left_out.params);
+            let derived = derived.expect("worked out");
+            let found = refused(&left_out, parameter);
+            if derived.value.is_finite() {
+                assert_eq!(found, [], "{label}");
+                continue;
+            }
+            overflowed.push((class, parameter));
+            let by_hand = with_operand(class, (operand, given), Some((parameter, derived.value)));
+            let by_hand = refused(&by_hand, parameter);
+            assert_eq!((found.len(), by_hand.len()), (1, 1), "{label}");
+            assert_eq!(found[0].subject, by_hand[0].subject, "{label}");
+            assert_eq!(
+                found[0].message,
+                format!(
+                    "{}; `{parameter}` is left out, so it is `{}` with `{operand}` = {number}",
+                    by_hand[0].message, derived.formula
+                )
+            );
+            let refusal = crate::validate_changed_parameters(&left_out).expect_err("refused");
+            assert!(
+                refusal.reads(operand) && refusal.reads(parameter),
+                "{label}"
+            );
+        }
+    }
+    // The only formula today whose value is larger than its operand.
+    overflowed.dedup();
+    assert_eq!(overflowed, [("CDL.Reals.LimitSlewRate", "Td")]);
+}
+
+/// An error about a worked-out value was read from the parameter it is worked out from, so a host
+/// that changed that one is told which change to correct (issue #1370).
+#[test]
+fn an_error_about_a_worked_out_value_names_what_it_is_worked_out_from() {
+    let real = Value::Real;
+    let limiter = "CDL.Reals.LimitSlewRate";
+    let rates = [
+        ("raisingSlewRate", real(1e-20)),
+        ("fallingSlewRate", real(-1.0)),
+    ];
+    assert_eq!(at_fault(limiter, &rates), ["raisingSlewRate"]);
+    let rates = [
+        ("fallingSlewRate", real(1.0)),
+        ("raisingSlewRate", real(1e308)),
+    ];
+    assert_eq!(
+        at_fault(limiter, &rates),
+        ["fallingSlewRate", "raisingSlewRate"],
+        "two causes"
+    );
+    // For every class that works a value out, under a limit that no value meets.
+    for (class, parameter, operand, kind) in worked_out() {
+        let limits: &'static [ParamRule] =
+            Box::leak(Box::new([ParamRule::RealLessOrEqualConstant {
+                name: parameter,
+                max: -1e300,
+            }]));
+        let judged: &'static [&'static str] = Box::leak(Box::new([parameter]));
+        let one = match kind {
+            ValueType::Integer => Value::Integer(1),
+            _ => Value::Real(1.0),
+        };
+        let block = with_operand(class, (operand, one), None);
+        let mut found = Findings::default();
+        check_block(
+            &block,
+            &[ParamLimits::new(class, limits, judged)],
+            &mut found,
+        );
+        let at_fault = found.take_at_fault();
+        let texts = texts(&found);
+        assert_eq!(texts.len(), 1, "{class}.{parameter}: {texts:?}");
+        assert!(
+            at_fault.reads(operand) && at_fault.reads(parameter),
+            "{class}.{parameter}"
+        );
+    }
+}
+
+/// A limit waits for the class rule that refuses the same value, and only for that.
+#[test]
+fn a_limit_waits_only_where_the_same_value_is_refused_already() {
+    let limits = [ParamLimits::new(
+        "CDL.Reals.PID",
+        &[
+            ParamRule::RealGreaterOrEqual {
+                name: "Ti",
+                min: 5.0,
+            },
+            ParamRule::RealGreaterOrEqual {
+                name: "Td",
+                min: 5.0,
+            },
+        ],
+        &[],
+    )];
+    let judged = |ti: f64, td: f64| -> Vec<String> {
+        let found = findings("CDL.Reals.PID", &[("Ti", ti), ("Td", td)], &limits);
+        texts(&found)
+            .iter()
+            .map(|text| text.replace(" on block `CDL.Reals.PID`", ""))
+            .collect()
+    };
+    let class_rule = "must be >= 0.0000000000001; got 0";
+    assert_eq!(
+        judged(0.0, 1.0),
+        [
+            format!("error: parameter `Ti` {class_rule}"),
+            "error: parameter `Td` must be >= 5; got 1".to_owned(),
+        ]
+    );
+    assert_eq!(
+        judged(1.0, 9.0),
+        ["error: parameter `Ti` must be >= 5; got 1"]
+    );
+    assert_eq!(judged(9.0, 9.0), Vec::<String>::new());
 }
 
 /// The findings of a whole model share the text budget of a load, and past it are refused as a

@@ -9,19 +9,23 @@
 //! about a parameter that the model leaves out. The exceptions are listed in
 //! [`oce_blocks::PARAM_LIMITS`]: for a parameter named there as judged when it is left out, the
 //! rules are applied to the value that the block works out for it, and the finding says so. That
-//! table also holds limits beside the class rules, which move no content id.
+//! table also holds limits beside the class rules, which move no content id. A worked-out value
+//! that overflows is refused in every class, listed there or not (issue #1338).
 
 use std::collections::HashSet;
 use std::sync::Arc;
 
 use crate::findings::Findings;
-use oce_blocks::{PARAM_LIMITS, ParamLimits, ParamRule, derived_parameter_value, lookup};
+use oce_blocks::{
+    DerivedParameterValue, PARAM_LIMITS, ParamLimits, ParamRule, derived_parameter_values, lookup,
+    parameter_kind_fault,
+};
 use oce_diag::{DiagCode, Diagnostic, quoted_identifier};
 use oce_model::{BlockInstance, ModelGraph, Value, enum_descriptor};
 
 use super::params::check_rule;
 use super::params_flattened::range_error;
-use super::{block_subject_of, params_kinds};
+use super::{block_subject_of, params_finite, params_kinds};
 
 /// Check raw resolved block parameters against the registry-published class rules.
 ///
@@ -54,7 +58,7 @@ pub(crate) fn check_block(blk: &BlockInstance, limits: &[ParamLimits], diags: &m
     }
     super::params_element_names::check_element_name_spelling(blk, diags);
     // Engine-wide finiteness gate (issue #362): runs for every block, registered or not.
-    let has_non_finite = super::params_finite::check_finite_params(blk, diags);
+    let has_non_finite = params_finite::check_finite_params(blk, diags);
     let Some(entry) = lookup(&blk.class_iri) else {
         return;
     };
@@ -91,78 +95,134 @@ pub(crate) fn check_block(blk: &BlockInstance, limits: &[ParamLimits], diags: &m
     let limits = limits
         .iter()
         .find(|row| row.class_path == blk.class_iri.as_ref());
-    let rules = entry
-        .param_rules()
-        .iter()
-        .chain(limits.map_or(&[][..], |row| row.rules));
-    match limits.and_then(|row| WorkedOut::of(blk, row.judged_when_left_out)) {
-        None => rules.for_each(|rule| diags.judge(*rule, |diags| check_rule(blk, *rule, diags))),
-        Some(worked_out) => rules.for_each(|rule| {
-            diags.judge(*rule, |diags| worked_out.check_rule(blk, *rule, diags));
-        }),
-    }
+    judge_rules(blk, entry.param_rules(), limits, diags);
     // Advisory, beside the class rules and not one of them (issue #879).
     super::stage_hold::check_stage_zero_hold(blk, diags);
 }
 
-/// A block with the judged values it works out for itself in place, as if the model gave them.
-struct WorkedOut {
-    /// Each parameter left out and judged, with what the finding says about its value.
-    notes: Vec<(&'static str, String)>,
-    block: BlockInstance,
+/// Judge the class rules `own` and the limits beside them, so that one wrong value gives one
+/// finding.
+///
+/// - The values that the model gives come first. A limit waits where a class rule or the kind of
+///   the value already refuses a parameter that the limit names.
+/// - A value that the block works out waits where the value it is worked out from is refused: that
+///   one is the value to correct.
+/// - A worked-out value that is not finite is refused in every class, as the same value given by
+///   the model is, and no rule reads it.
+fn judge_rules(
+    blk: &BlockInstance,
+    own: &[ParamRule],
+    limits: Option<&ParamLimits>,
+    diags: &mut Findings,
+) {
+    let worked_out: Vec<_> = derived_parameter_values(&blk.class_iri, &blk.params).collect();
+    let judged = limits.map_or(&[][..], |row| row.judged_when_left_out);
+    let beside = limits.map_or(&[][..], |row| row.rules);
+    let rules = own.iter().map(|rule| (*rule, false));
+    let rules = rules.chain(beside.iter().map(|rule| (*rule, true)));
+
+    let mut refused = Vec::new();
+    let mut waiting = Vec::new();
+    for (rule, is_limit) in rules {
+        let read: Vec<_> = worked_out
+            .iter()
+            .filter(|value| judged.contains(&value.parameter))
+            .filter(|value| rule.names_parameter(value.parameter))
+            .collect();
+        if !read.is_empty() {
+            waiting.push((rule, is_limit, read));
+        } else if !(is_limit && is_refused_already(blk, rule, &refused))
+            && diags.judge(rule, |diags| check_rule(blk, rule, diags))
+        {
+            refused.push(rule);
+        }
+    }
+
+    let mut usable = Vec::new();
+    for value in &worked_out {
+        if refused
+            .iter()
+            .any(|rule| rule.names_parameter(value.operand))
+        {
+            continue;
+        }
+        if value.value.is_finite() {
+            usable.push(value);
+            continue;
+        }
+        diags.push_about(
+            [value.parameter, value.operand].map(Arc::from),
+            params_finite::non_finite(blk, value.parameter, value.value, &origin(blk, value)),
+        );
+    }
+    if waiting.is_empty() {
+        return;
+    }
+    // The block with those values in place, as if the model gave them.
+    let mut block = blk.clone();
+    let values = usable.iter();
+    let values = values.map(|value| (Arc::from(value.parameter), Value::Real(value.value)));
+    block.params.values.extend(values);
+    for (rule, is_limit, read) in waiting {
+        if !read.iter().all(|value| usable.contains(value))
+            || is_limit && is_refused_already(&block, rule, &refused)
+        {
+            continue;
+        }
+        if diags.judge(rule, |diags| check_worked_out(&block, rule, &read, diags)) {
+            diags.also_about(read.iter().map(|value| Arc::from(value.operand)));
+            refused.push(rule);
+        }
+    }
 }
 
-impl WorkedOut {
-    /// `None` when `blk` gives every parameter in `judged`, or works none of the others out.
-    fn of(blk: &BlockInstance, judged: &[&'static str]) -> Option<Self> {
-        let derived: Vec<_> = judged
-            .iter()
-            .filter_map(|&name| {
-                derived_parameter_value(&blk.class_iri, name, &blk.params)
-                    .map(|value| (name, value))
-            })
-            .collect();
-        if derived.is_empty() {
-            return None;
-        }
-        let mut block = blk.clone();
-        let notes = derived
-            .into_iter()
-            .map(|(name, derived)| {
-                let value = Value::Real(derived.value);
-                block.params.values.push((Arc::from(name), value));
-                let note = format!("; `{name}` is left out, so it is `{}`", derived.formula);
-                (name, note)
-            })
-            .collect();
-        Some(Self { notes, block })
-    }
+/// Whether the kind of a value or one of the rules in `refused` already refuses a parameter of
+/// `blk` that the limit `rule` names.
+fn is_refused_already(blk: &BlockInstance, rule: ParamRule, refused: &[ParamRule]) -> bool {
+    blk.params.values.iter().any(|(name, value)| {
+        rule.names_parameter(name)
+            && (refused.iter().any(|other| other.names_parameter(name))
+                || parameter_kind_fault(&blk.class_iri, name, value).is_some())
+    })
+}
 
-    /// Judge `rule` on the block with its worked-out values, and say in each finding which of the
-    /// values the rule reads were worked out and how.
-    fn check_rule(&self, blk: &BlockInstance, rule: ParamRule, diags: &mut Findings) {
-        let notes: String = self
-            .notes
-            .iter()
-            .filter(|(name, _)| rule.names_parameter(name))
-            .map(|(_, note)| note.as_str())
-            .collect();
-        if notes.is_empty() {
-            return check_rule(blk, rule, diags);
-        }
-        let mut found = Findings::default();
-        check_rule(&self.block, rule, &mut found);
-        for finding in found.iter() {
-            diags.raise(|| {
-                Diagnostic::new(
-                    finding.severity,
-                    finding.code,
-                    format!("{}{notes}", finding.message),
-                )
-                .with_subject(block_subject_of(blk))
-            });
-        }
+/// Judge `rule` on a block that holds the worked-out values `read`, and say in each finding how
+/// they were worked out.
+fn check_worked_out(
+    block: &BlockInstance,
+    rule: ParamRule,
+    read: &[&DerivedParameterValue],
+    diags: &mut Findings,
+) {
+    let origins: String = read.iter().map(|value| origin(block, value)).collect();
+    let mut found = Findings::default();
+    check_rule(block, rule, &mut found);
+    for finding in found.iter() {
+        diags.raise(|| {
+            Diagnostic::new(
+                finding.severity,
+                finding.code,
+                format!("{}{origins}", finding.message),
+            )
+            .with_subject(block_subject_of(block))
+        });
     }
+}
+
+/// What a finding says about a worked-out value: its formula, and the value that the model gives
+/// for the parameter in it. An authoring tool finds the value to correct by that name.
+fn origin(blk: &BlockInstance, value: &DerivedParameterValue) -> String {
+    let mut text = format!(
+        "; `{}` is left out, so it is `{}`",
+        value.parameter, value.formula
+    );
+    let mut given = blk.params.values.iter();
+    match given.find(|(name, _)| name.as_ref() == value.operand) {
+        Some((name, Value::Real(given))) => text.push_str(&format!(" with `{name}` = {given}")),
+        Some((name, Value::Integer(given))) => text.push_str(&format!(" with `{name}` = {given}")),
+        _ => {}
+    }
+    text
 }
 
 #[cfg(test)]
