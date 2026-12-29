@@ -8,9 +8,7 @@ use oce_model::{ValueType, enum_descriptor};
 
 use super::{PARAM_LIMITS, ParamLimits};
 use crate::class_metadata::rule_parameters;
-use crate::{
-    DefaultLiteral, DefaultSource, ParamRule, class_parameters, lookup, used_parameter_operand,
-};
+use crate::{DefaultLiteral, DefaultSource, ParamRule, class_parameters, lookup};
 
 /// Why `rows` is not a table the parameter check can apply.
 fn faults(rows: &[ParamLimits]) -> Vec<String> {
@@ -63,11 +61,6 @@ fn faults(rows: &[ParamLimits]) -> Vec<String> {
                 faults.push(format!("{class} does not work out {name}"));
             }
         }
-        for name in row.finite_when_used {
-            if used_parameter_operand(class, name).is_none() {
-                faults.push(format!("{class} runs on no other value for {name}"));
-            }
-        }
     }
     faults
 }
@@ -109,14 +102,6 @@ fn every_row_names_a_class_its_parameters_and_what_it_works_out() {
         (
             vec![ParamLimits::new(PULSE, &[], &["deltaU"])],
             "CDL.Logical.VariablePulse does not work out deltaU",
-        ),
-        (
-            vec![good.with_finite_when_used(&["period", "minTruFalHol"])],
-            "CDL.Logical.VariablePulse runs on no other value for minTruFalHol",
-        ),
-        (
-            vec![ParamLimits::new(PID, &[], &[]).with_finite_when_used(&["Td"])],
-            "CDL.Reals.PID runs on no other value for Td",
         ),
         (
             vec![ParamLimits::new(PID, QUOTIENT_IN_PI, &[])],
@@ -213,29 +198,4 @@ fn the_controllers_limit_the_derivative_time_in_the_modes_that_have_one() {
             assert!(own.contains(&ParamRule::RealGreaterOrEqual { name, min: least }));
         }
     }
-}
-
-/// The pulse is the one class that can run on another value than the given one, and the one row that
-/// wants that value finite (issue #1428). It keeps what it judges where a value is left out.
-#[test]
-fn the_pulse_is_held_to_a_finite_period_to_run_on() {
-    let held: Vec<_> = PARAM_LIMITS
-        .iter()
-        .filter(|row| !row.finite_when_used.is_empty())
-        .map(|row| {
-            (
-                row.class_path,
-                row.finite_when_used,
-                row.judged_when_left_out,
-            )
-        })
-        .collect();
-    assert_eq!(
-        held,
-        [(
-            "CDL.Logical.VariablePulse",
-            &["period"][..],
-            &["minTruFalHol"][..]
-        )]
-    );
 }

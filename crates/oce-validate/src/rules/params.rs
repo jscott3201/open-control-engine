@@ -4,7 +4,7 @@
 use std::cmp::Ordering;
 
 use crate::findings::Findings;
-use oce_blocks::{ParamRule, ParameterKindFault, parameter_kind_fault, used_parameter_value};
+use oce_blocks::{ParamRule, ParameterKindFault, parameter_kind_fault, used_parameter_values};
 use oce_diag::{DiagCode, Diagnostic, ReplacedValue};
 use oce_model::{BlockInstance, Value, ValueType};
 
@@ -525,7 +525,9 @@ pub(super) fn check_rule(blk: &BlockInstance, rule: ParamRule, diags: &mut Findi
                         ),
                     )
                     .with_subject(block_subject_of(blk));
-                    if let Some(used) = used_parameter_value(&blk.class_iri, left, &blk.params) {
+                    let used = used_parameter_values(&blk.class_iri, &blk.params);
+                    let mut used = used.filter(|used| used.parameter == left);
+                    if let Some(used) = used.next().map(|used| used.value) {
                         finding.message.push_str(&format!(
                             "; the block would run on `{left}` = {used} instead"
                         ));

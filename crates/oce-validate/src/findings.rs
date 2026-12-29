@@ -100,7 +100,17 @@ impl Findings {
         }
     }
 
-    /// What the errors listed so far were read from.
+    /// Start on the parameters of another block: no error listed so far is about them.
+    pub(crate) fn start_block(&mut self) {
+        self.at_fault = AtFault::default();
+    }
+
+    /// Whether an error listed since [`Self::start_block`] was read from the parameter `name`.
+    pub(crate) fn has_error_about(&self, name: &str) -> bool {
+        self.at_fault.reads(name)
+    }
+
+    /// What the errors listed since [`Self::start_block`] were read from.
     pub(crate) fn take_at_fault(&mut self) -> AtFault {
         std::mem::take(&mut self.at_fault)
     }
