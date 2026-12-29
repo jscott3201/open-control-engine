@@ -210,6 +210,7 @@ mod stage_zero_hold;
 mod state_contract;
 mod state_old_layout;
 mod state_previous_time_layout;
+mod time_table_period;
 mod topology;
 mod topology_boundary;
 mod topology_boundary_corpus;
