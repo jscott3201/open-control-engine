@@ -27,6 +27,7 @@ mod params_element_names;
 mod params_finite;
 mod params_flattened;
 mod params_kinds;
+mod params_quotient;
 mod stage_hold;
 mod structural;
 mod unify;

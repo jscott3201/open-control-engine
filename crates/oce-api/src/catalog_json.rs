@@ -91,6 +91,17 @@ pub(super) fn rule_json(rule: &CatalogRule) -> Value {
         } => {
             json!({"rule": "RealTimesIntegerInclusiveRange", "real": real, "integer": integer, "min": format!("{:016x}", min.to_bits()), "max": format!("{:016x}", max.to_bits())})
         }
+        // No catalog entry has this rule, so the schema has no form for it. An entry that a caller
+        // builds with one is still written with every field.
+        CatalogRule::RealQuotientGreaterOrEqual {
+            dividend,
+            divisor,
+            min,
+            mode,
+            members,
+        } => {
+            json!({"rule": "RealQuotientGreaterOrEqual", "dividend": dividend, "divisor": divisor, "min": format!("{:016x}", min.to_bits()), "mode": mode, "members": members})
+        }
         CatalogRule::IntegerProductLessOrEqualConstant { left, right, max } => {
             json!({"rule": "IntegerProductLessOrEqualConstant", "left": left, "right": right, "max": max})
         }

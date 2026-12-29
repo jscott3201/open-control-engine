@@ -517,6 +517,23 @@ fn param_rule(h: &mut Fnv64, rule: &ParamRule) {
             h.str(left);
             h.str(right);
         }
+        ParamRule::RealQuotientGreaterOrEqual {
+            dividend,
+            divisor,
+            min,
+            mode,
+            members,
+        } => {
+            h.u8(27);
+            h.str(dividend);
+            h.str(divisor);
+            h.f64(min);
+            h.str(mode);
+            h.count(members.len());
+            for member in members {
+                h.str(member);
+            }
+        }
     }
 }
 

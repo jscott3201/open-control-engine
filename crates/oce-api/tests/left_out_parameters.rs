@@ -23,6 +23,9 @@ fn written(name: &str, given: Given) -> Param {
         Given::Extrapolation(member, _) => {
             format!(r#""Buildings.Controls.OBC.CDL.Types.Extrapolation.{member}""#)
         }
+        Given::Controller(member, _) => {
+            format!(r#""Buildings.Controls.OBC.CDL.Types.SimpleController.{member}""#)
+        }
     };
     value(name, &literal)
 }
@@ -34,6 +37,10 @@ fn held(given: Given) -> Value {
         Given::Boolean(truth) => Value::Boolean(truth),
         Given::Extrapolation(_, ordinal) => Value::Enum {
             class: EnumClassId::EXTRAPOLATION,
+            ordinal,
+        },
+        Given::Controller(_, ordinal) => Value::Enum {
+            class: EnumClassId::SIMPLE_CONTROLLER,
             ordinal,
         },
     }
@@ -115,7 +122,7 @@ fn a_file_is_judged_by_the_values_that_hold_where_a_compared_parameter_is_left_o
             judged += 1;
         }
     }
-    assert_eq!(judged, 4 * 30);
+    assert_eq!(judged, 4 * 34);
 }
 
 /// A change is judged as a load of the final values, and a parameter that is left out has no path
@@ -198,14 +205,14 @@ fn a_change_beside_a_parameter_left_out_gets_the_findings_of_a_load() {
             }
         }
     }
-    assert_eq!((refused, warned, accepted), (17, 10, 19));
+    assert_eq!((refused, warned, accepted), (23, 10, 29));
 }
 
 const CONTROLLERS: [&str; 2] = ["CDL.Reals.PID", "CDL.Reals.PIDWithReset"];
 
 fn controller(class: &str) -> Rule {
     let mut rules = scalar_rules();
-    rules.retain(|rule| rule.class == class);
+    rules.retain(|rule| rule.class == class && rule.compares == ["yMin", "yMax"]);
     rules.remove(0)
 }
 

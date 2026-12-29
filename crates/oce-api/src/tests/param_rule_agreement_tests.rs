@@ -17,7 +17,7 @@ use oce_blocks::{
     DefaultSource, PARAM_LIMITS, ParamLimits, ParamNameTemplate, ParamRule, catalog,
     class_parameters, lookup,
 };
-use oce_model::{ParamTable, Value, ValueType, enum_descriptor};
+use oce_model::{EnumClassId, ParamTable, Value, ValueType, enum_descriptor};
 
 use super::params_schedule_shape_tests::{filler, literal};
 use super::state_family_tests::model;
@@ -35,6 +35,14 @@ fn integer(name: &str, value: i64) -> (Arc<str>, Value) {
 
 fn reals(values: &[(&str, f64)]) -> Rows {
     values.iter().map(|(name, v)| real(name, *v)).collect()
+}
+
+fn pid_mode() -> (Arc<str>, Value) {
+    let member = Value::Enum {
+        class: EnumClassId::SIMPLE_CONTROLLER,
+        ordinal: 4,
+    };
+    (Arc::from("controllerType"), member)
 }
 
 /// What each swept table of `class` gives beside, or in place of, its scalar defaults.
@@ -65,7 +73,13 @@ pub(super) fn variants(class: &str) -> Vec<Rows> {
             reals(&[("trueHoldDuration", 1.0)]),
             reals(&[("trueHoldDuration", 1.0), ("falseHoldDuration", 1.0)]),
         ],
-        "CDL.Reals.PIDWithReset" => vec![vec![], reals(&[("y_reset", 0.0)])],
+        // A PI controller has no derivative part, and so no limit on its time.
+        "CDL.Reals.PID" => vec![vec![], vec![pid_mode()]],
+        "CDL.Reals.PIDWithReset" => {
+            let mut given = reals(&[("y_reset", 0.0)]);
+            given.push(pid_mode());
+            vec![vec![], given]
+        }
         "CDL.Integers.Stage" => {
             let given = vec![integer("n", 4), real("holdDuration", 10.0)];
             let with_h = given.iter().cloned().chain([real("h", 0.02)]).collect();
@@ -298,6 +312,16 @@ fn texts_of(class: &str, rule: &ParamRule) -> Vec<String> {
             max,
         } => vec![format!(
             "`{real}` {on} must satisfy {min}/{integer} <= {real} <= {max}/{integer}, which is"
+        )],
+        ParamRule::RealQuotientGreaterOrEqual {
+            dividend,
+            divisor,
+            min,
+            mode,
+            members,
+        } => vec![format!(
+            "`{divisor}` {on} must satisfy {dividend}/{divisor} >= {min:?} where `{mode}` is {}; got",
+            members.join(" or ")
         )],
         ParamRule::IntegerProductLessOrEqualConstant { left, right, max } => vec![format!(
             "`{right}` {on} must satisfy {left}*{right} <= {max}; got"

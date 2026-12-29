@@ -27,6 +27,10 @@ fn compared(rule: ParamRule) -> [Option<&'static str>; 2] {
         ParamRule::RealTimesIntegerInclusiveRange { real, integer, .. } => {
             [Some(real), Some(integer)]
         }
+        // The mode is no number and is compared with nothing.
+        ParamRule::RealQuotientGreaterOrEqual {
+            dividend, divisor, ..
+        } => [Some(dividend), Some(divisor)],
         ParamRule::Required { .. }
         | ParamRule::Structural { .. }
         | ParamRule::StructuralArrayElements { .. }

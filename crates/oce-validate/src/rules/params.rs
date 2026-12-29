@@ -11,7 +11,7 @@ use oce_model::{BlockInstance, Value, ValueType};
 use super::params_flattened::{
     boolean_value, find_param, integer_value, push_range_error, real_value,
 };
-use super::{block_subject_of, params_arrays, params_flattened};
+use super::{block_subject_of, params_arrays, params_flattened, params_quotient};
 
 /// Judge one class rule on the values `blk` binds. A rule about a parameter that is not bound
 /// raises nothing, except [`ParamRule::Required`] and the rules that need a whole table.
@@ -390,6 +390,23 @@ pub(super) fn check_rule(blk: &BlockInstance, rule: ParamRule, diags: &mut Findi
                 );
             }
         }
+        ParamRule::RealQuotientGreaterOrEqual {
+            dividend,
+            divisor,
+            min,
+            mode,
+            members,
+        } => params_quotient::check_quotient(
+            blk,
+            diags,
+            &params_quotient::QuotientRule {
+                dividend,
+                divisor,
+                min,
+                mode,
+                members,
+            },
+        ),
         ParamRule::IntegerProductLessOrEqualConstant { left, right, max } => {
             let (Some(left_raw), Some(right_raw)) = (
                 find_param(&blk.params, left),

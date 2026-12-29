@@ -26,7 +26,7 @@ fn kind(rule: &CatalogRule) -> String {
 }
 
 /// The range of `parameter` of `class_path` in the served view.
-fn range(class_path: &str, parameter: &str) -> Vec<String> {
+pub(crate) fn range(class_path: &str, parameter: &str) -> Vec<String> {
     let class = class_vocab(class_path).unwrap_or_else(|| panic!("{class_path} is authorable"));
     class
         .parameters
@@ -37,8 +37,8 @@ fn range(class_path: &str, parameter: &str) -> Vec<String> {
         .clone()
 }
 
-/// One example from the catalog per rule kind that renders a line: the class, the parameter
-/// and its whole range.
+/// One example per rule kind that renders a line: the class, the parameter and its whole range.
+/// The rule is one of the catalog's or, for the last kind, one of the limits beside them.
 const RENDERED: &[(&str, &str, &str, &[&str])] = &[
     (
         "RealFinite",
@@ -134,6 +134,12 @@ const RENDERED: &[(&str, &str, &str, &[&str])] = &[
         "msk",
         &["the number of true msk_<i> == nout"],
     ),
+    (
+        "RealQuotientGreaterOrEqual",
+        "CDL.Reals.PIDWithReset",
+        "controllerType",
+        &["Td / Nd >= 1e-13 if controllerType is PD or PID (not part of the catalog tag)"],
+    ),
 ];
 
 /// One example per rule kind that renders nothing (type, shape, structure): a parameter whose
@@ -161,19 +167,28 @@ const UNRENDERED: &[(&str, &str, &str)] = &[
     ("TimeTableOffset", "CDL.Reals.Sources.TimeTable", "offset"),
 ];
 
-/// Whether a rule of `kind` names `parameter` in the class's catalog entry.
+/// The limits beside the catalog's rules for the class.
+fn limits_of(class_path: &str) -> &'static [CatalogRule] {
+    let row = parameter_limits()
+        .iter()
+        .find(|row| row.class_path == class_path);
+    row.map_or(&[], |row| &row.rules)
+}
+
+/// Whether a rule of `kind` names `parameter` in the class's catalog entry or its limits.
 fn class_has_rule(class_path: &str, wanted: &str, parameter: &str) -> bool {
     let entry = catalog()
         .iter()
         .find(|entry| entry.class_path == class_path)
         .unwrap_or_else(|| panic!("{class_path} is a catalog class"));
-    entry.param_rules.iter().any(|rule| {
+    let mut rules = entry.param_rules.iter().chain(limits_of(class_path));
+    rules.any(|rule| {
         kind(rule) == wanted && format!("{rule:?}").contains(&format!("\"{parameter}\""))
     })
 }
 
 #[test]
-fn every_rule_kind_the_catalog_uses_has_a_pinned_rendering() {
+fn every_rule_kind_that_a_load_uses_has_a_pinned_rendering() {
     for (rule, class_path, parameter, expected) in RENDERED {
         assert!(
             class_has_rule(class_path, rule, parameter),
@@ -204,18 +219,22 @@ fn every_rule_kind_the_catalog_uses_has_a_pinned_rendering() {
             "{class_path} {parameter}"
         );
     }
-    // The two tables are every kind the catalog uses, and nothing it does not.
+    // The two tables are every kind that the catalog or a limit beside it uses, and no other.
     let pinned: BTreeSet<String> = RENDERED
         .iter()
         .map(|(rule, ..)| (*rule).to_owned())
         .chain(UNRENDERED.iter().map(|(rule, ..)| (*rule).to_owned()))
         .collect();
-    let used: BTreeSet<String> = catalog()
+    let mut used: BTreeSet<String> = catalog()
         .iter()
         .flat_map(|entry| entry.param_rules.iter().map(kind))
         .collect();
-    assert_eq!(pinned, used);
     assert_eq!(used.len(), 27);
+    // One kind is of a limit alone, so no entry of the catalog has it.
+    assert!(used.insert("RealQuotientGreaterOrEqual".to_owned()));
+    let limits = parameter_limits().iter().flat_map(|row| &row.rules);
+    assert!(limits.map(kind).all(|limit| used.contains(&limit)));
+    assert_eq!(pinned, used);
 }
 
 #[test]
@@ -255,11 +274,11 @@ fn every_value_rule_of_every_class_reaches_a_parameter_of_that_class() {
         classes += usize::from(value_rules > 0);
     }
     // Volume pins: a change that stops finding rules must not leave this vacuously green.
-    // 185 lines. 170 are the catalog's: 129 one-parameter bounds, 3 element bounds and 19 relations
+    // 191 lines. 170 are the catalog's: 129 one-parameter bounds, 3 element bounds and 19 relations
     // listed twice. (176 before issue #773: `MatrixGain`'s four bounds on `nin`/`nout` and their
-    // product.) 15 are of the limits beside it (issue #1399): nine one-parameter bounds and three
-    // worked-out values listed twice.
-    assert_eq!((classes, ranged, lines), (54, 105, 185));
+    // product.) 21 are of the limits beside it (issue #1399): nine one-parameter bounds, three
+    // worked-out values listed twice, and the quotient of two controllers listed three times.
+    assert_eq!((classes, ranged, lines), (54, 107, 191));
 }
 
 #[test]
@@ -285,7 +304,7 @@ fn the_served_view_carries_the_enforced_range_for_every_parameter() {
         }
     }
     // The three reserved lowering identities have no rules, so the view has every line.
-    assert_eq!(checked, 185);
+    assert_eq!(checked, 191);
 }
 
 /// The mark tells an author, and a tool that compares catalog tags, which lines the tag covers. The
@@ -323,7 +342,7 @@ fn the_lines_that_are_not_in_the_catalog_tag_are_marked_and_no_others_are() {
 }
 
 /// Whether the class rules accept the table, by the same checks a load runs.
-fn accepted(class_path: &str, table: &[(&str, Value)]) -> bool {
+pub(crate) fn accepted(class_path: &str, table: &[(&str, Value)]) -> bool {
     match class_ports(class_path, table) {
         Ok(_) => true,
         Err(ClassPortsError::InvalidParameters { diagnostics, .. }) => {
@@ -459,17 +478,17 @@ fn warns(class_path: &str, table: &[(&str, Value)]) -> bool {
         .any(|warning| warning.code == DiagCode::ParameterOutOfRange)
 }
 
-fn real(value: f64) -> Value {
+pub(crate) fn real(value: f64) -> Value {
     Value::Real(value)
 }
 
 /// The next `f64` toward negative infinity of a positive finite value.
-fn below(value: f64) -> f64 {
+pub(crate) fn below(value: f64) -> f64 {
     f64::from_bits(value.to_bits() - 1)
 }
 
 /// The next `f64` toward positive infinity of a positive finite value.
-fn above(value: f64) -> f64 {
+pub(crate) fn above(value: f64) -> f64 {
     f64::from_bits(value.to_bits() + 1)
 }
 

@@ -6,6 +6,7 @@ CDL.Reals.PID
 parameters:
   controllerType : SimpleController = PI
       Type of controller
+      range: Td / Nd >= 1e-13 if controllerType is PD or PID (not part of the catalog tag)
   k : Real = 1.0
       Gain of controller
       range: k >= 1e-13
@@ -16,7 +17,7 @@ parameters:
   Td : Real = 0.1
       Time constant of derivative block
       unit: s; quantity: Time
-      range: Td >= 1e-13
+      range: Td >= 1e-13; Td / Nd >= 1e-13 if controllerType is PD or PID (not part of the catalog tag)
   r : Real = 1.0
       Typical range of control error, used for scaling the control error
       range: r >= 1e-13
@@ -31,7 +32,7 @@ parameters:
       range: Ni >= 1e-13
   Nd : Real = 10.0
       The higher Nd, the more ideal the derivative block
-      range: Nd >= 1e-13
+      range: Nd >= 1e-13; Td / Nd >= 1e-13 if controllerType is PD or PID (not part of the catalog tag)
   xi_start : Real = 0.0
       Initial value of integrator state
   yd_start : Real = 0.0

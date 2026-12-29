@@ -105,9 +105,9 @@ fn a_value_of_the_wrong_kind_is_the_only_finding_in_every_class_with_a_row() {
             assert_eq!(errors(class, beside(&parameters, "", all)), [], "{class}");
         }
     }
-    // `period` of `VariablePulse` and the rate of the two slew limiters, with a Boolean, a String and
-    // two Integers past 2^53 each.
-    assert_eq!(operands, 12);
+    // `period` of `VariablePulse`, the rate of the two slew limiters and `xi_start` of `PIDWithReset`,
+    // with a Boolean, a String and two Integers past 2^53 each.
+    assert_eq!(operands, 16);
 }
 
 /// The same for every scalar of every registered class. The finding is counted by the parameter that

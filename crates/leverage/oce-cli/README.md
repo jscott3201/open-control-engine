@@ -890,10 +890,11 @@ from the facade's catalog; the meanings come from the block vocabulary
 - **`range`** is a list of strings, one per bound or relation that a load enforces on the
   parameter's value, `[]` when there is none: a bound (`Ti >= 1e-13`), a relation, listed for both
   parameters (`uLow <= uHigh`), a relation the engine only warns about (`uLow == uHigh warns`;
-  `validate` reports every such warning as an error) and an element bound
-  (`1 <= extract_<i> <= nin`). It is rendered from the engine's own rules on every run, never read
-  from the vocabulary's data, so a line cannot drift from the rule that a load enforces. Ports have
-  no `range`: the engine has no rule about a port's value.
+  `validate` reports every such warning as an error), an element bound
+  (`1 <= extract_<i> <= nin`) and a limit in some modes of a block, listed for the mode too
+  (`Td / Nd >= 1e-13 if controllerType is PD or PID`). It is rendered from the engine's own rules on
+  every run, never read from the vocabulary's data, so a line cannot drift from the rule that a load
+  enforces. Ports have no `range`: the engine has no rule about a port's value.
 - **An empty `range` does not mean that a load accepts every value.** These checks refuse a value and
   give no line, for a parameter with lines too:
   - its type: a value that cannot be read or is of another type, an unknown enumeration member, an

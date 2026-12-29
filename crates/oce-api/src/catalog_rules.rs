@@ -219,6 +219,26 @@ pub enum CatalogRule {
         /// What divided by `integer` is the inclusive upper bound of `real`.
         max: f64,
     },
+    /// Two `Real` parameters must satisfy `dividend / divisor >= min` where the enumeration parameter
+    /// `mode` has one of `members`, and nothing is asked in any other mode.
+    ///
+    /// A load divides in `f64` and compares the rounded quotient, as the source does. It does not
+    /// multiply, because the two round differently.
+    ///
+    /// Only [`crate::parameter_limits()`] has rules of this kind. No entry of [`crate::catalog()`]
+    /// has one, so the catalog schema has no form for it.
+    RealQuotientGreaterOrEqual {
+        /// Parameter that is divided.
+        dividend: &'static str,
+        /// Parameter that it is divided by.
+        divisor: &'static str,
+        /// Inclusive lower bound of the quotient.
+        min: f64,
+        /// Enumeration parameter that says whether the block forms the quotient.
+        mode: &'static str,
+        /// Members of that enumeration in which it does.
+        members: &'static [&'static str],
+    },
     /// The product of two integer parameters must not exceed a constant upper bound.
     IntegerProductLessOrEqualConstant {
         /// Left-hand integer parameter name.
