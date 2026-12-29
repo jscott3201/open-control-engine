@@ -485,7 +485,7 @@ fn a_hysteresis_of_a_stage_is_judged_by_the_divided_limits_on_every_path() {
         let refused = engine.set_param(&path, Value::Real(outside));
         assert_eq!(
             refused.expect_err("refused").diagnostics(),
-            [finding.clone()]
+            std::slice::from_ref(&finding)
         );
         // A list with a sound change beside it.
         let hold = path_of("holdDuration");
