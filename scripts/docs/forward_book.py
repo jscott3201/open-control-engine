@@ -39,8 +39,8 @@ HOST = re.compile(r"[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?(?::[0-9]{1,5})?")
 LOOPBACK = {"127.0.0.1", "localhost"}
 
 # With scripts, the reader also gets to the heading. What stands behind # goes into the address through
-# the browser's own URL parser and nowhere into the page. The refresh stands in <noscript>, because it
-# would otherwise run beside the script and could win, without the heading.
+# the browser's own URL parser and nowhere into the page. The refresh does not know the heading. It stands
+# in <noscript>, so that a browser never has two navigations to choose from.
 PAGE = """<!doctype html>
 <html lang="en">
 <head>
