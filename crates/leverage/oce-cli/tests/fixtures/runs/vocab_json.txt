@@ -993,7 +993,7 @@ exit: 0
     },
     {
       "code": "non-finite-parameter",
-      "meaning": "a Real value is NaN or infinite",
+      "meaning": "a Real value, or one that a block works out from it or runs on in its place, is NaN or infinite",
       "stage": 1
     },
     {

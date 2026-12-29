@@ -43,10 +43,21 @@ pub struct ParamLimits {
     /// about one parameter holds for its default. A rule says nothing about any other parameter
     /// that is left out.
     pub judged_when_left_out: &'static [&'static str],
+    /// The parameters whose used value ([`crate::used_parameter_value`]) has to be finite. A class can
+    /// run on another value than the given one, and that value can overflow although every given one is
+    /// finite. The model is refused then, as for a worked-out value that overflows, and the value to
+    /// correct is its operand ([`crate::used_parameter_operand`]).
+    ///
+    /// This check comes before every rule and waits for none. So a row may name a parameter here only
+    /// where nothing else refuses a value of the operand from which the used value overflows: not its
+    /// kind, not a rule that names it, and not the check of a value worked out from it. Otherwise one
+    /// wrong value would have two findings. The one rule that waits for this check is
+    /// [`ParamRule::RealGreaterOrEqualScaledWarning`] on the same parameter.
+    pub finite_when_used: &'static [&'static str],
 }
 
 impl ParamLimits {
-    /// The row of `class_path`.
+    /// The row of `class_path`, with no entry in [`Self::finite_when_used`].
     #[must_use]
     pub const fn new(
         class_path: &'static str,
@@ -57,6 +68,16 @@ impl ParamLimits {
             class_path,
             rules,
             judged_when_left_out,
+            finite_when_used: &[],
+        }
+    }
+
+    /// This row with `parameters` as its [`Self::finite_when_used`].
+    #[must_use]
+    pub const fn with_finite_when_used(self, parameters: &'static [&'static str]) -> Self {
+        Self {
+            finite_when_used: parameters,
+            ..self
         }
     }
 }
@@ -100,8 +121,10 @@ pub const PARAM_LIMITS: &[ParamLimits] = &[
     ),
     // The class has the minimum that `VariablePulse.mo` declares for `minTruFalHol` as a rule of its
     // own. The row holds the value `0.01 * period` to it where the model leaves the parameter out, so
-    // a `period` of zero or below is refused there (issue #1343).
-    ParamLimits::new("CDL.Logical.VariablePulse", &[], &["minTruFalHol"]),
+    // a `period` of zero or below is refused there (issue #1343). The block pulses with at least
+    // `2.02 * minTruFalHol`, which overflows for a hold time above about `8.9e307` (issue #1428).
+    ParamLimits::new("CDL.Logical.VariablePulse", &[], &["minTruFalHol"])
+        .with_finite_when_used(&["period"]),
     // `Greater.mo`, `GreaterThreshold.mo`, `Less.mo` and `LessThreshold.mo` declare `h` with
     // `final min=0`, which is what the rows hold a model to. Their assertion of `h >= 0` is in the
     // inner block that exists only at `h >= 1E-10`, so it never sees a negative `h`. It is 0 where a

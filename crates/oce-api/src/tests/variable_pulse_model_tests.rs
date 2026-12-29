@@ -104,3 +104,29 @@ fn a_model_with_a_short_period_has_a_finding_with_both_periods_and_pulses_with_t
         assert_eq!(run(1.0), [true; 8], "{given}");
     }
 }
+
+/// The longest hold time that leaves a finite period, and the next double (issue #1428).
+#[test]
+fn a_model_whose_used_period_overflows_is_refused_from_one_double_on() {
+    let longest = 8.899470964664929e307_f64;
+    let too_long = longest.next_up();
+    assert!((longest * 2.02).is_finite() && !(too_long * 2.02).is_finite());
+    // A short period had a warning, and one of twice the hold time or more had no finding.
+    for (period, hold) in [
+        (4.0, too_long),
+        (-4.0, f64::MAX),
+        (1.79e308, 8.95e307),
+        (f64::MAX, too_long),
+    ] {
+        let refused = built(pulse(period, Some(hold))).err();
+        assert_eq!(refused, Some(vec![DiagCode::NonFiniteParameter]));
+    }
+    for (period, used) in [(4.0, Some(f64::MAX)), (1.79e308, None), (f64::MAX, None)] {
+        let mut engine = built(pulse(period, Some(longest))).expect("loads");
+        let found = engine.param_findings();
+        let replaced: Vec<_> = found.iter().map(|finding| finding.replaced()).collect();
+        let expected = used.map(|used| Some(ReplacedValue::new(period, used)));
+        assert_eq!(replaced, Vec::from_iter(expected));
+        assert_eq!(quarters(&mut engine, 4.0, 1.0), [true; 8]);
+    }
+}

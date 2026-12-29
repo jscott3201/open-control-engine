@@ -52,8 +52,8 @@ pub const NOT_IN_CATALOG_TAG: &str = "(not part of the catalog tag)";
 ///
 /// - its type: a value that cannot be read or is of another type, an unknown enumeration member, an
 ///   Integer above 2^53 in magnitude on a Real parameter;
-/// - a value that is not finite, given or worked out, except where a rule of the class says so
-///   (`pAtm > 0.0 and finite`);
+/// - a value that is not finite, given, worked out or used in place of a given one, except where a
+///   rule of the class says so (`pAtm > 0.0 and finite`);
 /// - the shape of an array or a matrix: an element outside its length, a cell left out, too many
 ///   cells, or a time table of one column;
 /// - the cells of a time table: times that decrease or do not fit `timeScale`, `period` or

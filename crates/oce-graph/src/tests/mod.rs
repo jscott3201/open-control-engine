@@ -17,6 +17,7 @@ mod integrator_loop_cut;
 mod mixed_feedthrough_block_loop;
 mod numeric_corpus;
 mod numeric_faults;
+mod overflowed_period_blob;
 mod pid_feedthrough;
 mod schedule_forms;
 mod schedule_work;

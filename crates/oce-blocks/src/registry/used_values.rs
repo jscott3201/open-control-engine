@@ -14,6 +14,8 @@ use crate::parameter_kind_fault;
 struct UsedValue {
     class_path: &'static str,
     parameter: &'static str,
+    /// The parameter that the other value is worked out from.
+    operand: &'static str,
     /// The value the block built from the table runs on.
     value: fn(&ParamTable) -> f64,
 }
@@ -21,6 +23,7 @@ struct UsedValue {
 const USED_VALUES: &[UsedValue] = &[UsedValue {
     class_path: "CDL.Logical.VariablePulse",
     parameter: "period",
+    operand: "minTruFalHol",
     value: logical_variable_pulse::variable_pulse_used_period,
 }];
 
@@ -57,6 +60,27 @@ pub fn used_parameter_value(class_path: &str, parameter: &str, params: &ParamTab
         return None;
     }
     Some((row.value)(params))
+}
+
+/// The parameter from which a block of `class_path` works out the value that it runs on in place of
+/// the given one for `parameter`: the one to correct where [`used_parameter_value`] overflows.
+///
+/// `None` in a class that replaces no value of `parameter`, and for a class that is not registered.
+/// Total; never panics.
+///
+/// ```
+/// use oce_blocks::used_parameter_operand;
+///
+/// let pulse = "CDL.Logical.VariablePulse";
+/// assert_eq!(used_parameter_operand(pulse, "period"), Some("minTruFalHol"));
+/// assert_eq!(used_parameter_operand(pulse, "minTruFalHol"), None);
+/// ```
+#[must_use]
+pub fn used_parameter_operand(class_path: &str, parameter: &str) -> Option<&'static str> {
+    USED_VALUES
+        .iter()
+        .find(|row| row.class_path == class_path && row.parameter == parameter)
+        .map(|row| row.operand)
 }
 
 #[cfg(test)]

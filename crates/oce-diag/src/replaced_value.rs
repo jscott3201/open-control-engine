@@ -45,8 +45,8 @@ impl ReplacedValue {
         f64::from_bits(self.given)
     }
 
-    /// The value that the block runs on. It is worked out from other values, so it can be infinite
-    /// where they are finite.
+    /// The value that the block runs on. It is worked out from other values, and a load and a parameter
+    /// change refuse those from which it would be infinite, so the engine gives a finite one here.
     #[must_use]
     pub const fn used(self) -> f64 {
         f64::from_bits(self.used)

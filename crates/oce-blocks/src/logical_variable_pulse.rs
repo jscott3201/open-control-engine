@@ -63,9 +63,9 @@ pub(crate) const MAX_DELTA_U: f64 = 0.5;
 /// `time < t_sta + u * period`; `u >= 1` (including `+inf`) is true except before a start the
 /// rounding moved later, and at `u` below `1 + 5e-7 / period` after an end it moved earlier. A
 /// non-finite `t` or `t0` reads false. A minimum hold above about 8.9e307 s makes the adjusted
-/// period `+inf`: the source's cycle start is then NaN (`0 * inf`). Either an overflowed period or
-/// an overflowed index reads false for every duty, and so does a cycle start above about
-/// 1.8e302 s, whose rounding overflows.
+/// period `+inf`: the source's cycle start is then NaN (`0 * inf`). A load refuses such a hold
+/// (issue #1428). Either an overflowed period or an overflowed index reads false for every duty, and
+/// so does a cycle start above about 1.8e302 s, whose rounding overflows.
 ///
 /// `minTruFalHol` is the minimum dwell time for either output state. If
 /// `period < 2*minTruFalHol`, the Buildings source emits a warning and uses

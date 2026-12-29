@@ -211,7 +211,9 @@ model leaves it out. The engine refuses a value below that minimum with `paramet
 refuses a `period` of zero or below there. Where a valid `minTruFalHol` is given, the engine follows the
 source, whose `assert` on the period only warns: a `period` below `2 * minTruFalHol`, also one of zero or
 below, loads with a warning and the block pulses with `2.02 * minTruFalHol`. The warning holds both periods. An authored file, `.oce` or its JSON form, with
-such values is refused, since authoring treats that warning as an error too.
+such values is refused, since authoring treats that warning as an error too. Where `2.02 * minTruFalHol`
+overflows, no period is left to pulse with, and the engine refuses the hold time with `non-finite-parameter`
+([#1428](https://github.com/jscott3201/open-control-engine/issues/1428)).
 
 Note on the smallest values of `MovingAverage`, `Ramp` and `SampleTrigger`: the engine refuses a
 value that breaks the minimum that the source declares ([#1346](https://github.com/jscott3201/open-control-engine/issues/1346)). `delta` of

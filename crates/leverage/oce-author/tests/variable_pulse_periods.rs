@@ -103,3 +103,24 @@ fn a_file_with_a_short_period_is_refused_although_the_document_written_from_it_l
         assert_eq!(validate(&sequence), [], "twice the hold time is enough");
     }
 }
+
+/// The value to correct is the hold time, also where the period alone would have no finding (engine
+/// issue #1428).
+#[test]
+fn a_file_whose_used_period_overflows_is_refused_at_the_hold_time() {
+    let at_the_hold = [pair("non-finite-parameter", "pulse.minTruFalHol")];
+    let longest = 8.899470964664929e307_f64;
+    for (period, hold) in [
+        (4.0, longest.next_up()),
+        (1.79e308, 8.95e307),
+        (f64::MAX, longest.next_up()),
+    ] {
+        for sequence in authored(period, Some(hold)) {
+            let found = validate(&sequence);
+            assert_eq!(codes(&found), at_the_hold, "{period:e} {hold:e}");
+        }
+    }
+    for sequence in authored(f64::MAX, Some(longest)) {
+        assert_eq!(validate(&sequence), []);
+    }
+}

@@ -5,7 +5,8 @@
 //! where a model leaves it out, so a period of zero or below has no hold time there and is refused.
 //! Before, it loaded without a finding, and the output was on almost all the time at every `u` above
 //! 0. With a hold time given the source only warns about a period below `2 * minTruFalHol`, and
-//! pulses with `2.02 * minTruFalHol`. The finding then holds both periods.
+//! pulses with `2.02 * minTruFalHol`. The finding then holds both periods. Where that product
+//! overflows, every path refuses the hold time with `non-finite-parameter` (issue #1428).
 //!
 //! | Path | No hold time given, `period` 0 or below | Hold time given, `period` too short |
 //! | --- | --- | --- |
@@ -257,22 +258,98 @@ fn a_hold_time_left_out_keeps_a_pulse_on_for_a_hundredth_of_the_period() {
     }
 }
 
-/// A hold time so long that 2.02 times it overflows. The finding of the load is the only notice of it
-/// before a run: `Checked` refuses the first frame, and `Reference` leaves the output off.
+/// The longest hold time of which 2.02 times is a finite period, `f64::MAX`, and the next double above
+/// it, of which 2.02 times overflows.
+fn longest_hold() -> [f64; 2] {
+    let finite = |hold: f64| (hold * 2.02).is_finite();
+    let mut hold = f64::MAX / 2.02;
+    while finite(hold.next_up()) {
+        hold = hold.next_up();
+    }
+    while !finite(hold) {
+        hold = hold.next_down();
+    }
+    [hold, hold.next_up()]
+}
+
+/// A period and a hold time with an infinite used period. Before issue #1428 the first three loaded
+/// with a warning, and the others, whose period is twice the hold time or longer, with no finding.
+fn overflowing_pairs() -> [(f64, f64); 7] {
+    let [_, too_long] = longest_hold();
+    [
+        (4.0, too_long),
+        (-4.0, 1e308),
+        (4.0, f64::MAX),
+        (1.79e308, 8.95e307),
+        (2.0 * too_long, too_long),
+        (f64::MAX, too_long),
+        (f64::MAX, f64::MAX / 2.0),
+    ]
+}
+
+/// The one finding of a used period that is infinite, for the hold time `hold`.
+fn assert_overflow(findings: &[Diagnostic], hold: f64) {
+    let [finding] = findings else {
+        panic!("one finding for {hold:e}: {findings:?}");
+    };
+    assert!(finding.is_error());
+    assert_eq!(finding.code, DiagCode::NonFiniteParameter);
+    assert_eq!(finding.subject.as_deref(), Some(BLOCK));
+    assert_eq!(finding.replaced(), None, "no block runs on another value");
+    assert_eq!(
+        finding.message,
+        format!(
+            "parameter `minTruFalHol` on block `CDL.Logical.VariablePulse` must leave a finite \
+             `period` to run on; got {hold:?}, with which the block would run on `period` = inf"
+        )
+    );
+}
+
 #[test]
-fn a_used_period_that_overflows_is_infinite_in_the_finding() {
-    let document = file(4.0, Some(f64::MAX));
-    let found = warnings(&document);
-    assert_eq!(periods(&found), [4.0, f64::INFINITY].map(f64::to_bits));
-    let mut checked = loaded(&document);
-    let inputs = [("http://example.org#S.u", Value::Real(1.0))];
-    let frame = checked.prepare_frame(0.0, &inputs).expect("prepares");
-    let refused = checked.execute_frame(frame);
-    assert!(matches!(refused, Err(OcError::Numeric { .. })));
-    let mut reference = Engine::with_execution_mode(ExecutionMode::Reference);
-    let _ = reference.load_cxf(document.as_bytes()).expect("loads");
-    let times = [0.0, 1.0, 2.0, 1e9];
-    assert_eq!(booleans(&mut reference, &times, 1.0), [false; 4]);
+fn a_file_whose_used_period_overflows_is_refused_in_both_modes() {
+    for (period, hold) in overflowing_pairs() {
+        let document = file(period, Some(hold));
+        for mode in [ExecutionMode::Checked, ExecutionMode::Reference] {
+            let mut engine = Engine::with_execution_mode(mode);
+            let refused = engine.load_cxf(document.as_bytes()).err();
+            let refused = refused.unwrap_or_else(|| panic!("{period:e} {hold:e} loads"));
+            assert!(matches!(refused, OcError::Validate { .. }), "{refused:?}");
+            assert_overflow(refused.diagnostics(), hold);
+        }
+    }
+}
+
+#[test]
+fn the_longest_accepted_hold_time_leaves_the_largest_period_and_the_next_double_is_refused() {
+    let [longest, too_long] = longest_hold();
+    assert_eq!(longest.to_bits(), 8.899470964664929e307_f64.to_bits());
+    assert_eq!(too_long.to_bits(), 8.89947096466493e307_f64.to_bits());
+    assert_eq!(longest * 2.02, f64::MAX);
+    // The warning about a short period stays as it is, up to the last double.
+    for period in [4.0, (2.0 * longest).next_down()] {
+        let found = warnings(&file(period, Some(longest)));
+        assert_eq!(periods(&found), [period, f64::MAX].map(f64::to_bits));
+    }
+    for period in [4.0, 2.0 * longest, 1.79e308, f64::MAX] {
+        let document = file(period, Some(longest));
+        if period >= 2.0 * longest {
+            assert_eq!(warnings(&document), [], "{period:e}");
+        }
+        for mode in [ExecutionMode::Checked, ExecutionMode::Reference] {
+            for (u, on) in [(0.0, false), (JUST_ABOVE_ZERO, true), (1.0, true)] {
+                let mut engine = Engine::with_execution_mode(mode);
+                let _ = engine.load_cxf(document.as_bytes()).expect("loads");
+                let run = booleans(&mut engine, &[0.0, 1.0, 1e9, 1e15], u);
+                assert_eq!(run, [on; 4], "{period:e} at {u}, {mode:?}");
+            }
+        }
+        assert_eq!(
+            refusal_codes(&file(period, Some(too_long))),
+            ["non-finite-parameter"]
+        );
+    }
+    // A hold time that is left out is a hundredth of the period, and overflows for none.
+    assert_eq!(warnings(&file(f64::MAX, None)), []);
 }
 
 #[test]
@@ -415,6 +492,119 @@ fn a_list_that_changes_both_values_is_judged_by_both_new_ones_in_either_order() 
         assert_eq!(refusals[0].paths, [HOLD]);
         assert_eq!(refusals[0].findings.len(), 1);
         assert!(param(&engine, "period").bit_eq(&Value::Real(4.0)));
+    }
+}
+
+/// The period of each of [`overflowing_pairs`] is sound beside a short hold time, so the change of the
+/// hold time is the one that is refused.
+#[test]
+fn a_change_to_a_hold_time_that_overflows_the_period_is_refused_and_leaves_the_pulse() {
+    for (period, hold) in overflowing_pairs() {
+        let of_a_load = load(&file(period, Some(hold))).err().expect("refused");
+        let mut engine = loaded(&file(period, Some(1.5)));
+        let before = engine.param_findings();
+        engine.halt().expect("halts");
+        let single = engine.set_param(HOLD, Value::Real(hold));
+        let list = engine.set_params(&[(HOLD, Value::Real(hold))]).map(drop);
+        for refused in [single, list] {
+            let Err(error @ OcError::ParamRange { .. }) = refused else {
+                panic!("{period:e} {hold:e}: {refused:?}");
+            };
+            assert_overflow(error.diagnostics(), hold);
+            assert_eq!(error.diagnostics(), of_a_load.diagnostics());
+        }
+        assert!(param(&engine, "minTruFalHol").bit_eq(&Value::Real(1.5)));
+        assert_eq!(engine.param_findings(), before);
+        assert_eq!(engine.resume().expect("resumes").warnings, before);
+        assert_eq!(booleans(&mut engine, &[0.0, 1.0], 1.0), [true; 2]);
+    }
+    // The pulse goes on with the values that it had.
+    assert_pulses_with(4.0, || {
+        let mut engine = stopped(Some(1.5));
+        let refused = engine.set_param(HOLD, Value::Real(longest_hold()[1]));
+        assert!(refused.is_err());
+        let _ = engine.resume().expect("resumes");
+        engine
+    });
+}
+
+#[test]
+fn a_change_to_the_longest_accepted_hold_time_is_accepted_and_runs() {
+    let [longest, _] = longest_hold();
+    let mut engine = stopped(Some(0.04));
+    engine
+        .set_param(HOLD, Value::Real(longest))
+        .expect("accepted");
+    let found = engine.param_findings();
+    assert_eq!(periods(&found), [4.0, f64::MAX].map(f64::to_bits));
+    // With a period of twice that time in the same list there is no finding, and it runs.
+    let list = [
+        (HOLD, Value::Real(longest)),
+        (PERIOD, Value::Real(2.0 * longest)),
+    ];
+    assert_eq!(engine.set_params(&list).expect("accepted").findings, []);
+    assert_eq!(engine.resume().expect("resumes").warnings, []);
+    assert_eq!(booleans(&mut engine, &[0.0, 1.0, 1e9], 1.0), [true; 3]);
+}
+
+/// The hold time alone is too long, whatever the period: a list names the change of the hold time and
+/// not the one of the period.
+#[test]
+fn a_list_whose_used_period_overflows_names_the_hold_time_as_the_change_to_correct() {
+    for (period, hold) in overflowing_pairs() {
+        let mut list = [(PERIOD, Value::Real(period)), (HOLD, Value::Real(hold))];
+        for _ in 0..2 {
+            list.reverse();
+            let mut engine = stopped(Some(0.04));
+            let refused = engine.set_params(&list);
+            let Err(OcError::ParamsRefused { source, .. }) = refused else {
+                panic!("{refused:?}");
+            };
+            let refusals: Vec<_> = source.refusals().collect();
+            assert_eq!(refusals.len(), 1);
+            assert_eq!(refusals[0].cause, ParamRefusalCause::Range);
+            assert_eq!(refusals[0].paths, [HOLD]);
+            assert_overflow(refusals[0].findings, hold);
+            assert!(param(&engine, "period").bit_eq(&Value::Real(4.0)));
+            assert!(param(&engine, "minTruFalHol").bit_eq(&Value::Real(0.04)));
+            assert_eq!(engine.resume().expect("resumes").warnings, []);
+        }
+    }
+}
+
+#[test]
+fn a_change_to_the_largest_period_is_accepted_beside_the_longest_accepted_hold_time() {
+    let [longest, _] = longest_hold();
+    let mut engine = loaded(&file(4.0, Some(longest)));
+    engine.halt().expect("halts");
+    engine
+        .set_param(PERIOD, Value::Real(f64::MAX))
+        .expect("accepted");
+    assert_eq!(engine.param_findings(), []);
+    assert_eq!(engine.resume().expect("resumes").warnings, []);
+    assert!(param(&engine, "period").bit_eq(&Value::Real(f64::MAX)));
+    assert_eq!(booleans(&mut engine, &[0.0, 1.0, 1e9], 1.0), [true; 3]);
+}
+
+/// A period that is no number leaves none to judge the hold time by, so its type is the one cause.
+#[test]
+fn a_list_with_a_period_of_another_type_names_that_and_not_the_overflow() {
+    let mut list = [
+        (PERIOD, Value::Boolean(true)),
+        (HOLD, Value::Real(longest_hold()[1])),
+    ];
+    for _ in 0..2 {
+        list.reverse();
+        let mut engine = stopped(Some(0.04));
+        let Err(OcError::ParamsRefused { source, .. }) = engine.set_params(&list) else {
+            panic!("refused as a list");
+        };
+        let refusals: Vec<_> = source.refusals().collect();
+        assert_eq!(refusals.len(), 1);
+        assert_eq!(refusals[0].cause, ParamRefusalCause::Type);
+        assert_eq!(refusals[0].paths, [PERIOD]);
+        assert!(refusals[0].findings.is_empty());
+        assert!(param(&engine, "minTruFalHol").bit_eq(&Value::Real(0.04)));
     }
 }
 

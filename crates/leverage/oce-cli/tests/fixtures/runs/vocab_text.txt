@@ -64,7 +64,7 @@ finding codes, stage 1 (exit 1):
   missing-required-parameter   a required parameter is not assigned
   parameter-kind-mismatch      a value's kind does not fit the parameter
   parameter-out-of-range       a value breaks a catalog rule, widths included
-  non-finite-parameter         a Real value is NaN or infinite
+  non-finite-parameter         a Real value, or one that a block works out from it or runs on in its place, is NaN or infinite
   unit-suffix-mismatch         a unit suffix that is not the parameter's declared unit, a scaled one where none is declared, or one that disagrees with its value
   unknown-enum-literal         an enumeration member is not a member of the parameter's type
   unknown-enum-type            a sequence parameter's type names no enumeration, or names a constant package
