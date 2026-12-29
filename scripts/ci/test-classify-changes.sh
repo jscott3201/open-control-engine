@@ -27,13 +27,13 @@ expect() {
   fi
 }
 
-all='core=true leverage=true readme=true gate_scripts=true docs_only=false preview=true cadence=true '
-core='core=true leverage=true readme=true gate_scripts=false docs_only=false preview=true cadence=true '
-leverage='core=false leverage=true readme=false gate_scripts=false docs_only=false preview=true cadence=false '
-readme='core=false leverage=false readme=true gate_scripts=false docs_only=false preview=true cadence=false '
-readme_leverage='core=false leverage=true readme=true gate_scripts=false docs_only=false preview=true cadence=false '
-docs='core=false leverage=false readme=false gate_scripts=false docs_only=true preview=false cadence=false '
-preview="${docs%preview=false cadence=false }preview=true cadence=false "
+all='core=true leverage=true readme=true gate_scripts=true docs_only=false section=true cadence=true '
+core='core=true leverage=true readme=true gate_scripts=false docs_only=false section=true cadence=true '
+leverage='core=false leverage=true readme=false gate_scripts=false docs_only=false section=true cadence=false '
+readme='core=false leverage=false readme=true gate_scripts=false docs_only=false section=true cadence=false '
+readme_leverage='core=false leverage=true readme=true gate_scripts=false docs_only=false section=true cadence=false '
+docs='core=false leverage=false readme=false gate_scripts=false docs_only=true section=false cadence=false '
+section="${docs%section=false cadence=false }section=true cadence=false "
 # oce-cadence (issue #1270): still the leverage lane, plus the bare-metal job.
 cadence="${leverage%cadence=false }cadence=true "
 readme_cadence="${readme_leverage%cadence=false }cadence=true "
@@ -41,34 +41,15 @@ readme_cadence="${readme_leverage%cadence=false }cadence=true "
 expect leverage-readme "$leverage" 'crates/leverage/README.md'
 expect leverage-crate-source "$leverage" $'crates/leverage/oce-host/src/lib.rs\ncrates/leverage/oce-host/Cargo.toml'
 expect leverage-plus-docs "$leverage" $'crates/leverage/oce-host/src/lib.rs\ndocs/ci-and-the-gate.md'
-expect docs-page "$preview" 'docs/ci-and-the-gate.md'
-expect staging "$preview" 'scripts/docs/stage.py'
-expect landing "$preview" 'site/index.md'
-expect website "$core" 'website/src/content/docs/start/install.mdx'
-registration=website/src/drafts.json
-expect draft-only "$preview" "$registration"
-for note in vocabulary-curation brick-binding; do
-  expect "$note-original" "$core" "docs/design/$note.md"$'\nwebsite/src/chapters.mjs'
-  expect "$note-data" "$preview" "docs/design/$note.md"$'\n'"$registration"
-done
-for other in website/{README.md,src/{chapters.mjs,drafts.json.bak,reference.mjs},public/logo.svg,tests/parity.mjs,assemble.mjs,astro.config.mjs,package.json,package-lock.json} \
-    docs/design/vectors.md crates/oce-api/src/lib.rs UNKNOWN; do
-  expect "draft-mixed-$other" "$core" "$registration"$'\n'"$other"
-done
-expect draft-workflow "$all" "$registration"$'\n.github/workflows/pr-gate.yml'
-expect draft-tool "$all" "$registration"$'\nscripts/ci/verify-preview.sh'
-# --no-renames supplies both sides. Even moving into docs loses the
-# exemption when the registration is absent from the tested checkout.
-CLASSIFY="$PWD/$CLASSIFY"
-mkdir -p "$tmp/website/src"
-cd "$tmp"
-expect draft-deleted "$core" "$registration"
-expect draft-moved "$core" "$registration"$'\ndocs/drafts.json'
-ln -s "$CLASSIFY" "$registration"
-expect draft-symlink "$core" "$registration"
-cd - >/dev/null
-expect npm-lock "$core" 'website/package-lock.json'
-expect reference "$core" 'website/rustdoc.mjs'
+expect docs-page "$section" 'docs/ci-and-the-gate.md'
+expect staging "$section" 'scripts/docs/stage.py'
+expect landing "$section" 'site/index.md'
+expect site-list "$section" 'docs/site.json'
+expect new-note "$section" $'docs/design/new-note.md\ndocs/site.json'
+expect section-tool "$all" $'docs/site.json\nscripts/authority_claims/render.py'
+expect product-contract-tool "$all" 'scripts/product_contract/check.py'
+# The site left this repository with issue #1376. Nothing exempts a path under its old folder.
+expect former-site "$core" 'website/src/drafts.json'
 expect example "$leverage" 'crates/leverage/oce-registry/examples/read_index.rs'
 # The one leverage crate built to be embedded (issue #1270): a change to it runs the bare-metal job
 # beside the leverage lane, and never the determinism lane. Another crate, a lookalike name or the
@@ -84,16 +65,15 @@ expect cadence-plus-core "$core" $'crates/leverage/oce-cadence/src/lib.rs\ncrate
 expect cadence-plus-gate-script "$all" $'crates/leverage/oce-cadence/src/lib.rs\nscripts/ci/check-no-std.sh'
 expect cadence-prefix-lookalike "$leverage" 'crates/leverage/oce-cadence-tools/src/lib.rs'
 expect cadence-without-slash "$leverage" 'crates/leverage/oce-cadence'
-expect cadence-design-note-alone "$preview" 'docs/design/frame-cadence.md'
+expect cadence-design-note-alone "$section" 'docs/design/frame-cadence.md'
 expect cadence-outside-leverage "$core" 'crates/oce-cadence/src/lib.rs'
-expect verifier "$all" 'scripts/ci/verify-preview.sh'
 expect promotion "$all" '.github/workflows/release-gate.yml'
 expect fragment "$docs" 'changelog.d/123-change.md'
 expect fragment-guide "$docs" 'changelog.d/README.md'
 expect changelog "$all" 'scripts/changelog.py'
 expect pinning "$all" 'scripts/changelog_pin_commits.py'
 expect release-notes "$all" 'scripts/release/changelog_notes.py'
-expect docs-site-and-tools "$preview" $'site/index.html\nscripts/docs/check_links.py\n.github/ISSUE_TEMPLATE/bug.md'
+expect docs-site-and-tools "$section" $'site/index.html\nscripts/docs/check_links.py\n.github/ISSUE_TEMPLATE/bug.md'
 expect root-markdown "$docs" $'AGENTS.md\nTESTING.md\nCHANGELOG.md\nCONTRIBUTING.md\nSECURITY.md'
 expect agent-facts-and-pr-template "$docs" $'.agents/project-facts.md\n.github/pull_request_template.md'
 # The root README has its own lane (issue #503): alone, or beside documentation, it runs the README
@@ -114,7 +94,7 @@ expect readme-plus-gate-script "$all" $'README.md\n.agents/gate.sh'
 expect readme-plus-unknown-root-file "$core" $'README.md\nUNKNOWN'
 expect readme-plus-licence "$readme" $'README.md\nLICENSE-MIT'
 # Only the root file is the README lane's. Every other README keeps its class.
-expect docs-readme "$preview" 'docs/README.md'
+expect docs-readme "$section" 'docs/README.md'
 expect readme-suffix-lookalike "$core" 'README.md.orig'
 expect readme-quoted-by-git "$core" '"README.md"'
 expect readme-in-a-directory "$core" 'crates/README.md'
@@ -160,7 +140,7 @@ expect gate-script-with-docs "$all" $'.agents/gate.sh\ndocs/a.md'
 # Fail closed: nothing to classify runs everything.
 expect empty-input "$all" ''
 expect blank-lines "$all" $'\n\n'
-expect no-trailing-newline "$preview" 'docs/a.md'
+expect no-trailing-newline "$section" 'docs/a.md'
 expect readme-no-trailing-newline "$readme" 'README.md'
 
 got="$(bash "$CLASSIFY" --all < /dev/null | tr '\n' ' ')"
@@ -226,12 +206,11 @@ done
 # ── Readers of the root README (issue #503) ──────────────────────────────────
 # A change to the root README.md alone skips the determinism lane, so every check that reads that
 # file has to run somewhere such a change still reaches: an always-on job, or a job filtered on the
-# `readme` or `preview` lane. This table enumerates a source, the pr-gate.yml job that runs it, and the
+# `readme` lane. This table enumerates a source, the pr-gate.yml job that runs it, and the
 # command in that job (a fixed string) that does. The guard below fails when a row's job is filtered
 # on any other lane or no longer holds the command, and when a tracked source names the root
 # README.md and is in neither this table nor OTHER_READMES.
 README_CHECKS=(
-  'website/tests/compatibility.mjs|docs-preview|bash scripts/ci/verify-preview.sh "$GITHUB_SHA"'
   # Byte-pins the README's first Rust block to the compiled example.
   'crates/oce-api/tests/readme_quickstart.rs|facade-contract|cargo nextest run -p oce-api --test readme_quickstart --locked --profile ci --no-tests=fail'
   # Reads nothing itself: it executes the example the README's Quickstart is pinned to, which is
@@ -252,8 +231,6 @@ README_CHECKS=(
 OTHER_READMES=(
   .github/scripts/check-workflow-gates.sh             # checks the Pages trigger path, not its contents
   .github/scripts/test-workflow-gates.sh              # fixture for that trigger path
-  website/tests/literals.mjs                         # Markdown parser fixture
-  website/src/content/docs/explore/library.mdx        # source link
   scripts/changelog.py                                # skips the fragment guide
   scripts/test_changelog.py                           # writes a temporary fragment guide
   .agents/gate.sh                                     # comments; it runs the two README checks
@@ -279,8 +256,7 @@ OTHER_READMES=(
 readme_sources() {
   {
     git ls-files -- 'crates/*.rs' 'tools/*.rs' 'firmware/*.rs' 'scripts/*' '.github/scripts/*' \
-      '.agents/*.sh' '.githooks/*' 'tools/*.py' 'tools/*.sh' \
-      'website/*.mjs' 'website/*.js' 'website/*.ts' 'website/*.astro' 'website/*.mdx'
+      '.agents/*.sh' '.githooks/*' 'tools/*.py' 'tools/*.sh'
     [ "$#" -eq 0 ] || printf '%s\n' "$@"
   } | while IFS= read -r source; do
     [ -f "$source" ] || continue
@@ -318,10 +294,9 @@ readme_coverage_defects() {
     case "$condition" in
       '') lane=always ;;
       "needs.changes.outputs.readme == 'true'") lane=readme ;;
-      "needs.changes.outputs.preview == 'true'") lane=preview ;;
       *) lane="$condition" ;;
     esac
-    if [ "$lane" != always ] && [ "$lane" != readme ] && [ "$lane" != preview ]; then
+    if [ "$lane" != always ] && [ "$lane" != readme ]; then
       echo "$source is a root README check, but job $job is filtered on: $lane"
     fi
     if ! grep -qF -- "$command" <<< "$body"; then
@@ -339,7 +314,7 @@ readme_coverage_defects() {
   for source in "${OTHER_READMES[@]}"; do
     grep -qxF -- "$source" <<< "$found" || echo "$source is in OTHER_READMES, but the scan no longer finds a README.md in it"
   done
-  for source in crates/oce-api/tests/readme_quickstart.rs scripts/docs/stage.py scripts/product_contract/check.py website/tests/compatibility.mjs; do
+  for source in crates/oce-api/tests/readme_quickstart.rs scripts/docs/stage.py scripts/product_contract/check.py; do
     grep -qxF -- "$source" <<< "$found" || echo "the README scan no longer finds $source; the scan is broken"
   done
 }
@@ -375,8 +350,6 @@ expect_defect() {
   fi
 }
 
-grep -v 'run: bash scripts/ci/verify-preview.sh' "$WORKFLOW" > "$tmp/no-preview.yml"
-expect_defect no-preview 'website/tests/compatibility.mjs is a root README check, but job docs-preview does not run' "$tmp/no-preview.yml"
 # The README job back on the determinism lane: a README-only change would skip the byte-pin.
 sed "/^  facade-contract:\$/,/^    if:/ s/outputs.readme == 'true'/outputs.core == 'true'/" "$WORKFLOW" \
   > "$tmp/readme-job-on-core.yml"

@@ -1483,12 +1483,12 @@ refuse_masked_step_status() {
 }
 
 # The per-PR lane filter (issue #393). A job-level `if:` is allowed only in the exact form
-# `needs.changes.outputs.<lane> == 'true'` for core, leverage, cadence, readme or preview, on a job
+# `needs.changes.outputs.<lane> == 'true'` for core, leverage, cadence, readme or section, on a job
 # that needs `changes`. `gate_scripts` is not a filter lane (issue #502 retired `gate (light)`, the one job it
 # gated): it stays a classifier output, informational like `docs_only`, and a job filtered on it
 # fails here. CI OK's JOB_LANES must list exactly the filtered jobs with their lanes, because it
 # is what lets ci_ok.py accept their `skipped` result, and CI OK must run that result check. The
-# `changes` job must export all six outputs from the classifier. Named jobs are pinned to their
+# `changes` job must export all seven outputs from the classifier. Named jobs are pinned to their
 # lane, so a determinism job cannot drift onto a lighter lane or an always-on job become optional.
 # The `readme` lane (issue #503) is the root README's: `facade-contract` is pinned to it, so the
 # Quickstart byte-pin and the executed Quickstart run when the README changes without the
@@ -1497,6 +1497,8 @@ refuse_masked_step_status() {
 # The `cadence` output (issue #1270) is the bare-metal cell's: `no-std-build` is pinned to it, so a
 # leverage pull request that touches crates/leverage/oce-cadence/ runs that cell without the
 # determinism lane, and it cannot drift back onto `core`, where such a change would skip it.
+# The `section` lane (issue #1376) is `docs-section`'s: a documentation change selects no other lane,
+# so on any of them it would skip the one job that builds the changed pages.
 require_lane_filter() {
   path="$1"
   local conditions expected actual job condition lane want got job_ids
@@ -1504,7 +1506,7 @@ require_lane_filter() {
   expected=""
   while IFS=$'\t' read -r job condition; do
     [ -n "$job" ] || continue
-    if [[ "$condition" =~ ^needs\.changes\.outputs\.(core|leverage|cadence|readme|preview)\ ==\ \'true\'$ ]]; then
+    if [[ "$condition" =~ ^needs\.changes\.outputs\.(core|leverage|cadence|readme|section)\ ==\ \'true\'$ ]]; then
       lane="${BASH_REMATCH[1]}"
     else
       echo "FAIL: $path job $job has a job-level if: that is not a lane filter: $condition"
@@ -1536,7 +1538,7 @@ require_lane_filter() {
     crate-tests=core golden-gen-hygiene=core golden-gen-firewall=core build=core clippy=core \
     rustdoc=core deny=core unused-deps=core default-no-db=core no-std-build=cadence \
     blob-round-trip-wasm=core portable-snapshot-macos=core portable-snapshot-compare=core \
-    leverage-lane=leverage facade-contract=readme docs-preview=preview \
+    leverage-lane=leverage facade-contract=readme docs-section=section \
     changes=always fmt=always file-size-cap=always no-secret-scan=always docs=always \
     gate-fixtures=always package-publication-contract=always; do
     job="${want%%=*}"
@@ -1554,7 +1556,7 @@ require_lane_filter() {
   done
   require_job_pattern "$path" 'ci-ok' '^[[:space:]]*(- )?run: python3 scripts/ci/ci_ok\.py$' \
     'CI OK runs the lane-aware result check'
-  for lane in core leverage cadence readme preview gate_scripts docs_only; do
+  for lane in core leverage cadence readme section gate_scripts docs_only; do
     require_job_pattern "$path" 'changes' \
       "^      $lane: \\\$\\{\\{ steps\\.classify\\.outputs\\.$lane \\}\\}\$" \
       "changes job exports the $lane lane output"
@@ -1578,7 +1580,9 @@ require_lane_filter() {
 # accepts every trigger spelling YAML allows: a scalar (`on: push`), a flow list
 # (`on: [push, pull_request]`), a flow map (`on: {push: ..., pull_request: ...}`, also across
 # lines), and a block map or block list at any indent, with plain or quoted keys. The
-# `pull_request` trigger must remain.
+# `pull_request` trigger must remain. `pull_request_target` and `workflow_run` fail too: they would
+# give the code of a pull request, which `docs-section` and every other job here runs, the token and
+# the secrets of the base branch.
 require_pr_trigger_only() {
   local path="$1"
   local triggers
@@ -1673,6 +1677,10 @@ require_pr_trigger_only() {
   ' "$path")"
   if grep -qx 'push' <<< "$triggers"; then
     echo "FAIL: $path has a push trigger; the per-PR gate must not re-run on merges into development"
+    exit 1
+  fi
+  if grep -Eqx 'pull_request_target|workflow_run' <<< "$triggers"; then
+    echo "FAIL: $path runs on pull_request_target or workflow_run, which lends the rights of the base branch to a pull request's code"
     exit 1
   fi
   if ! grep -qx 'pull_request' <<< "$triggers"; then
@@ -2372,7 +2380,7 @@ require_pattern "$release" "^  cancel-in-progress: \\\$\\{\\{ github\\.event_nam
   'only a superseded release-PR run is cancelled; any other run in progress always finishes'
 # The heavy set, by job id. Each job below is also held to the command that makes it that job.
 require_job_set "$release" \
-  'library-canary docs-preview test-suite fmt file-size-cap no-secret-scan gate-fixtures unused-deps default-no-db golden-gen-firewall clippy build rustdoc deny gate determinism-matrix determinism-compare std-build-windows ci-ok'
+  'library-canary docs-section docs-book test-suite fmt file-size-cap no-secret-scan gate-fixtures unused-deps default-no-db golden-gen-firewall clippy build rustdoc deny gate determinism-matrix determinism-compare std-build-windows ci-ok'
 require_pattern "$release" 'nextest@0\.9\.143' 'release gate pinned cargo-nextest 0.9.143 install'
 # Scoped to the `test-suite` job: the determinism cells and the Windows cell in this file carry
 # look-alike lines that must not stand in for the workspace suite's. The job runs the suite in
@@ -2422,65 +2430,55 @@ require_job_pattern "$release" 'ci-ok' '^    name: CI OK$' \
 require_ci_ok_covers_every_job "$release"
 require_no_job_conditions "$release" ci-ok 'CI OK' library-canary
 
-# Keep this short job closed to extra steps, credentials, output caches and
-# failure masking. Schedules test the resolved development commit, which
-# can differ from the event SHA. All other events must test the event SHA.
+# The documentation section (issue #1376): both workflows call the one workflow of open-control-docs
+# that builds it, at the same full commit, and each job is held to its whole definition. So it cannot
+# get a secret, more rights, the input `pinned` (which would not read this repository's texts), a
+# condition of its own or a step. The commit stands in the two workflow files alone, so moving it
+# changes no line here; that it is on `main` of that repository is for the reviewer to look up.
+section_workflow='jscott3201/open-control-docs/.github/workflows/section.yml'
+section_commit="$(sed -n "s|^    uses: ${section_workflow//./\\.}@\([0-9a-f]\{40\}\)\$|\1|p" "$ci")"
+if [[ ! "$section_commit" =~ ^[0-9a-f]{40}$ ]]; then
+  echo "FAIL: $ci must call $section_workflow once, at a full commit"
+  exit 1
+fi
 for workflow in "$ci" "$release"; do
-  expected_preview="$(
-    echo '  docs-preview:'
-    echo '    name: production guide and public Rust reference'
+  expected_section="$(
+    echo '  docs-section:'
+    echo '    name: documentation section'
     if [ "$workflow" = "$ci" ]; then
       echo '    needs: changes'
-      echo "    if: needs.changes.outputs.preview == 'true'"
+      echo "    if: needs.changes.outputs.section == 'true'"
+      echo '    permissions:'
+      echo '      contents: read'
     fi
-    cat <<'JOB'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-JOB
-    if [ "$workflow" = "$release" ]; then
-      echo '        id: preview_checkout'
-      echo '        with:'
-      echo '          ref: ${{ env.CHECKOUT_REF }}'
-    else
-      echo '        with:'
-    fi
-    cat <<'JOB'
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: '26.14.0'
-          cache: npm
-          cache-dependency-path: website/package-lock.json
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.13.18'
-      - uses: dtolnay/rust-toolchain@9ca9f0b320e19763058bc9531663c225d20db487 # 1.97.1
-JOB
-    if [ "$workflow" = "$release" ]; then
-      cat <<'JOB'
-      - name: Verify production preview
-        env:
-          DEVELOPMENT_SHA: ${{ steps.preview_checkout.outputs.commit }}
-        run: |
-          expected="$GITHUB_SHA"
-          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
-            expected="$DEVELOPMENT_SHA"
-          fi
-          bash scripts/ci/verify-preview.sh "$expected"
-      - name: Require legacy book and renderer parity for promotion
-        run: bash scripts/docs/release-book.sh promotion
-JOB
-    else
-      echo '      - run: bash scripts/ci/verify-preview.sh "$GITHUB_SHA"'
-    fi
+    echo "    uses: $section_workflow@$section_commit"
+    echo '    with:'
+    echo '      section: engine'
   )"
-  if [ "$(job_definition "$workflow" docs-preview)" != "$expected_preview" ]; then
-    echo "FAIL: $workflow must run the pinned read-only docs-preview job"
+  if [ "$(job_definition "$workflow" docs-section)" != "$expected_section" ]; then
+    echo "FAIL: $workflow must run the pinned docs-section job, at the commit that $ci calls"
     exit 1
   fi
 done
+# The book that docs-pages.yml publishes is rendered and checked before a release merges, not only
+# after it. release-book.sh decides on which events; its own test holds that.
+expected_book="$(cat <<'JOB'
+  docs-book:
+    name: published book renders (release PRs and main)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ env.CHECKOUT_REF }}
+          persist-credentials: false
+      - run: bash scripts/docs/release-book.sh promotion
+JOB
+)"
+if [ "$(job_definition "$release" docs-book)" != "$expected_book" ]; then
+  echo "FAIL: $release must run the pinned docs-book job"
+  exit 1
+fi
 if [ "$(awk '/^permissions:/ {p=1} p && /^[^ ]/ && !/^permissions:/ {p=0} p && NF && !/^#/ {print}' "$ci")" != $'permissions:\n  contents: read' ]; then
   echo 'FAIL: pr-gate.yml must grant only contents: read'
   exit 1

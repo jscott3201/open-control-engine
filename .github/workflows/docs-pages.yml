@@ -1,7 +1,7 @@
 # Validate the documentation site on development PRs and publish released truth from main.
 #
 # Development validates sources. Only main pushes and main dispatches build and deploy.
-# Promotion separately requires the same legacy render in release-gate.yml.
+# Promotion separately requires the same legacy render in release-gate.yml (`docs-book`).
 
 name: docs-pages
 

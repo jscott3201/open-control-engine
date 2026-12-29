@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import difflib
 import html
-import json
 import re
 import subprocess
 import sys
@@ -180,62 +179,20 @@ def guide_command_mistakes(root: Path) -> list[str]:
     return mistakes
 
 
-def guide_source_mistakes(root: Path, paths: list[str]) -> list[str]:
-    """Check docs/site.json against docs/, and the files that the guide's pages name.
-
-    Temporary: jscott3201/open-control-engine#1376 deletes it. From then on each pull request builds
-    these pages, and that build refuses the same mistakes and more.
-    """
-
-    listed: list[str] = []
-
-    def collect(entries: list[dict]) -> None:
-        for entry in entries:
-            if "pages" in entry:
-                collect(entry["pages"])
-            else:
-                listed.append(entry["file"])
-
-    site = json.loads((root / "docs/site.json").read_text())
-    collect(site["pages"])
-    for name in ("chapters", "archive", "files", "unpublished"):
-        listed.extend(site[name])
-    expected = [f"docs/{file}" for file in listed]
-    present = [path for path in paths if path != "docs/site.json"]
-    mistakes = []
-    for path in sorted({*expected, *present}):
-        if path not in expected:
-            mistakes.append(f"docs/site.json does not list {path}. Each file in docs/ stands there once; "
-                            "a file that the site does not show, such as a new design note, goes under `unpublished`")
-        elif path not in present:
-            mistakes.append(f"docs/site.json lists {path}, which is not in docs/")
-        elif expected.count(path) > 1:
-            mistakes.append(f"docs/site.json lists {path} twice")
-    for page in sorted((root / "docs/guide").glob("*.md")):
-        for path in re.findall(r"\{\{\s*(?:file|include):\s*(\S+?)\s*\}\}", page.read_text()):
-            if not (root / path).is_file():
-                mistakes.append(f"docs/guide/{page.name} names {path}, which is no file of this repository")
-    return mistakes
-
-
 class GuidePageTests(unittest.TestCase):
     """Hold the guide's pages, which open-control-docs shows, to this repository."""
 
     def setUp(self) -> None:
         self.root = docs_stage.repository_root()
-        self.paths = [str(path) for path in docs_stage.documentation_paths(self.root)]
 
     def copy(self, folder: str) -> Path:
-        """A copy of what the two checks read. The files that pages name are empty."""
+        """A copy of what the check reads."""
         root = Path(folder)
-        for path in [*self.root.glob("docs/guide/*.md"), self.root / "docs/site.json",
+        for path in [*self.root.glob("docs/guide/*.md"),
                      *self.root.glob("crates/leverage/oce-cli/tests/fixtures/guide/*.sh")]:
             target = root / path.relative_to(self.root)
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(path.read_bytes())
-            for named in re.findall(r"\{\{(?:file|include): (\S+)\}\}", path.read_text()):
-                (root / named).parent.mkdir(parents=True, exist_ok=True)
-                (root / named).touch()
         return root
 
     def test_the_commands_of_the_pages_are_the_ones_that_a_test_runs(self) -> None:
@@ -259,30 +216,6 @@ class GuidePageTests(unittest.TestCase):
                 found = guide_command_mistakes(root)
                 self.assertEqual(len(found), 1, found)
                 self.assertIn(expected, found[0])
-
-    def test_the_list_of_the_site_and_the_files_that_pages_name_exist(self) -> None:
-        self.assertEqual(guide_source_mistakes(self.root, self.paths), [])
-
-    def test_a_wrong_list_or_path_is_reported(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
-            root = self.copy(temporary)
-            self.assertEqual(guide_source_mistakes(root, self.paths), [])
-            new = "docs/design/new.md"
-            for paths, expected in (
-                ([*self.paths, new], f"docs/site.json does not list {new}. "),
-                (self.paths[1:], f"docs/site.json lists {self.paths[0]}, which is not in docs/"),
-            ):
-                found = guide_source_mistakes(root, paths)
-                self.assertEqual(len(found), 1, found)
-                self.assertIn(expected, found[0])
-            site = json.loads((root / "docs/site.json").read_text())
-            site["chapters"].append("guide/rust.md")
-            (root / "docs/site.json").write_text(json.dumps(site))
-            (root / "rust-toolchain.toml").unlink()
-            self.assertEqual(guide_source_mistakes(root, self.paths), [
-                "docs/site.json lists docs/guide/rust.md twice",
-                "docs/guide/install.md names rust-toolchain.toml, which is no file of this repository",
-            ])
 
 
 class VerificationSummaryTests(unittest.TestCase):

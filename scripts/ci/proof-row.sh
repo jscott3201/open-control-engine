@@ -9,7 +9,7 @@
 # that runs it, whose tail the author pastes as well:
 #
 #   docs         documentation outside Rust test lanes: `bash .agents/gate.sh docs`
-#                The clean-checkout preview runs separately from all rows.
+#                The build of the documentation section runs separately from all rows.
 #   leverage     only crates/leverage/**, documentation and the root README.md:
 #                `bash .agents/gate.sh leverage`
 #   light        any other change (the engine lane): `bash .agents/gate.sh`
