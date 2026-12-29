@@ -204,7 +204,8 @@ fn judge_rules(
 
 /// Refuse `blk` for each parameter that `limits` wants finite and whose used value is not, and give
 /// those parameters. The given values are finite here, so the one to correct is the one that the used
-/// value is worked out from, and the finding names that one first.
+/// value is worked out from, and the finding names that one first. It waits for no other rule, which
+/// limits what a row may name ([`ParamLimits::finite_when_used`]).
 fn refuse_overflowing_used(
     blk: &BlockInstance,
     limits: &ParamLimits,

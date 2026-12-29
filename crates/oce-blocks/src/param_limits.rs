@@ -46,7 +46,13 @@ pub struct ParamLimits {
     /// The parameters whose used value ([`crate::used_parameter_value`]) has to be finite. A class can
     /// run on another value than the given one, and that value can overflow although every given one is
     /// finite. The model is refused then, as for a worked-out value that overflows, and the value to
-    /// correct is the one of [`crate::used_parameter_operand`].
+    /// correct is its operand ([`crate::used_parameter_operand`]).
+    ///
+    /// This check comes before every rule and waits for none. So a row may name a parameter here only
+    /// where nothing else refuses a value of the operand from which the used value overflows: not its
+    /// kind, not a rule that names it, and not the check of a value worked out from it. Otherwise one
+    /// wrong value would have two findings. The one rule that waits for this check is
+    /// [`ParamRule::RealGreaterOrEqualScaledWarning`] on the same parameter.
     pub finite_when_used: &'static [&'static str],
 }
 

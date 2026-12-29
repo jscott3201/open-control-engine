@@ -314,7 +314,8 @@ pub enum DiagCode {
     /// instead of rounded. Also an enumeration value whose ordinal names no member of its class.
     ParameterOutOfRange,
     /// A parameter holds, or its binding expression produced, a non-finite Real value (`NaN`,
-    /// `+inf` or `-inf`). Engine-wide: every Real parameter at every level — root, composite and
+    /// `+inf` or `-inf`), or the value that a block works out from it, or runs on in its place,
+    /// overflows. Engine-wide: every Real parameter at every level — root, composite and
     /// leaf declarations, each element of a Real array parameter — must be finite regardless of
     /// class, and load-time grounding refuses any non-finite expression intermediate. Raised by
     /// the `oce-cxf` resolver while grounding (subject = the declaring instance) and by the

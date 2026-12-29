@@ -573,6 +573,42 @@ fn a_list_whose_used_period_overflows_names_the_hold_time_as_the_change_to_corre
 }
 
 #[test]
+fn a_change_to_the_largest_period_is_accepted_beside_the_longest_accepted_hold_time() {
+    let [longest, _] = longest_hold();
+    let mut engine = loaded(&file(4.0, Some(longest)));
+    engine.halt().expect("halts");
+    engine
+        .set_param(PERIOD, Value::Real(f64::MAX))
+        .expect("accepted");
+    assert_eq!(engine.param_findings(), []);
+    assert_eq!(engine.resume().expect("resumes").warnings, []);
+    assert!(param(&engine, "period").bit_eq(&Value::Real(f64::MAX)));
+    assert_eq!(booleans(&mut engine, &[0.0, 1.0, 1e9], 1.0), [true; 3]);
+}
+
+/// A period that is no number leaves none to judge the hold time by, so its type is the one cause.
+#[test]
+fn a_list_with_a_period_of_another_type_names_that_and_not_the_overflow() {
+    let mut list = [
+        (PERIOD, Value::Boolean(true)),
+        (HOLD, Value::Real(longest_hold()[1])),
+    ];
+    for _ in 0..2 {
+        list.reverse();
+        let mut engine = stopped(Some(0.04));
+        let Err(OcError::ParamsRefused { source, .. }) = engine.set_params(&list) else {
+            panic!("refused as a list");
+        };
+        let refusals: Vec<_> = source.refusals().collect();
+        assert_eq!(refusals.len(), 1);
+        assert_eq!(refusals[0].cause, ParamRefusalCause::Type);
+        assert_eq!(refusals[0].paths, [PERIOD]);
+        assert!(refusals[0].findings.is_empty());
+        assert!(param(&engine, "minTruFalHol").bit_eq(&Value::Real(0.04)));
+    }
+}
+
+#[test]
 fn a_value_that_is_not_finite_and_a_hold_time_of_either_zero_are_refused() {
     let double = |name, lexical: &str| value(name, &typed(lexical, "double"));
     for lexical in ["NaN", "INF", "-INF"] {
