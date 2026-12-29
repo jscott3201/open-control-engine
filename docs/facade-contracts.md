@@ -136,7 +136,7 @@ reserved lowering identities. An exhaustive dispatch inside the registry owner r
 adapter for each rule variant.
 
 `oce_api::parameter_limits()` has the limits of single classes that a load and a parameter change enforce
-beside the rules of the entries. Checks that hold in every class, such as finiteness, are in neither. It
+beside the rules of the entries. Checks that a value is finite, given, worked out or used in place of a given one, are in neither. It
 is a list of its own: the catalog JSON, its content tag, content ids and class signatures do not cover
 it, so equal tags do not prove that two engines refuse the same values. A row
 gives rules in the form of the catalog's, and the parameters whose worked-out value is held to the

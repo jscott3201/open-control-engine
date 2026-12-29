@@ -1229,7 +1229,8 @@ It also refuses more: `LimitSlewRate` with a rate of zero, of the wrong sign or 
 with one output limit on the wrong side of the default of the other
 ([below](#what-a-parameter-change-is-checked-against), issue #1369), and `VariablePulse` with a `period`
 of zero or below, or below about `1e-35` s, where `minTruFalHol` is left out
-([below](#a-short-period-of-variablepulse), issue #1343), and `Greater`, `GreaterThreshold`, `Less` and
+([below](#a-short-period-of-variablepulse), issue #1343), or with a `minTruFalHol` so large that the period
+it leaves is infinite ([limits](#parameter-values-that-are-checked-from-0150), issue #1428), and `Greater`, `GreaterThreshold`, `Less` and
 `LessThreshold` with a hysteresis `h` below 0 ([limits](#parameter-values-that-are-checked-from-0150),
 issue #1344), and `MovingAverage`, `Ramp` and `SampleTrigger` with a value below the minimum that their
 source declares, and an `h` of `Stage` one rounding step outside its limits
@@ -1422,6 +1423,10 @@ A value that a block works out for a parameter left out is held to the same rule
 that, which is infinite, so the gate refuses it. The finding names both parameters.
 `Modelica.Constants.inf` is the largest finite Real here, so it is refused in the same way as that rate.
 
+A value that a block runs on in place of a given one is held to it as well (issue #1428). Only `VariablePulse`
+has one: it runs on a `period` of at least `2.02 * minTruFalHol`. A `minTruFalHol` above
+`8.899470964664929e307` makes that infinite and is refused, whatever `period` is.
+
 At rest, `set_param` returns `OcError::ParamRange` with the same finding and leaves the parameter
 unchanged. `set_params` refuses the whole list, with the same finding under the cause `Range` of
 `OcError::ParamsRefused`. The class rules of the block wait here as well: errors that they would
@@ -1504,6 +1509,12 @@ then `0.01 * period` and must be at least `1e-37` s, so a `period` of zero or be
 and at a parameter change. Up to 0.14 such a block stayed off while `u` was 0 or below and was on almost
 all the time at every `u` above 0, so a check at `u` = 0 looked healthy.
 
+A `minTruFalHol` above `8.899470964664929e307` is refused too, but with `non-finite-parameter`, because the
+block would run on an infinite period ([#1428](https://github.com/jscott3201/open-control-engine/issues/1428)).
+Neither `oce catalog` nor `oce_api::parameter_limits()` lists this one, as they list no check that a value is
+finite. Up to 0.14 such a file loaded, Checked execution refused its first frame, and in Reference execution
+the output stayed off.
+
 Three more classes have a smallest value
 ([#1346](https://github.com/jscott3201/open-control-engine/issues/1346)):
 
@@ -1572,10 +1583,9 @@ for finding in &report.warnings {
 - **What to do with it.** Compare the used period with what the equipment behind the output can take, and
   hold the change back or keep the output off if it is too short. To settle the finding, raise `period` or
   lower `minTruFalHol`.
-- **The used period can be infinite**, where 2.02 times `minTruFalHol` is above the largest Real. The
-  finding is the notice of it before a run, except where `period` is itself at least `2 * minTruFalHol`,
-  which takes a `period` above `1.77e308` s: there is no finding then. Checked execution refuses the first
-  frame, and in Reference execution the output stays off.
+- **The used period is always finite.** Where 2.02 times `minTruFalHol` is above the largest Real, a load
+  and a parameter change refuse the hold time with `non-finite-parameter`
+  ([see above](#parameter-values-that-are-checked-from-0150)).
 - **From `2 * minTruFalHol` to `2.02 * minTruFalHol`** the block uses `2.02 * minTruFalHol` as well, and
   there is no finding, as in the source. The difference is at most one hundredth of the period.
 - **An authored file** (`.oce` or its JSON form) with such values is refused with
