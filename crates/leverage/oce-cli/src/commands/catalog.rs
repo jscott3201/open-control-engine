@@ -12,8 +12,9 @@
 //! Every class carries the vocabulary of `oce-vocab` joined in: each parameter's and port's
 //! `description`, declared `unit` and `quantity`, each parameter's `range`, the class's typed
 //! `notes` and its upstream `links`. The split of who owns what is the vocabulary's: meanings,
-//! units, notes and links come from its two data files; **a range is rendered from the
-//! catalog's rules** (`oce_vocab::parameter_range`), never from the data. A port's text is its
+//! units, notes and links come from its two data files; **a range is rendered from the rules a
+//! load enforces** (`oce_vocab::parameter_range`), never from the data. Those are the catalog's
+//! rules and the limits beside them, whose lines say that the catalog tag does not cover them. A port's text is its
 //! connector's (`u_3` of a `MultiSum` reads the vector connector `u`). A note is printed as its
 //! `kind`, `subject` and `text`: its `evidence` is for reviewers and is never printed. An
 //! engine-reserved lowering identity has no vocabulary: its strings are empty and its `links`
@@ -25,9 +26,9 @@
 use std::fmt::Write as _;
 
 use oce_api::{
-    CatalogDefault, CatalogPortKind, CatalogRule, ClassMetadata, ClassParameter, ClassPort,
-    ClassPortsError, Value as EngineValue, ValueType, catalog, class_metadata, class_ports,
-    enumeration_by_id, enumeration_class_path,
+    CatalogDefault, CatalogPortKind, ClassMetadata, ClassParameter, ClassPort, ClassPortsError,
+    Value as EngineValue, ValueType, catalog, class_metadata, class_ports, enumeration_by_id,
+    enumeration_class_path,
 };
 use oce_vocab::{ClassVocab, Side, class_vocab, parameter_base_name, parameter_range};
 use serde_json::{Value, json};
@@ -255,14 +256,12 @@ impl Meaning<'_> {
     }
 }
 
-/// One class as `oce catalog` serves it: the facade's metadata, the catalog's rules and the
+/// One class as `oce catalog` serves it: the facade's metadata, the rules a load enforces and the
 /// vocabulary, joined. The JSON and the text listing are both rendered from this one view.
 struct ClassView<'a> {
     meta: &'a ClassMetadata,
     /// Whether the class is an engine-reserved lowering identity.
     reserved: bool,
-    /// The catalog's parameter rules, which the ranges are rendered from.
-    rules: &'static [CatalogRule],
     /// The class's vocabulary; `None` for a reserved class.
     vocab: Option<ClassVocab<'static>>,
 }
@@ -275,7 +274,6 @@ impl<'a> ClassView<'a> {
         Self {
             meta,
             reserved: entry.is_some_and(|entry| entry.reserved),
-            rules: entry.map_or(&[], |entry| &entry.param_rules),
             vocab: class_vocab(meta.class_path),
         }
     }
@@ -294,9 +292,10 @@ impl<'a> ClassView<'a> {
             })
     }
 
-    /// The constraints the catalog's rules place on the parameter's value.
+    /// The constraints that a load places on the parameter's value: the catalog's rules and the
+    /// limits beside them.
     fn parameter_range(&self, parameter: &ClassParameter) -> Vec<String> {
-        parameter_range(self.rules, parameter_base_name(parameter.name))
+        parameter_range(self.meta.class_path, parameter_base_name(parameter.name))
     }
 
     /// The meaning of a resolved port: its connector's.

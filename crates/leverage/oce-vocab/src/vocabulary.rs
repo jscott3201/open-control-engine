@@ -251,7 +251,7 @@ impl Vocabulary {
                         origin,
                         unit: &parameter.unit,
                         quantity: &parameter.quantity,
-                        range: parameter_range(&join.entry.param_rules, &parameter.name),
+                        range: parameter_range(join.entry.class_path, &parameter.name),
                     }
                 })
                 .collect(),

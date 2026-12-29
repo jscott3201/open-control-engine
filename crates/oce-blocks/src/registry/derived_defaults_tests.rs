@@ -7,7 +7,9 @@ use alloc::vec::Vec;
 
 use oce_model::{ParamTable, Value};
 
-use super::{DERIVED_DEFAULTS, derived_parameter_value, derived_parameter_values};
+use super::{
+    DERIVED_DEFAULTS, derived_parameter_operand, derived_parameter_value, derived_parameter_values,
+};
 use crate::{DefaultSource, ParamNameTemplate, catalog, class_parameters};
 
 fn table(values: Vec<(&str, Value)>) -> ParamTable {
@@ -243,4 +245,23 @@ fn all_values_of_a_class_are_those_of_its_parameters_one_by_one() {
     assert_eq!(of("CDL.Reals.LimitSlewRate", 6), 1);
     assert_eq!(of("CDL.Reals.PID", 6), 0);
     assert_eq!(of("CDL.Junk", 6), 0);
+}
+
+/// The operand is the one that the value names, and a parameter that is not worked out has none.
+#[test]
+fn a_derived_parameter_names_its_operand_without_a_block() {
+    for row in DERIVED_DEFAULTS {
+        let operand = derived_parameter_operand(row.class_path, row.parameter);
+        assert_eq!(operand, Some(row.operand), "{}", row.class_path);
+        assert_eq!(derived_parameter_operand(row.class_path, row.operand), None);
+    }
+    for (class, parameter) in [
+        ("CDL.Reals.Ramp", "junk"),
+        ("CDL.Junk", "Td"),
+        // Follows from the shape and from no other parameter.
+        ("CDL.Reals.MatrixGain", "K_<row>_<col>"),
+        ("CDL.Routing.BooleanExtractSignal", "extract_<i>"),
+    ] {
+        assert_eq!(derived_parameter_operand(class, parameter), None);
+    }
 }

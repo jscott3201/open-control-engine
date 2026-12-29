@@ -175,7 +175,8 @@ pub struct CatalogEntry {
     pub outputs: Vec<CatalogPort>,
     /// Port identification regime.
     pub naming: CatalogPortNaming,
-    /// Complete parameter rules, in declaration order.
+    /// Complete parameter rules of the class, in declaration order. A load holds some classes to
+    /// further limits, which are not part of the catalog: [`crate::parameter_limits()`].
     pub param_rules: Vec<CatalogRule>,
     /// Complete parameter defaults, in declaration order.
     pub param_defaults: Vec<CatalogParamDefault>,

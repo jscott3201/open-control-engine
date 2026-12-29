@@ -1,10 +1,16 @@
-//! A parameter's range, rendered from the catalog's rules.
+//! A parameter's range, rendered from the rules that a load enforces.
 //!
 //! The vocabulary never stores a bound (design note decision 8): the engine's rules are what an
-//! author is judged against, so the text is rendered from `oce_api::CatalogEntry::param_rules`
-//! every time a view is built. A **range** here is every constraint a rule places on a
-//! parameter's *value*: a bound, a relation to another parameter, a relation whose violation
-//! only warns, and a bound on the elements of an array parameter.
+//! author is judged against, so the text is rendered from them every time a view is built. A
+//! **range** here is every constraint a rule places on a parameter's *value*: a bound, a relation
+//! to another parameter, a relation whose violation only warns, and a bound on the elements of an
+//! array parameter.
+//!
+//! The engine has its rules in two lists. Those of the catalog
+//! (`oce_api::CatalogEntry::param_rules`) are part of the catalog tag. The limits beside them
+//! (`oce_api::parameter_limits()`, issue #1399) are not, and a line about one says so
+//! ([`NOT_IN_CATALOG_TAG`]). [`parameter_range`] reads both for a class, so no caller can show one
+//! list and forget the other.
 //!
 //! Rules that say only what kind of value a parameter takes, how an array is shaped or that a
 //! parameter drives the port structure render nothing: the parameter's type, its default, its
@@ -12,24 +18,78 @@
 //! named in one total `match`, so a new rule kind does not compile until it is given a rendering
 //! or listed with those.
 
-use oce_api::{CatalogRule, PARAM_INDEX_PLACEHOLDER};
+use oce_api::{CatalogRule, PARAM_INDEX_PLACEHOLDER, WorkedOutLimit, catalog, parameter_limits};
 
-/// The constraints the catalog's rules place on the value of `parameter`, one line of plain
-/// text per rule, in the rules' declaration order.
+/// How a line of [`parameter_range`] ends that comes from `oce_api::parameter_limits()` and not
+/// from a rule of the catalog, after one space: a load enforces it all the same, but the catalog
+/// tag does not cover it.
+pub const NOT_IN_CATALOG_TAG: &str = "(not part of the catalog tag)";
+
+/// The constraints that a load places on the value of `parameter`, one line of plain text for
+/// each: the catalog's rules, then the limits beside them, each in declaration order.
 ///
-/// `rules` is a class's `oce_api::CatalogEntry::param_rules`; `parameter` is the CDL name
+/// `class_path` is a class as the catalog spells it; `parameter` is the CDL name
 /// (`uLow`; `k` for the catalog's array template `k_<i>`, see
 /// [`crate::parameter_base_name`]). A rule that relates two parameters is listed for both
 /// (`uLow <= uHigh`). A relation the engine only warns about ends in `warns`
 /// (`uLow == uHigh warns`); the authoring validator reports every such warning as an error (it
 /// keeps only `stage-zero-hold`, a warning no rule here raises, as advice; issue #879).
 /// Real bounds are spelled as Rust prints the `f64` (`1e-13`, `0.0`), which reads back to the
-/// same bits. Empty when no rule constrains the value. Pure; never panics.
+/// same bits.
+///
+/// A line about a limit beside the catalog's rules ends in [`NOT_IN_CATALOG_TAG`]:
+/// `h >= 0.0 (not part of the catalog tag)`. Where a load also holds the value that the class
+/// works out for a parameter that is left out, a line says so for that parameter and for the one
+/// it is worked out from: `minTruFalHol left out is checked as 0.01 * period`, and the same end.
+///
+/// Empty when nothing constrains the value, and for a class or a parameter that the catalog does
+/// not have. Pure; never panics.
+///
+/// ```
+/// use oce_vocab::parameter_range;
+///
+/// assert_eq!(parameter_range("CDL.Reals.PID", "Ti"), ["Ti >= 1e-13"]);
+/// assert_eq!(
+///     parameter_range("CDL.Reals.Greater", "h"),
+///     ["h >= 0.0 (not part of the catalog tag)"]
+/// );
+/// ```
 #[must_use]
-pub fn parameter_range(rules: &[CatalogRule], parameter: &str) -> Vec<String> {
+pub fn parameter_range(class_path: &str, parameter: &str) -> Vec<String> {
+    let entry = catalog()
+        .iter()
+        .find(|entry| entry.class_path == class_path);
+    let row = parameter_limits()
+        .iter()
+        .find(|row| row.class_path == class_path);
+    range_lines(
+        entry.map_or(&[], |entry| &entry.param_rules),
+        row.map_or(&[], |row| &row.rules),
+        row.map_or(&[], |row| &row.worked_out),
+        parameter,
+    )
+}
+
+/// The lines about `parameter`: those of the catalog's `rules`, then those of `limits` and
+/// `worked_out`, which are marked.
+fn range_lines(
+    rules: &[CatalogRule],
+    limits: &[CatalogRule],
+    worked_out: &[WorkedOutLimit],
+    parameter: &str,
+) -> Vec<String> {
+    let beside = limits
+        .iter()
+        .filter_map(constraint)
+        .chain(worked_out.iter().map(worked_out_constraint))
+        .map(|constraint| Constraint {
+            text: format!("{} {NOT_IN_CATALOG_TAG}", constraint.text),
+            ..constraint
+        });
     rules
         .iter()
         .filter_map(constraint)
+        .chain(beside)
         .filter(|constraint| constraint.about.contains(&parameter))
         .map(|constraint| constraint.text)
         .collect()
@@ -53,6 +113,18 @@ fn between(left: &'static str, right: &'static str, text: String) -> Option<Cons
         about: vec![left, right],
         text,
     })
+}
+
+/// What a load does with the value that a class works out for a parameter that is left out: it
+/// holds the value to the lines about that parameter.
+fn worked_out_constraint(limit: &WorkedOutLimit) -> Constraint {
+    Constraint {
+        about: vec![limit.parameter, limit.operand],
+        text: format!(
+            "{} left out is checked as {}",
+            limit.parameter, limit.formula
+        ),
+    }
 }
 
 /// The value constraint a rule states, or `None` for a rule about type, shape or structure.

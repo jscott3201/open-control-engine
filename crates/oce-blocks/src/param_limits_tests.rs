@@ -72,3 +72,25 @@ fn every_row_names_a_class_its_parameters_and_what_it_works_out() {
         assert_eq!(faults(&rows), [fault]);
     }
 }
+
+/// The four comparison blocks have one limit each, the `final min=0` that their sources declare for
+/// `h`. The class default is inside it, and nothing is worked out.
+#[test]
+fn the_comparison_blocks_limit_their_hysteresis_and_nothing_else() {
+    for class in [
+        "CDL.Reals.Greater",
+        "CDL.Reals.GreaterThreshold",
+        "CDL.Reals.Less",
+        "CDL.Reals.LessThreshold",
+    ] {
+        let row = PARAM_LIMITS.iter().find(|row| row.class_path == class);
+        let row = row.unwrap_or_else(|| panic!("{class} has a row"));
+        let [ParamRule::RealGreaterOrEqual { name: "h", min }] = row.rules else {
+            panic!("{class}: {:?}", row.rules);
+        };
+        assert_eq!(min.to_bits(), 0.0_f64.to_bits());
+        assert!(row.judged_when_left_out.is_empty());
+        let own = lookup(class).expect("registered").param_rules();
+        assert!(own.iter().all(|rule| !rule.names_parameter("h")));
+    }
+}

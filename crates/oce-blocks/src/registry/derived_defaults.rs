@@ -157,6 +157,27 @@ pub fn derived_parameter_values(
         .filter_map(move |row| row.worked_out(params))
 }
 
+/// The parameter that a block of `class_path` works `parameter` out from where a model leaves it
+/// out: [`DerivedParameterValue::operand`], known without the parameters of a block.
+///
+/// `None` where the class does not work `parameter` out from another one, or is not registered.
+/// Total; never panics.
+///
+/// ```
+/// use oce_blocks::derived_parameter_operand;
+///
+/// let pulse = "CDL.Logical.VariablePulse";
+/// assert_eq!(derived_parameter_operand(pulse, "minTruFalHol"), Some("period"));
+/// assert_eq!(derived_parameter_operand(pulse, "period"), None);
+/// ```
+#[must_use]
+pub fn derived_parameter_operand(class_path: &str, parameter: &str) -> Option<&'static str> {
+    DERIVED_DEFAULTS
+        .iter()
+        .find(|row| row.class_path == class_path && row.parameter == parameter)
+        .map(|row| row.operand)
+}
+
 impl DerivedDefault {
     /// The value for `params`, or `None` as [`derived_parameter_value`] says.
     fn worked_out(&self, params: &ParamTable) -> Option<DerivedParameterValue> {

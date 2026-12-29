@@ -7,8 +7,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use oce_api::{
     CatalogRule, ClassPortsError, DiagCode, Engine, Value, catalog, class_ports, enumeration_types,
+    parameter_limits,
 };
-use oce_vocab::{class_vocab, parameter_base_name, parameter_range, vocabulary};
+use oce_vocab::{
+    NOT_IN_CATALOG_TAG, class_vocab, parameter_base_name, parameter_range, vocabulary,
+};
 
 use crate::engine_agreement::one_block;
 
@@ -101,7 +104,11 @@ const RENDERED: &[(&str, &str, &str, &[&str])] = &[
         "RealGreaterOrEqualScaledWarning",
         "CDL.Logical.VariablePulse",
         "minTruFalHol",
-        &["minTruFalHol >= 1e-37", "period < 2.0 * minTruFalHol warns"],
+        &[
+            "minTruFalHol >= 1e-37",
+            "period < 2.0 * minTruFalHol warns",
+            "minTruFalHol left out is checked as 0.01 * period (not part of the catalog tag)",
+        ],
     ),
     (
         "RealTimesIntegerInclusiveRange",
@@ -216,11 +223,18 @@ fn every_value_rule_of_every_class_reaches_a_parameter_of_that_class() {
     let unrendered: BTreeSet<&str> = UNRENDERED.iter().map(|(rule, ..)| *rule).collect();
     let (mut lines, mut ranged, mut classes) = (0, 0, 0);
     for entry in catalog() {
+        // The catalog's rules and the limits beside them, each of which is one line.
+        let row = parameter_limits()
+            .iter()
+            .find(|row| row.class_path == entry.class_path);
+        let limits = row.map_or(&[][..], |row| &row.rules);
         let value_rules = entry
             .param_rules
             .iter()
+            .chain(limits)
             .filter(|rule| !unrendered.contains(kind(rule).as_str()))
-            .count();
+            .count()
+            + row.map_or(0, |row| row.worked_out.len());
         // Every catalog parameter the rules could name, by its CDL name.
         let names: BTreeSet<&str> = entry
             .param_defaults
@@ -229,7 +243,7 @@ fn every_value_rule_of_every_class_reaches_a_parameter_of_that_class() {
             .collect();
         let mut distinct = BTreeSet::new();
         for name in &names {
-            let range = parameter_range(&entry.param_rules, name);
+            let range = parameter_range(entry.class_path, name);
             let unique: BTreeSet<&String> = range.iter().collect();
             assert_eq!(unique.len(), range.len(), "{} {name}", entry.class_path);
             ranged += usize::from(!range.is_empty());
@@ -241,23 +255,21 @@ fn every_value_rule_of_every_class_reaches_a_parameter_of_that_class() {
         classes += usize::from(value_rules > 0);
     }
     // Volume pins: a change that stops finding rules must not leave this vacuously green.
-    // 170 lines: 129 one-parameter bounds, 3 element bounds and 19 relations listed twice.
-    // (176 before issue #773: `MatrixGain`'s four bounds on `nin`/`nout` and their product.)
-    assert_eq!((classes, ranged, lines), (50, 99, 170));
+    // 181 lines. 170 are the catalog's: 129 one-parameter bounds, 3 element bounds and 19 relations
+    // listed twice. (176 before issue #773: `MatrixGain`'s four bounds on `nin`/`nout` and their
+    // product.) 11 are of the limits beside it (issue #1399): seven one-parameter bounds and two
+    // worked-out values listed twice.
+    assert_eq!((classes, ranged, lines), (55, 105, 181));
 }
 
 #[test]
-fn the_served_view_carries_the_catalogs_range_for_every_parameter() {
+fn the_served_view_carries_the_enforced_range_for_every_parameter() {
     let mut checked = 0;
     for class in vocabulary().classes() {
-        let entry = catalog()
-            .iter()
-            .find(|entry| entry.class_path == class.class_path)
-            .expect("a catalog class");
         for parameter in &class.parameters {
             assert_eq!(
                 parameter.range,
-                parameter_range(&entry.param_rules, parameter.name),
+                parameter_range(class.class_path, parameter.name),
                 "{} {}",
                 class.class_path,
                 parameter.name
@@ -273,7 +285,41 @@ fn the_served_view_carries_the_catalogs_range_for_every_parameter() {
         }
     }
     // The three reserved lowering identities have no rules, so the view has every line.
-    assert_eq!(checked, 170);
+    assert_eq!(checked, 181);
+}
+
+/// The mark tells an author, and a tool that compares catalog tags, which lines the tag covers. The
+/// bounds themselves are held to a load over every row in `oce-cli`'s `tests/enforced_limits.rs`.
+#[test]
+fn the_lines_that_are_not_in_the_catalog_tag_are_marked_and_no_others_are() {
+    let mark = format!(" {NOT_IN_CATALOG_TAG}");
+    for entry in catalog() {
+        let row = parameter_limits()
+            .iter()
+            .find(|row| row.class_path == entry.class_path);
+        let (mut marked, mut unmarked) = (BTreeSet::new(), BTreeSet::new());
+        for parameter in &entry.param_defaults {
+            for line in parameter_range(entry.class_path, parameter_base_name(parameter.name)) {
+                match line.strip_suffix(&mark) {
+                    Some(limit) => marked.insert(limit.to_owned()),
+                    None => unmarked.insert(line),
+                };
+            }
+        }
+        let limits = row.map_or(0, |row| row.rules.len() + row.worked_out.len());
+        assert_eq!(marked.len(), limits, "{}: {marked:?}", entry.class_path);
+        for line in &unmarked {
+            assert!(!line.contains("catalog"), "{line}");
+        }
+    }
+    assert_eq!(
+        range("CDL.Reals.LimitSlewRate", "Td"),
+        [
+            "Td > 0.0",
+            "Td >= 1e-15 (not part of the catalog tag)",
+            "Td left out is checked as raisingSlewRate * 10.0 (not part of the catalog tag)",
+        ]
+    );
 }
 
 /// Whether the class rules accept the table, by the same checks a load runs.
@@ -482,7 +528,10 @@ fn a_warns_line_is_the_case_the_engine_warns_about_and_still_loads() {
     let pulse = "CDL.Logical.VariablePulse";
     assert_eq!(
         range(pulse, "period"),
-        ["period < 2.0 * minTruFalHol warns"]
+        [
+            "period < 2.0 * minTruFalHol warns",
+            "minTruFalHol left out is checked as 0.01 * period (not part of the catalog tag)"
+        ]
     );
     let table = |period: f64, hold: f64| [("period", real(period)), ("minTruFalHol", real(hold))];
     assert!(warns(pulse, &table(below(1.0), 0.5)));

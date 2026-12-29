@@ -7,6 +7,7 @@ mod boundary_alias_tests;
 mod change_list_load_agreement_tests;
 mod change_list_tests;
 pub(crate) mod common;
+mod comparison_hysteresis_model_tests;
 mod continuous_loop_diagnostics;
 mod contract_schemas;
 mod diagnostics_access;
