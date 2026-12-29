@@ -1136,7 +1136,9 @@ Version 0.15.0 changes how a host writes errors and reports (issues #1379 and #1
   speaks of all the edits and gives up to eight errors. In 0.14 it named one edit.
 
 It also refuses more: `LimitSlewRate` with a rate of zero, of the wrong sign or too small
-([limits](#parameter-values-the-engine-does-not-check-yet), issue #1338). A document that loaded in 0.14
+([limits](#parameter-values-the-engine-does-not-check-yet), issue #1338), and `PID` or `PIDWithReset`
+with one output limit on the wrong side of the default of the other
+([below](#what-a-parameter-change-is-checked-against), issue #1369). A document that loaded in 0.14
 can fail here with `parameter-out-of-range` or `non-finite-parameter`.
 
 The text of `{:?}` differs for these two, and for each error that has another field now or another name
@@ -1217,6 +1219,11 @@ every change still pending on it. A value that a load would refuse is refused wi
 `OcError::ParamRange`: its `findings`, which `OcError::diagnostics()` returns too, are the errors
 that the load would report, with the same code, subject and text. The parameter, the model and the
 state stay as they were. (`ParamStructural` is another matter: that change needs a reload.)
+
+A rule can compare the new value with a parameter that the document leaves out, and then it reads that
+one's default, as the block does. A `PID` that gives only `yMin` refuses `yMin = 5`, because `yMax` has
+its default of 1. Such a default has no path to change it by. To move `yMin` above it, write `yMax` in
+the document too and load it again.
 
 A load can also give a warning, and so can a change. `set_param` does not return it, because the
 next change may settle it. Read it in one of these places:

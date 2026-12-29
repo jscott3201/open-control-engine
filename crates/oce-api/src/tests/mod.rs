@@ -17,6 +17,7 @@ mod error_texts;
 mod event_documents;
 mod frame_bindings_tests;
 mod frozen_surface;
+mod left_out_parameter_model_tests;
 mod load_build_tick;
 mod matrix_reduction_block_loop;
 mod param_rule_agreement_tests;

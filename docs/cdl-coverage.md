@@ -193,14 +193,17 @@ Whether to keep, alias, or drop the extension is an open owner decision, tracked
 [authority claims](authority-claims.md) (`true-hold-extension`) and product contract PC-022.
 
 Note on equal limits: `Hysteresis` with `uLow = uHigh`, `Limiter` with `uMin = uMax`, and `PID` and
-`PIDWithReset` with `yMin = yMax` load with a warning, `parameter-out-of-range`, where the model gives
-both limits. The Modelica sources
+`PIDWithReset` with `yMin = yMax` load with a warning, `parameter-out-of-range`. The Modelica sources
 refuse them: `Hysteresis.mo` asserts `uHigh > uLow` and `Limiter.mo` asserts `uMin < uMax`, and the two
 controllers contain a `Limiter`. The engine differs on purpose, because a site may set equal limits to
-hold an output at one value. Limits in the wrong order are refused, again where the model gives both. A `PID` or
-`PIDWithReset` that leaves one out is not checked against that one's default yet
-([#1369](https://github.com/jscott3201/open-control-engine/issues/1369)). An authored `.oce` file with equal
+hold an output at one value. Limits in the wrong order are refused. An authored `.oce` file with equal
 limits is refused too, since authoring treats that warning as an error.
+
+Note on a limit that is left out: `PID` and `PIDWithReset` have defaults of 0 for `yMin` and 1 for
+`yMax`, and the engine compares the limits that the block runs on
+([#1369](https://github.com/jscott3201/open-control-engine/issues/1369)). So `yMin = 5` without `yMax` is
+refused, and `yMin = 1` without `yMax` is two equal limits. The finding names the parameter that is left
+out and its default. `Hysteresis` and `Limiter` have no defaults: a load needs both limits.
 
 Every number in that table is checkable against the checked-in
 `tools/reference-catalog/oce-blocks.registry-manifest.json`, a 136-entry ordered JSON array

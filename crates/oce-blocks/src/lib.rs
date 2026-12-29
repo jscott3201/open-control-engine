@@ -49,6 +49,7 @@ mod catalog_rules;
 mod class_descriptions;
 mod class_metadata;
 mod class_signature;
+mod compared_defaults;
 mod constructed;
 mod declared_parameters;
 mod element_extents;
@@ -58,6 +59,7 @@ pub use catalog_rules::ParamRuleProjection;
 pub use class_signature::{
     ClassIdentityHash, class_identity_hash, class_is_target_bound, class_signature_hash,
 };
+pub use compared_defaults::compared_defaults;
 pub use constructed::{ConstructedBudget, MAX_CONSTRUCTED_WORDS, MAX_CONSTRUCTION_PEAK_BYTES};
 pub use feedthrough::FeedthroughInputs;
 pub use frame_period::{FramePeriod, FramePeriodError};
@@ -857,6 +859,9 @@ pub enum TimeTableValues {
 /// Rules are static metadata for resolved block parameters: `oce-validate` uses them at load time,
 /// and `oce-api` mirrors the single-parameter bounds into tune-at-rest metadata. They intentionally
 /// describe only CDL semantics, not storage or host UI policy.
+///
+/// The check reads the literal default of a parameter that a model leaves out where a rule compares
+/// two parameters ([`compared_defaults()`]).
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ParamRule {

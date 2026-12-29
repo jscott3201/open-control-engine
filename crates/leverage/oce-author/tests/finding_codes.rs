@@ -11,7 +11,7 @@ use oce_author::{
 
 use support::{codes, econ_enable, id};
 
-fn pair(code: &'static str, subject: &str) -> (&'static str, String) {
+pub(crate) fn pair(code: &'static str, subject: &str) -> (&'static str, String) {
     (code, subject.to_owned())
 }
 
@@ -37,13 +37,13 @@ fn set(block: &mut Block, name: &str, value: ParamValue) {
     }
 }
 
-fn real(value: f64) -> ParamValue {
+pub(crate) fn real(value: f64) -> ParamValue {
     ParamValue::Literal(Literal::Real(value))
 }
 
 /// A one-block sequence: a `CDL.Reals.Sources.Constant` named `src` driving output `y`, plus the
 /// given block (with no connections of its own).
-fn with_block(block: Block) -> Sequence {
+pub(crate) fn with_block(block: Block) -> Sequence {
     let mut s = Sequence::new(id("one"));
     s.outputs.push(Boundary::new(id("y"), SignalType::Real));
     let mut source = Block::new(id("src"), "CDL.Reals.Sources.Constant");
@@ -59,7 +59,7 @@ fn with_block(block: Block) -> Sequence {
     s
 }
 
-fn assigned(block: &str, class: &str, assignments: &[(&str, ParamValue)]) -> Block {
+pub(crate) fn assigned(block: &str, class: &str, assignments: &[(&str, ParamValue)]) -> Block {
     let mut b = Block::new(id(block), class);
     for (name, value) in assignments {
         b.assignments.push(oce_author::Assignment::new(
