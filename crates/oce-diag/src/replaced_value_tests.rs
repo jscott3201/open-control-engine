@@ -52,3 +52,15 @@ fn the_debug_text_shows_numbers() {
         "ReplacedValue { given: -0.0, used: 2.5 }"
     );
 }
+
+#[test]
+fn the_debug_text_of_a_finding_shows_replaced_values_only_where_it_has_them() {
+    let plain = Diagnostic::warning(DiagCode::ParameterOutOfRange, "short").with_subject("b");
+    let fields = "Diagnostic { severity: Warning, code: ParameterOutOfRange, message: \"short\", \
+                  subject: Some(\"b\")";
+    assert_eq!(format!("{plain:?}"), format!("{fields} }}"));
+    assert_eq!(
+        format!("{:?}", plain.with_replaced(ReplacedValue::new(1.0, 2.5))),
+        format!("{fields}, replaced: ReplacedValue {{ given: 1.0, used: 2.5 }} }}")
+    );
+}

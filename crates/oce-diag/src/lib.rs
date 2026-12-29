@@ -534,7 +534,7 @@ impl fmt::Display for DiagCode {
 /// fn inspect(row: Diagnostic) { let Diagnostic { .. } = row; }
 /// ```
 #[non_exhaustive]
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Diagnostic {
     /// How severe this diagnostic is.
     pub severity: Severity,
@@ -610,6 +610,29 @@ impl Diagnostic {
     #[must_use]
     pub fn is_error(&self) -> bool {
         self.severity.is_error()
+    }
+}
+
+/// The derived text, but `replaced` is shown only on a finding that has it. The text of every other
+/// finding is so the same as without the field, and recorded import outcomes stay valid.
+impl fmt::Debug for Diagnostic {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self {
+            severity,
+            code,
+            message,
+            subject,
+            replaced,
+        } = self;
+        let mut text = f.debug_struct("Diagnostic");
+        text.field("severity", severity)
+            .field("code", code)
+            .field("message", message)
+            .field("subject", subject);
+        if let Some(replaced) = replaced {
+            text.field("replaced", replaced);
+        }
+        text.finish()
     }
 }
 
