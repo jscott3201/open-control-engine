@@ -143,18 +143,16 @@ fn a_required_parameter_left_out_is_one_finding_and_no_worked_out_one() {
     );
 }
 
-/// A class without a row has none of its worked-out values judged. This one loads today: its `Td` is
-/// `1e-16`, below the limit of a given one. An issue that adds a row changes that with a migration
-/// note of its own.
+/// A class without a row has none of its worked-out values judged, here `Ramp` with a `Td` of
+/// `1e-16`. The class rule that refuses the same `Td` where it is given is no row's.
 #[test]
 fn a_class_without_a_row_has_no_worked_out_value_judged() {
     let class = "CDL.Reals.Ramp";
-    assert!(PARAM_LIMITS.iter().all(|row| row.class_path != class));
-    assert_eq!(
-        findings(class, &[("raisingSlewRate", 1e-13)], PARAM_LIMITS),
-        []
-    );
+    let left_out = [("raisingSlewRate", 1e-13)];
+    assert_eq!(findings(class, &left_out, &[]), []);
+    assert_eq!(findings(class, &left_out, PARAM_LIMITS).len(), 1);
     let given = [("raisingSlewRate", 1e-13), ("Td", 1e-16)];
+    assert_eq!(findings(class, &given, &[]).len(), 1);
     assert_eq!(findings(class, &given, PARAM_LIMITS).len(), 1);
 }
 

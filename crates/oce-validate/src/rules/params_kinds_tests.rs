@@ -349,20 +349,14 @@ fn an_enumeration_value_of_another_class_is_the_wrong_kind() {
 
 #[test]
 fn a_parameter_a_class_rule_types_keeps_that_rules_finding() {
-    // `Hysteresis.uLow` is required as a Real: the `Required` rule refuses a Boolean itself (and
-    // the ordering rule over `uLow` and `uHigh` reports it too, as before). The kind rule adds
-    // nothing, so the refusal is what it was.
+    // `Hysteresis.uLow` is required as a Real: the `Required` rule refuses a Boolean itself. The kind
+    // rule adds nothing, and nor does the ordering rule over `uLow` and `uHigh` (issue #1346).
     let class = "CDL.Reals.Hysteresis";
     let diags = refusal(
         class,
         &[("uLow", Value::Boolean(true)), ("uHigh", Value::Real(1.0))],
     );
-    assert_eq!(diags.len(), 2, "{diags:?}");
-    assert_eq!(diags[0], kind_mismatch("uLow", class, "Real", "Boolean"));
-    assert!(
-        diags[1].message.contains("must both be numeric"),
-        "{diags:?}"
-    );
+    assert_eq!(diags, [kind_mismatch("uLow", class, "Real", "Boolean")]);
     // A required Integer given a Real keeps the `Required` rule's finding.
     let constant = "CDL.Integers.Sources.Constant";
     assert_eq!(

@@ -208,21 +208,10 @@ fn real_source_sin_frequency_is_required() {
     let err = validate(&wrong_frequency_type).expect_err("Sources.Sin freqHz must be Real");
     assert_eq!(
         codes(&err.diagnostics),
-        vec![
-            DiagCode::ParameterKindMismatch,
-            DiagCode::ParameterOutOfRange,
-        ]
+        vec![DiagCode::ParameterKindMismatch]
     );
-    assert!(
-        err.diagnostics
-            .iter()
-            .all(|diag| diag.severity == Severity::Error)
-    );
-    assert!(
-        err.diagnostics
-            .iter()
-            .all(|diag| diag.message.contains("`freqHz`"))
-    );
+    assert_eq!(err.diagnostics[0].severity, Severity::Error);
+    assert!(err.diagnostics[0].message.contains("`freqHz`"));
     assert!(
         err.diagnostics[0]
             .message

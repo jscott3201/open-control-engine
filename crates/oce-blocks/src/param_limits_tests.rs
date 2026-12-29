@@ -73,6 +73,36 @@ fn every_row_names_a_class_its_parameters_and_what_it_works_out() {
     }
 }
 
+/// The rows that hold the smallest values of three sources (issue #1346). `MovingAverage` and
+/// `SampleTrigger` have a class rule that is less strict, so the row has the limit itself. `Ramp` has
+/// the limit as a class rule, so its row says only that a `Td` left out is judged too.
+#[test]
+fn the_smallest_values_of_the_three_sources_are_in_force() {
+    let row = |class: &str| {
+        let row = PARAM_LIMITS.iter().find(|row| row.class_path == class);
+        *row.unwrap_or_else(|| panic!("{class} has a row"))
+    };
+    for (class, parameter, smallest) in [
+        ("CDL.Reals.MovingAverage", "delta", 1e-5_f64),
+        ("CDL.Logical.Sources.SampleTrigger", "period", 1e-37),
+    ] {
+        let row = row(class);
+        let [ParamRule::RealGreaterOrEqual { name, min }] = *row.rules else {
+            panic!("{class}: {:?}", row.rules);
+        };
+        assert_eq!((name, min.to_bits()), (parameter, smallest.to_bits()));
+        assert!(row.judged_when_left_out.is_empty());
+    }
+    let ramp = row("CDL.Reals.Ramp");
+    assert!(ramp.rules.is_empty());
+    assert_eq!(ramp.judged_when_left_out, ["Td"]);
+    let own = lookup(ramp.class_path).expect("registered").param_rules();
+    assert!(own.contains(&ParamRule::RealGreaterOrEqual {
+        name: "Td",
+        min: 1e-15
+    }));
+}
+
 /// The four comparison blocks have one limit each, the `final min=0` that their sources declare for
 /// `h`. The class default is inside it, and nothing is worked out.
 #[test]

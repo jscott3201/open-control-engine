@@ -181,10 +181,7 @@ fn a_hold_the_class_rules_refuse_is_refused_and_raises_no_warning() {
     assert_eq!(refused(None), [DiagCode::MissingRequiredParameter]);
     assert_eq!(
         refused(Some(Value::Boolean(false))),
-        [
-            DiagCode::ParameterKindMismatch,
-            DiagCode::ParameterOutOfRange
-        ]
+        [DiagCode::ParameterKindMismatch]
     );
     // And the rule itself sees no zero in any of them.
     for hold in [

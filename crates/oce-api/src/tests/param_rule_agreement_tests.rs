@@ -297,7 +297,7 @@ fn texts_of(class: &str, rule: &ParamRule) -> Vec<String> {
             min,
             max,
         } => vec![format!(
-            "`{real}` {on} must satisfy {min} <= {real}*{integer} <= {max}; got"
+            "`{real}` {on} must satisfy {min}/{integer} <= {real} <= {max}/{integer}, which is"
         )],
         ParamRule::IntegerProductLessOrEqualConstant { left, right, max } => vec![format!(
             "`{right}` {on} must satisfy {left}*{right} <= {max}; got"
@@ -504,7 +504,8 @@ fn a_parameter_change_gets_the_findings_a_load_of_the_same_values_gets() {
     untried.extend(beside(PARAM_LIMITS));
     assert_eq!(untried, Vec::<String>::new());
     // A row that the grid does not reach is seen. The class limits `raisingSlewRate` itself, so
-    // changes of it are accepted and refused, but none is refused for being above 1e305.
+    // changes of it are accepted and refused, but none is refused for being above 1e305. None is
+    // refused for the falling rate that it gives either, which is inside its limit with it.
     const RAMP: &str = "CDL.Reals.Ramp";
     const PLANTED: &[ParamLimits] = &[ParamLimits::new(
         RAMP,
@@ -512,7 +513,7 @@ fn a_parameter_change_gets_the_findings_a_load_of_the_same_values_gets() {
             name: "raisingSlewRate",
             max: 1e305,
         }],
-        &["Td"],
+        &["fallingSlewRate"],
     )];
     assert_eq!(
         beside(PLANTED),
@@ -521,7 +522,7 @@ fn a_parameter_change_gets_the_findings_a_load_of_the_same_values_gets() {
                 "{RAMP}: `raisingSlewRate` on block `{RAMP}` must be <= {}; got",
                 1e305
             ),
-            format!("{RAMP}: `Td` is left out, so it is"),
+            format!("{RAMP}: `fallingSlewRate` is left out, so it is"),
         ]
     );
     assert!(

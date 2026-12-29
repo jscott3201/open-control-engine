@@ -236,10 +236,7 @@ fn a_length_the_load_gate_refuses_judges_no_element() {
             class,
             &[("nin", Value::Real(2.0)), ("k_9", Value::Real(1.0))]
         ),
-        vec![
-            nin("must be an integer and <= 1048576"),
-            nin("must be an integer and >= 0")
-        ]
+        vec![nin("must be an integer and >= 0")]
     );
 }
 
