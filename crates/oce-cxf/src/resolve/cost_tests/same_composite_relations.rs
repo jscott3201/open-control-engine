@@ -417,7 +417,7 @@ fn many_nested_claimants_of_many_ports_are_each_walked_at_most_twice() {
             graph.push(real_out(port, to, false));
         }
         graph.push(real_out("y", &[], false));
-        // The most measured is 34.7 steps an item and 144.5 reads of keys a claim.
+        // The most measured is 34.8 steps an item and 144.5 reads of keys a claim.
         let (outcome, cost) = counted_claims(
             graph,
             Walks::new(65 * count, 2),
