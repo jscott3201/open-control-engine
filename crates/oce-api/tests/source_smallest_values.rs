@@ -34,8 +34,8 @@ use crate::blob_image::{Image, VType};
 use crate::blob_models::{class, input, inst, out, refusal};
 use crate::expected_error::expected;
 use crate::parameter_documents::{
-    Param, Shape, Values, document, load, loaded, outputs_driven, param, refusal_codes, typed,
-    value,
+    Param, Shape, Values, document, load, loaded, outputs_driven, param, refusal_codes, shown,
+    typed, value,
 };
 
 use oce_api::{DiagCode, Diagnostic, Engine, OcError, ParamRefusalCause, Value};
@@ -130,20 +130,19 @@ impl Source {
     fn text(self, number: f64) -> String {
         let Source { class, name, .. } = self;
         let on = format!("on block `{class}` must be");
+        let got = shown(number);
         match class {
-            AVERAGE if number <= 0.0 => format!("parameter `{name}` {on} > 0; got {number}"),
+            AVERAGE if number <= 0.0 => format!("parameter `{name}` {on} > 0; got {got}"),
             TRIGGER if number <= 0.0 => {
-                format!("parameter `{name}` {on} finite and > 0; got {number}")
+                format!("parameter `{name}` {on} finite and > 0; got {got}")
             }
-            AVERAGE => format!("parameter `{name}` {on} >= 0.00001; got {number}"),
-            TRIGGER => format!("parameter `{name}` {on} >= {}; got {number}", self.smallest),
-            _ if number < 1e-37 => {
-                format!("parameter `{name}` {on} >= {}; got {number}", 1e-37)
-            }
+            AVERAGE => format!("parameter `{name}` {on} >= 1e-5; got {got}"),
+            TRIGGER => format!("parameter `{name}` {on} >= 1e-37; got {got}"),
+            _ if number < 1e-37 => format!("parameter `{name}` {on} >= 1e-37; got {got}"),
             _ => format!(
-                "parameter `Td` {on} >= 0.000000000000001; got {}; `Td` is left out, so it is \
-                 `raisingSlewRate * 0.001` with `raisingSlewRate` = {number}",
-                number * 0.001
+                "parameter `Td` {on} >= 1e-15; got {}; `Td` is left out, so it is \
+                 `raisingSlewRate * 0.001` with `raisingSlewRate` = {got}",
+                shown(number * 0.001)
             ),
         }
     }

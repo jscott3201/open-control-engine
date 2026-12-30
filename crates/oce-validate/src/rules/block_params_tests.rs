@@ -11,6 +11,7 @@ use oce_model::{BlockId, BlockInstance, ModelGraph, ParamTable, Value, ValueType
 
 use super::check_block;
 use crate::findings::Findings;
+use crate::tests::common::shown;
 use crate::{validate, validate_changed_parameters, validate_model_parameters};
 
 const PULSE: &str = "CDL.Logical.VariablePulse";
@@ -71,10 +72,10 @@ fn a_value_worked_out_is_judged_like_the_same_value_given_and_says_where_it_come
         texts(&given),
         [
             "error: parameter `minTruFalHol` on block `CDL.Logical.VariablePulse` must be >= \
-             0.0000000000000000000000000000000000001; got -0.04",
+             1e-37; got -0.04",
             "warning: parameters `period` and `minTruFalHol` on block \
              `CDL.Logical.VariablePulse` should satisfy period >= 2*minTruFalHol; got -4 < -0.08; \
-             the block would run on `period` = 0.000000000000000000000000000000000000202 instead",
+             the block would run on `period` = 2.02e-37 instead",
         ]
     );
     // Judged alike, whatever the rule kind, with the same severity and code.
@@ -118,7 +119,7 @@ fn a_limit_is_judged_beside_the_class_rules_and_one_wrong_value_is_one_finding()
         texts(&findings(class, &[("raisingSlewRate", 0.0)], LIMITS)),
         [
             "error: parameter `raisingSlewRate` on block `CDL.Reals.LimitSlewRate` must be >= \
-             0.0000000000000000000000000000000000001; got 0",
+             1e-37; got 0",
         ]
     );
     assert_eq!(
@@ -129,7 +130,7 @@ fn a_limit_is_judged_beside_the_class_rules_and_one_wrong_value_is_one_finding()
         )),
         [
             "error: parameter `raisingSlewRate` on block `CDL.Reals.LimitSlewRate` must be >= \
-          0.0000000000000000000000000000000000001; got 0"
+          1e-37; got 0"
         ]
     );
     assert_eq!(findings(class, &[("raisingSlewRate", 1.0)], LIMITS), []);
@@ -231,7 +232,7 @@ fn a_worked_out_value_that_overflows_is_refused_in_every_class() {
             let label = format!("{class}.{parameter} from {operand} = {given:?}");
             let number = match given {
                 Value::Integer(given) => given.to_string(),
-                Value::Real(given) => given.to_string(),
+                Value::Real(given) => shown(given),
                 _ => unreachable!("numbers"),
             };
             let left_out = with_operand(class, (operand, given.clone()), None);
@@ -328,7 +329,7 @@ fn a_limit_on_a_worked_out_value_waits_for_the_class_rule_that_refuses_it() {
         &["minTruFalHol"],
     )];
     let texts = |period: f64| texts(&findings(PULSE, &[("period", period)], &limits));
-    let class_rule = "must be >= 0.0000000000000000000000000000000000001; got 0;";
+    let class_rule = "must be >= 1e-37; got 0;";
     let refused = texts(0.0);
     assert_eq!(refused.len(), 1, "{refused:?}");
     assert!(refused[0].contains(class_rule), "{refused:?}");
@@ -387,7 +388,7 @@ fn a_limit_waits_only_where_the_same_value_is_refused_already() {
             .map(|text| text.replace(" on block `CDL.Reals.PID`", ""))
             .collect()
     };
-    let class_rule = "must be >= 0.0000000000001; got 0";
+    let class_rule = "must be >= 1e-13; got 0";
     assert_eq!(
         judged(0.0, 1.0),
         [

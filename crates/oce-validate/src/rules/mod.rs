@@ -19,6 +19,7 @@ mod block_params;
 mod crossed_bounds;
 mod finite_bounds;
 mod label_budget;
+mod number_text;
 mod params;
 mod params_absent;
 mod params_arrays;

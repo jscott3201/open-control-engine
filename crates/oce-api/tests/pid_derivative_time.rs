@@ -21,7 +21,7 @@
 use crate::blob_image::{Image, VType};
 use crate::blob_models::{class, input, inst, out};
 use crate::parameter_documents::{
-    Param, Shape, Values, document, load, loaded, outputs_driven, param, typed, value,
+    Param, Shape, Values, document, load, loaded, outputs_driven, param, shown, typed, value,
 };
 
 use oce_api::{DiagCode, Diagnostic, Engine, EnumClassId, OcError, ParamRefusalCause, Value};
@@ -104,9 +104,11 @@ fn text(class: &str, (td, nd): Pair) -> String {
     };
     format!(
         "parameters `Td` and `Nd` on block `{class}` must satisfy Td/Nd >= 1e-13 where \
-         `controllerType` is PD or PID; got {above:?}/{below:?} = {:?}; choose P or PI if no \
+         `controllerType` is PD or PID; got {}/{} = {}; choose P or PI if no \
          derivative is wanted{left_out}",
-        above / below
+        shown(above),
+        shown(below),
+        shown(above / below)
     )
 }
 

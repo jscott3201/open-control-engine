@@ -10,6 +10,7 @@ use oce_diag::{DiagCode, Diagnostic};
 use oce_model::{BlockInstance, ParamTable, Value};
 
 use super::block_subject_of;
+use super::number_text::number_text;
 use super::params_absent::absent_in;
 use super::params_element_names::is_canonical_index;
 
@@ -256,8 +257,11 @@ pub(super) fn check_time_table_matrix(
                     diags,
                     [cell(rule.base, row, 1)],
                     format!(
-                        "time cell `{}_{}_1` on block `{}` must be finite; got {value}",
-                        rule.base, row, blk.class_iri
+                        "time cell `{}_{}_1` on block `{}` must be finite; got {}",
+                        rule.base,
+                        row,
+                        blk.class_iri,
+                        number_text(value)
                     ),
                 );
             }
@@ -527,8 +531,9 @@ fn check_table_output_value(
             [cell(base, row, col)],
             format!(
                 "table value `{base}_{row}_{col}` on block `{}` must encode an Integer; got \
-                 {value}",
-                blk.class_iri
+                 {}",
+                blk.class_iri,
+                number_text(value)
             ),
         ),
         TimeTableValues::Boolean if (value.abs() < SMALL) || ((value - 1.0).abs() < SMALL) => {}
@@ -538,8 +543,9 @@ fn check_table_output_value(
             [cell(base, row, col)],
             format!(
                 "table value `{base}_{row}_{col}` on block `{}` must encode Boolean 0 or 1; got \
-                 {value}",
-                blk.class_iri
+                 {}",
+                blk.class_iri,
+                number_text(value)
             ),
         ),
     }

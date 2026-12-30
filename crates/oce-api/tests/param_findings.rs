@@ -5,7 +5,7 @@
 use oce_api::{DiagCode, Diagnostic, Engine, ExecutionMode, OcError, RunMode, Value};
 
 use crate::parameter_documents::{Shape, document, load, loaded, value};
-use crate::text_budget::{LEFT_OUT, PULSES, TOO_LONG, most_that_fit};
+use crate::text_budget::{LEFT_OUT, STAGES, ZERO_HOLD, most_that_fit};
 
 const PULSE: Shape<'static> = Shape {
     class: "CDL.Logical.VariablePulse",
@@ -100,19 +100,19 @@ fn a_refused_change_carries_the_errors_of_a_load_of_the_same_values() {
     assert_eq!(codes, [DiagCode::NonFiniteParameter]);
 }
 
-/// The report of giving each of `count` blocks a hold time that its period is too short for, and
-/// the engine, stopped with those changes pending.
-fn too_long_holds(count: usize) -> (Engine, Vec<Diagnostic>) {
+/// The report of giving each of `count` blocks a hold time of zero, which has a warning, and the
+/// engine, stopped with those changes pending.
+fn zero_holds(count: usize) -> (Engine, Vec<Diagnostic>) {
     let mut engine = Engine::with_execution_mode(ExecutionMode::Checked);
     let (report, _) = engine
-        .load_cxf(PULSES.document(count).as_bytes())
+        .load_cxf(STAGES.document(count).as_bytes())
         .expect("loads");
     assert_eq!(report.warnings, []);
     engine.halt().unwrap();
-    let holds: Vec<String> = (0..count).map(|block| PULSES.path(block)).collect();
+    let holds: Vec<String> = (0..count).map(|block| STAGES.path(block)).collect();
     let changes: Vec<(&str, Value)> = holds
         .iter()
-        .map(|path| (path.as_str(), Value::Real(TOO_LONG)))
+        .map(|path| (path.as_str(), Value::Real(ZERO_HOLD)))
         .collect();
     let report = engine.set_params(&changes).expect("no refusal");
     assert_eq!(engine.param_findings(), report.findings);
@@ -121,7 +121,7 @@ fn too_long_holds(count: usize) -> (Engine, Vec<Diagnostic>) {
 
 /// The most blocks whose warnings one list holds, from the text of the warning about one block.
 fn most_warned_blocks() -> usize {
-    let (_, one) = too_long_holds(1);
+    let (_, one) = zero_holds(1);
     let [warning] = one.as_slice() else {
         panic!("one warning, got {}", one.len());
     };
@@ -133,7 +133,7 @@ fn most_warned_blocks() -> usize {
 #[test]
 fn a_list_of_changes_whose_warnings_just_fit_the_budget_lists_them_all_and_resumes() {
     let blocks = most_warned_blocks();
-    let (mut engine, findings) = too_long_holds(blocks);
+    let (mut engine, findings) = zero_holds(blocks);
     assert_eq!(findings.len(), blocks);
     assert!(!findings.iter().any(Diagnostic::is_error));
     assert_eq!(engine.resume().unwrap().warnings, findings);
@@ -147,7 +147,7 @@ fn a_list_of_changes_whose_warnings_just_fit_the_budget_lists_them_all_and_resum
 #[test]
 fn a_list_of_changes_with_too_many_warnings_reports_an_error_and_cannot_be_resumed() {
     let blocks = most_warned_blocks() + LEFT_OUT;
-    let (mut engine, findings) = too_long_holds(blocks);
+    let (mut engine, findings) = zero_holds(blocks);
     let [error] = findings.as_slice() else {
         panic!("one finding, got {}", findings.len());
     };
@@ -157,8 +157,8 @@ fn a_list_of_changes_with_too_many_warnings_reports_an_error_and_cannot_be_resum
     assert!(error.message.starts_with(&counted), "{}", error.message);
 
     // The changes are pending, and `resume` refuses them with the same error.
-    let last = engine.get_param(&PULSES.path(blocks - 1)).unwrap();
-    assert!(last.bit_eq(&Value::Real(TOO_LONG)));
+    let last = engine.get_param(&STAGES.path(blocks - 1)).unwrap();
+    assert!(last.bit_eq(&Value::Real(ZERO_HOLD)));
     let refused = engine.resume().unwrap_err();
     assert!(matches!(refused, OcError::Validate { .. }), "{refused:?}");
     assert_eq!(refused.diagnostics(), findings);

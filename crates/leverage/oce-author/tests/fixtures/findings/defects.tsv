@@ -10,7 +10,7 @@ duplicate-parameter	hys.uLow	block `hys` assigns `uLow` more than once
 unknown-parameter	hys.uMid	`CDL.Reals.Hysteresis` has no parameter `uMid`; array parameters are assigned per element (`k_1`)
 unknown-parameter-reference	hys.pre_y_start	`pre_y_start` references `dTHysX`, which is not a sequence parameter
 unknown-enum-literal	con.controllerType	`SimpleController.PIX` is not a member of `SimpleController` (CDL.Types.SimpleController); write `SimpleController.<member>` with one of: P, PI, PD, PID
-parameter-out-of-range	con.k	block `con`: parameter `k` on block `CDL.Reals.PID` must be >= 0.0000000000001; got -1
+parameter-out-of-range	con.k	block `con`: parameter `k` on block `CDL.Reals.PID` must be >= 1e-13; got -1
 class-not-found	end	block `end` names class `CDL.Reals.Nope`, which the catalog does not register
 invalid-name	end	block name `end`: the name is a Modelica reserved word
 class-not-authorable	pass	block `pass` names `urn:oce:lowering#PassThrough.Real`, an engine-reserved lowering identity no author may use

@@ -2,27 +2,27 @@
 //! 8 MiB budget on diagnostic text it leaves the engine stopped, with every change pending.
 
 use super::common::advance;
-use super::text_budget::{LEFT_OUT, PULSES, TOO_LONG, most_that_fit};
+use super::text_budget::{LEFT_OUT, STAGES, ZERO_HOLD, most_that_fit};
 use crate::{DiagCode, Engine, EngineStateError, OcError, RunMode, Value};
 
-/// The hold that every block of [`PULSES`] is loaded with.
-const LOADED: f64 = 0.04;
+/// The hold that every block of [`STAGES`] is loaded with.
+const LOADED: f64 = 1.0;
 
 /// A stopped engine with `count` blocks and the paths of their hold times.
 fn stopped(count: usize) -> (Engine, Vec<String>) {
     let mut engine = Engine::new();
     let (report, _) = engine
-        .load_cxf(PULSES.document(count).as_bytes())
+        .load_cxf(STAGES.document(count).as_bytes())
         .expect("loads");
     assert!(report.warnings.is_empty());
     engine.halt().unwrap();
-    (engine, (0..count).map(|block| PULSES.path(block)).collect())
+    (engine, (0..count).map(|block| STAGES.path(block)).collect())
 }
 
 #[test]
 fn resume_past_the_text_budget_keeps_every_change_pending_and_works_once_they_are_taken_back() {
     let (mut one, path) = stopped(1);
-    one.set_param(&path[0], Value::Real(TOO_LONG)).unwrap();
+    one.set_param(&path[0], Value::Real(ZERO_HOLD)).unwrap();
     let warnings = one.resume().unwrap().warnings;
     assert_eq!(warnings.len(), 1);
 
@@ -39,7 +39,7 @@ fn resume_past_the_text_budget_keeps_every_change_pending_and_works_once_they_ar
         holds.iter().all(is)
     };
 
-    set_all(&mut engine, TOO_LONG);
+    set_all(&mut engine, ZERO_HOLD);
     let refused = engine.resume().unwrap_err();
     assert!(matches!(refused, OcError::Validate { .. }), "{refused:?}");
     let codes = |error: &OcError| {
@@ -51,7 +51,7 @@ fn resume_past_the_text_budget_keeps_every_change_pending_and_works_once_they_ar
     assert!(refused.diagnostics()[0].message.starts_with(&counted));
     assert_eq!(engine.param_findings(), refused.diagnostics());
     assert_eq!(engine.mode(), RunMode::Halted);
-    assert!(all_are(&engine, TOO_LONG), "every change is pending");
+    assert!(all_are(&engine, ZERO_HOLD), "every change is pending");
     assert!(matches!(
         advance(&mut engine, 0.0, &[]),
         Err(OcError::State {

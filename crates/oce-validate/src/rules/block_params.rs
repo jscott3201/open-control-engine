@@ -32,6 +32,7 @@ use oce_blocks::{
 use oce_diag::{DiagCode, Diagnostic, quoted_identifier};
 use oce_model::{BlockInstance, ModelGraph, Value, enum_descriptor};
 
+use super::number_text::number_text;
 use super::params::check_rule;
 use super::params_flattened::{range_error, real_value};
 use super::{block_subject_of, params_finite, params_kinds};
@@ -263,7 +264,8 @@ fn judge_rule(
     for (name, value) in defaults {
         if let Some(number) = real_value(&value) {
             origins.push_str(&format!(
-                "; `{name}` is left out, so it has its default of {number}"
+                "; `{name}` is left out, so it has its default of {}",
+                number_text(number)
             ));
         }
         block.params.values.push((Arc::from(name), value));
@@ -314,7 +316,9 @@ fn origin(blk: &BlockInstance, value: &DerivedParameterValue) -> String {
     );
     let mut given = blk.params.values.iter();
     match given.find(|(name, _)| name.as_ref() == value.operand) {
-        Some((name, Value::Real(given))) => text.push_str(&format!(" with `{name}` = {given}")),
+        Some((name, Value::Real(given))) => {
+            text.push_str(&format!(" with `{name}` = {}", number_text(*given)))
+        }
         Some((name, Value::Integer(given))) => text.push_str(&format!(" with `{name}` = {given}")),
         _ => {}
     }

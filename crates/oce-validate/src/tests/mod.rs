@@ -9,7 +9,7 @@
 
 mod block_parameters;
 mod boundary_outputs;
-mod common;
+pub(crate) mod common;
 mod crossed_bounds;
 mod determinism;
 mod diagnostic_budget;

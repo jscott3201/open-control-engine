@@ -8,6 +8,7 @@ use oce_blocks::{ParamRule, ParameterKindFault, parameter_kind_fault, used_param
 use oce_diag::{DiagCode, Diagnostic, ReplacedValue};
 use oce_model::{BlockInstance, Value, ValueType};
 
+use super::number_text::number_text;
 use super::params_flattened::{
     boolean_value, find_param, integer_value, push_range_error, real_value,
 };
@@ -97,8 +98,9 @@ pub(super) fn check_rule(blk: &BlockInstance, rule: ParamRule, diags: &mut Findi
                     blk,
                     diags,
                     format!(
-                        "parameter `{name}` on block `{}` must be finite; got {v}",
-                        blk.class_iri
+                        "parameter `{name}` on block `{}` must be finite; got {}",
+                        blk.class_iri,
+                        number_text(v)
                     ),
                 );
             }
@@ -112,8 +114,9 @@ pub(super) fn check_rule(blk: &BlockInstance, rule: ParamRule, diags: &mut Findi
                     blk,
                     diags,
                     format!(
-                        "parameter `{name}` on block `{}` must be numeric and > {min}",
-                        blk.class_iri
+                        "parameter `{name}` on block `{}` must be numeric and > {}",
+                        blk.class_iri,
+                        number_text(min)
                     ),
                 );
                 return;
@@ -123,8 +126,10 @@ pub(super) fn check_rule(blk: &BlockInstance, rule: ParamRule, diags: &mut Findi
                     blk,
                     diags,
                     format!(
-                        "parameter `{name}` on block `{}` must be > {min}; got {v}",
-                        blk.class_iri
+                        "parameter `{name}` on block `{}` must be > {}; got {}",
+                        blk.class_iri,
+                        number_text(min),
+                        number_text(v)
                     ),
                 );
             }
@@ -138,8 +143,9 @@ pub(super) fn check_rule(blk: &BlockInstance, rule: ParamRule, diags: &mut Findi
                     blk,
                     diags,
                     format!(
-                        "parameter `{name}` on block `{}` must be numeric, finite, and > {min}",
-                        blk.class_iri
+                        "parameter `{name}` on block `{}` must be numeric, finite, and > {}",
+                        blk.class_iri,
+                        number_text(min)
                     ),
                 );
                 return;
@@ -149,8 +155,10 @@ pub(super) fn check_rule(blk: &BlockInstance, rule: ParamRule, diags: &mut Findi
                     blk,
                     diags,
                     format!(
-                        "parameter `{name}` on block `{}` must be finite and > {min}; got {v}",
-                        blk.class_iri
+                        "parameter `{name}` on block `{}` must be finite and > {}; got {}",
+                        blk.class_iri,
+                        number_text(min),
+                        number_text(v)
                     ),
                 );
             }
@@ -305,8 +313,9 @@ pub(super) fn check_rule(blk: &BlockInstance, rule: ParamRule, diags: &mut Findi
                     blk,
                     diags,
                     format!(
-                        "parameter `{name}` on block `{}` must be numeric and >= {min}",
-                        blk.class_iri
+                        "parameter `{name}` on block `{}` must be numeric and >= {}",
+                        blk.class_iri,
+                        number_text(min)
                     ),
                 );
                 return;
@@ -316,8 +325,10 @@ pub(super) fn check_rule(blk: &BlockInstance, rule: ParamRule, diags: &mut Findi
                     blk,
                     diags,
                     format!(
-                        "parameter `{name}` on block `{}` must be >= {min}; got {v}",
-                        blk.class_iri
+                        "parameter `{name}` on block `{}` must be >= {}; got {}",
+                        blk.class_iri,
+                        number_text(min),
+                        number_text(v)
                     ),
                 );
             }
@@ -331,8 +342,9 @@ pub(super) fn check_rule(blk: &BlockInstance, rule: ParamRule, diags: &mut Findi
                     blk,
                     diags,
                     format!(
-                        "parameter `{name}` on block `{}` must be numeric and <= {max}",
-                        blk.class_iri
+                        "parameter `{name}` on block `{}` must be numeric and <= {}",
+                        blk.class_iri,
+                        number_text(max)
                     ),
                 );
                 return;
@@ -342,8 +354,10 @@ pub(super) fn check_rule(blk: &BlockInstance, rule: ParamRule, diags: &mut Findi
                     blk,
                     diags,
                     format!(
-                        "parameter `{name}` on block `{}` must be <= {max}; got {v}",
-                        blk.class_iri
+                        "parameter `{name}` on block `{}` must be <= {}; got {}",
+                        blk.class_iri,
+                        number_text(max),
+                        number_text(v)
                     ),
                 );
             }
@@ -379,12 +393,14 @@ pub(super) fn check_rule(blk: &BlockInstance, rule: ParamRule, diags: &mut Findi
             let divisor = integer_param as f64;
             let (least, most) = (min / divisor, max / divisor);
             if !real_greater_or_equal(real_param, least) || !real_less_or_equal(real_param, most) {
+                let [min, max, least, most, given] =
+                    [min, max, least, most, real_param].map(number_text);
                 push_range_error(
                     blk,
                     diags,
                     format!(
                         "parameter `{real}` on block `{}` must satisfy {min}/{integer} <= {real} \
-                         <= {max}/{integer}, which is {least} <= {real} <= {most}; got {real_param}",
+                         <= {max}/{integer}, which is {least} <= {real} <= {most}; got {given}",
                         blk.class_iri
                     ),
                 );
@@ -456,8 +472,10 @@ pub(super) fn check_rule(blk: &BlockInstance, rule: ParamRule, diags: &mut Findi
                     diags,
                     format!(
                         "parameters `{lower}` and `{upper}` on block `{}` must satisfy \
-                         {lower} <= {upper}; got {lo} > {hi}",
-                        blk.class_iri
+                         {lower} <= {upper}; got {} > {}",
+                        blk.class_iri,
+                        number_text(lo),
+                        number_text(hi)
                     ),
                 ),
                 _ => push_range_error(
@@ -484,8 +502,10 @@ pub(super) fn check_rule(blk: &BlockInstance, rule: ParamRule, diags: &mut Findi
                         DiagCode::ParameterOutOfRange,
                         format!(
                             "parameters `{lower}` and `{upper}` on block `{}` should satisfy \
-                             {lower} <= {upper}; got {lo} > {hi}",
-                            blk.class_iri
+                             {lower} <= {upper}; got {} > {}",
+                            blk.class_iri,
+                            number_text(lo),
+                            number_text(hi)
                         ),
                     )
                     .with_subject(block_subject_of(blk)),
@@ -519,9 +539,11 @@ pub(super) fn check_rule(blk: &BlockInstance, rule: ParamRule, diags: &mut Findi
                         DiagCode::ParameterOutOfRange,
                         format!(
                             "parameters `{left}` and `{right}` on block `{}` should satisfy \
-                             {left} >= {factor}*{right}; got {left_value} < {}",
+                             {left} >= {}*{right}; got {} < {}",
                             blk.class_iri,
-                            right_value * factor
+                            number_text(factor),
+                            number_text(left_value),
+                            number_text(right_value * factor)
                         ),
                     )
                     .with_subject(block_subject_of(blk));
@@ -529,7 +551,8 @@ pub(super) fn check_rule(blk: &BlockInstance, rule: ParamRule, diags: &mut Findi
                     let mut used = used.filter(|used| used.parameter == left);
                     if let Some(used) = used.next().map(|used| used.value) {
                         finding.message.push_str(&format!(
-                            "; the block would run on `{left}` = {used} instead"
+                            "; the block would run on `{left}` = {} instead",
+                            number_text(used)
                         ));
                         finding = finding.with_replaced(ReplacedValue::new(left_value, used));
                     }

@@ -16,7 +16,7 @@
 //! | `Engine::set_param`, `Engine::set_params` | `OcError::ParamRange` | accepted, with the finding |
 
 use crate::parameter_documents::{
-    Param, Shape, document, load, loaded, outputs, param, refusal_codes, typed, value,
+    Param, Shape, document, load, loaded, outputs, param, refusal_codes, shown, typed, value,
 };
 
 use oce_api::{
@@ -124,7 +124,8 @@ fn a_file_without_a_hold_time_is_refused_for_a_period_that_gives_none() {
         assert_eq!(finding.subject.as_deref(), Some(BLOCK));
         assert_eq!(finding.replaced(), None, "no block runs on another value");
         let origin = format!(
-            "; `minTruFalHol` is left out, so it is `0.01 * period` with `period` = {period}"
+            "; `minTruFalHol` is left out, so it is `0.01 * period` with `period` = {}",
+            shown(period)
         );
         assert!(finding.message.ends_with(&origin), "{}", finding.message);
     }
@@ -191,8 +192,9 @@ fn a_file_with_a_short_period_loads_and_its_finding_holds_the_period_given_and_t
             found[0].message,
             format!(
                 "parameters `period` and `minTruFalHol` on block `CDL.Logical.VariablePulse` \
-                 should satisfy period >= 2*minTruFalHol; got {period} < 0.08; the block would run on \
-                 `period` = 0.0808 instead"
+                 should satisfy period >= 2*minTruFalHol; got {} < 0.08; the block would run on \
+                 `period` = 0.0808 instead",
+                shown(period)
             )
         );
         assert_eq!(loaded(&document).param_findings(), found);
@@ -300,7 +302,8 @@ fn assert_overflow(findings: &[Diagnostic], hold: f64) {
         finding.message,
         format!(
             "parameter `minTruFalHol` on block `CDL.Logical.VariablePulse` must leave a finite \
-             `period` to run on; got {hold:?}, with which the block would run on `period` = inf"
+             `period` to run on; got {}, with which the block would run on `period` = inf",
+            shown(hold)
         )
     );
 }

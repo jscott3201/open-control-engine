@@ -469,15 +469,14 @@ fn an_error_with_many_or_long_causes_has_a_bounded_size() {
     );
     assert!(refusal.refusals().len() < 70_000);
 
-    // Findings of a whole model, each with two numbers of 308 digits: every block's upper limit is
-    // refused.
+    // Findings of a whole model, each with a long subject: every block's upper limit is refused.
     let refuse_every_limit = |blocks: usize| {
         let mut engine = Engine::with_execution_mode(ExecutionMode::Checked);
         let document = LIMITERS.document(blocks);
         let _ = engine.load_cxf(document.as_bytes()).expect("loads");
         engine.halt().unwrap();
         let limits: Vec<_> = (0..blocks)
-            .map(|block| (LIMITERS.path(block), Value::Real(-8e307)))
+            .map(|block| (LIMITERS.path(block), Value::Real(-2.0)))
             .collect();
         let error = engine.set_params(&list(&limits)).unwrap_err();
         assert!(!engine.params_dirty);
