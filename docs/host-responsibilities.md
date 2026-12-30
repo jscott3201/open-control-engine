@@ -13,7 +13,7 @@ warn you if you skip them. In short, the host:
 - [says whether two frames follow each other without a gap](#frame-continuity-is-host-computed);
 - [keeps the state](#persist-engine-state-outside-the-engine) and everything else that has to
   outlive the process;
-- [reads the reports and errors](#reports-and-errors);
+- [reads the warnings of each load](#parameter-values-the-engine-does-not-check-yet) and every error;
 - [decides what happens to the equipment](#the-engine-implements-no-fail-safe-policy-of-its-own)
   when a reading, a frame or the engine fails.
 
