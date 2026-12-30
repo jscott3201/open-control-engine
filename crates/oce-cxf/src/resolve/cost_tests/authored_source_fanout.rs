@@ -17,6 +17,9 @@ const DIAGNOSTIC_TEXT_BUDGET: usize = 8 * 1024 * 1024;
 /// Edges authored on the long source: one below the boundary walk's examined-target limit.
 const FANOUT: usize = 65_535;
 
+/// The steps of a fan-out of any shape and any padding. The most measured is 31.0 an item.
+const FANOUT_STEPS: StepsPerItem = StepsPerItem(35);
+
 const MODEL: &str = "http://example.org#fan";
 
 /// Which leaf port carries the long `@id` and which top boundary port it is wired to.
@@ -174,7 +177,8 @@ fn mebibyte_authored_source_fanout_lowers_in_linear_work() {
     for shape in SHAPES {
         assert_linear(LONG_FANOUTS.map(|(padding, fanout)| {
             let (bytes, source) = flat_fanout(shape, padding, fanout);
-            let (diagnostics, cost) = counted_refusal(&bytes, Walks::FIXED, &format!("{shape:?}"));
+            let (diagnostics, cost) =
+                counted_refusal(&bytes, Walks::FIXED, FANOUT_STEPS, &format!("{shape:?}"));
             assert_verdict(shape, &source, fanout, &diagnostics);
             cost
         }));
@@ -189,7 +193,8 @@ fn short_authored_source_keeps_the_same_verdict_and_visits_what_a_long_one_does(
     for shape in SHAPES {
         let [short, long] = [1, 4096].map(|padding| {
             let (bytes, source) = flat_fanout(shape, padding, FANOUT);
-            let (diagnostics, cost) = counted_refusal(&bytes, Walks::FIXED, &format!("{shape:?}"));
+            let (diagnostics, cost) =
+                counted_refusal(&bytes, Walks::FIXED, FANOUT_STEPS, &format!("{shape:?}"));
             assert_verdict(shape, &source, FANOUT, &diagnostics);
             cost.counts
         });
@@ -203,8 +208,16 @@ fn short_authored_source_keeps_the_same_verdict_and_visits_what_a_long_one_does(
 fn repeated_lowering_import_reports_identical_diagnostics() {
     for shape in SHAPES {
         let (bytes, source) = flat_fanout(shape, 64, 16);
-        let [first, second] =
-            [(); 2].map(|()| counted_refusal(&bytes, Walks::FIXED, &format!("{shape:?}")).0);
+        // The most measured is 14.8 steps an item.
+        let [first, second] = [(); 2].map(|()| {
+            counted_refusal(
+                &bytes,
+                Walks::FIXED,
+                StepsPerItem(17),
+                &format!("{shape:?}"),
+            )
+            .0
+        });
         assert_verdict(shape, &source, 16, &first);
         assert_eq!(
             first, second,

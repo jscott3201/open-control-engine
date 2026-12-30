@@ -355,7 +355,9 @@ fn maps_rebinding_every_term(maps: usize, terms: usize) -> Context {
 #[test]
 fn many_maps_of_many_rebound_terms_cost_two_lookups_a_binding() {
     // Up to 64 maps of 4,096 terms each: 262,144 bindings, and 4,096 refusals, one per term, each
-    // naming entries 0 and 1. A term's IRI is compared in place, never looked for in a list.
+    // naming entries 0 and 1. The counts show how many times the maps are asked for a term, at most
+    // twice a binding and twice more a term. They do not show what one answer costs, so they would
+    // not see a map read as a list.
     let terms = 4_096;
     for maps in [16, 64] {
         let context = maps_rebinding_every_term(maps, terms);

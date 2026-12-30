@@ -27,7 +27,8 @@ fn many_exterior_feedbacks_are_each_refused_once() {
             graph.push(real_out(&yd, &[u.as_str()], false));
             graph.push(real_out(&y, &[], false));
         }
-        let (outcome, cost) = counted_import(graph, Walks::new(count, 4));
+        // The most measured is 6.5 steps an item.
+        let (outcome, cost) = counted_import(graph, Walks::new(count, 4), StepsPerItem(8));
         let Outcome::Refused(diagnostics) = outcome else {
             panic!("expected a refusal");
         };
@@ -62,7 +63,8 @@ fn long_feedback_output_authored_many_times_is_refused_once() {
         graph.push(output);
         graph.push(real_out("sub.y", &["y"], false));
         graph.push(real_out("y", &[], false));
-        let (outcome, cost) = counted_import(graph, Walks::FIXED);
+        // The most measured is 27.0 steps an item.
+        let (outcome, cost) = counted_import(graph, Walks::FIXED, StepsPerItem(30));
         assert_eq!(outcome, refused_at_u_and_y_undriven());
         cost
     }));
@@ -89,7 +91,8 @@ fn long_deep_driver_of_a_disabled_output_authored_many_times_is_refused_once() {
         driver[2]["S231:isConnectedTo"] = Value::Array(vec![reference("sub.yd"); fanout]);
         graph.extend(driver);
         graph.push(real_out("y", &[], false));
-        let (outcome, cost) = counted_import(graph, Walks::FIXED);
+        // The most measured is 25.7 steps an item.
+        let (outcome, cost) = counted_import(graph, Walks::FIXED, StepsPerItem(30));
         assert_eq!(outcome, yd_too_deep_and_y_undriven());
         cost
     }));
@@ -151,7 +154,8 @@ fn many_deep_listers_of_a_disabled_output_are_each_walked_to_the_bound_once_a_pa
             let own = format!("{name}.y");
             block[0]["S231:hasOutput"] = references(&[own.as_str(), "sub.yd"]);
         });
-        let (outcome, cost) = counted_import(graph, Walks::new(blocks, 3));
+        // The most measured is 17.8 steps an item.
+        let (outcome, cost) = counted_import(graph, Walks::new(blocks, 3), StepsPerItem(20));
         assert_eq!(outcome, yd_too_deep_and_y_undriven());
         cost
     }));
@@ -166,7 +170,8 @@ fn many_deep_readers_of_a_disabled_output_are_each_walked_to_the_bound_once() {
         let graph = disabled_output_beside_many_deep_blocks(blocks, false, |_, block| {
             block[2]["S231:isConnectedTo"] = references(&["sub.yd"]);
         });
-        let (outcome, cost) = counted_import(graph, Walks::new(blocks, 1));
+        // The most measured is 9.6 steps an item.
+        let (outcome, cost) = counted_import(graph, Walks::new(blocks, 1), StepsPerItem(11));
         assert_eq!(outcome, yd_too_deep_and_y_undriven());
         cost
     }));
@@ -184,7 +189,8 @@ fn many_deep_blocks_that_both_list_and_read_a_disabled_output_are_each_walked_on
             block[0]["S231:hasOutput"] = references(&[own.as_str(), "sub.yd"]);
             block[2]["S231:isConnectedTo"] = references(&["sub.yd"]);
         });
-        let (outcome, cost) = counted_import(graph, Walks::new(blocks, 4));
+        // The most measured is 25.1 steps an item.
+        let (outcome, cost) = counted_import(graph, Walks::new(blocks, 4), StepsPerItem(28));
         assert_eq!(outcome, yd_too_deep_and_y_undriven());
         cost
     }));
@@ -234,7 +240,8 @@ fn many_deep_drivers_readers_and_listers_of_a_disabled_input_are_each_walked_onc
             block[2]["S231:isConnectedTo"] = references(&["sub.ud"]);
             block[3]["S231:isConnectedTo"] = references(&["sub.ud"]);
         });
-        let (outcome, cost) = counted_import(graph, Walks::new(blocks, 4));
+        // The most measured is 26.3 steps an item.
+        let (outcome, cost) = counted_import(graph, Walks::new(blocks, 4), StepsPerItem(30));
         assert_eq!(
             outcome,
             Outcome::Refused(vec![
@@ -270,7 +277,8 @@ fn many_claimants_of_one_port_refuse_the_nested_port_it_meets_once() {
             graph.extend(claimant);
         }
         graph.push(real_out("y", &[], false));
-        let (outcome, cost) = counted_import(graph, Walks::new(count + 1, 2));
+        // The most measured is 4.1 steps an item.
+        let (outcome, cost) = counted_import(graph, Walks::new(count + 1, 2), StepsPerItem(5));
         assert_eq!(
             outcome,
             Outcome::Refused(vec![
@@ -310,7 +318,8 @@ fn many_claimants_of_a_port_in_many_relations_are_resolved_once() {
             graph.extend(claimant);
         }
         graph.push(real_out("y", &[], false));
-        let (outcome, cost) = counted_import(graph, Walks::new(count + 1, 2));
+        // The most measured is 3.8 steps an item.
+        let (outcome, cost) = counted_import(graph, Walks::new(count + 1, 2), StepsPerItem(5));
         let Outcome::Refused(diagnostics) = outcome else {
             panic!("expected a refusal");
         };
@@ -356,7 +365,8 @@ fn many_nested_claimants_of_many_ports_are_each_walked_at_most_twice() {
             graph.push(real_out(port, to, false));
         }
         graph.push(real_out("y", &[], false));
-        let (outcome, cost) = counted_import(graph, Walks::new(65 * count, 2));
+        // The most measured is 34.8 steps an item.
+        let (outcome, cost) = counted_import(graph, Walks::new(65 * count, 2), StepsPerItem(40));
         assert_eq!(
             outcome,
             Outcome::Loaded {
@@ -406,7 +416,8 @@ fn many_claimants_nesting_in_one_chain_past_the_bound_are_each_walked_at_most_tw
         }
         graph.extend(constant("leaf", &["sub.ud"], false));
         graph.push(real_out("y", &[], false));
-        let (outcome, cost) = counted_import(graph, Walks::new(count + 1, 2));
+        // The most measured is 11.0 steps an item.
+        let (outcome, cost) = counted_import(graph, Walks::new(count + 1, 2), StepsPerItem(13));
         assert_eq!(
             outcome,
             Outcome::Refused(vec![
@@ -435,7 +446,8 @@ fn port_one_node_lists_many_times_is_claimed_once_per_node() {
         second[0]["S231:hasOutput"] = references(&listed);
         graph.extend(second);
         graph.push(real_out("y", &[], false));
-        let (outcome, cost) = counted_import(graph, Walks::FIXED);
+        // The most measured is 0.51 steps an item.
+        let (outcome, cost) = counted_import(graph, Walks::FIXED, StepsPerItem(1));
         assert_eq!(
             outcome,
             Outcome::Refused(vec![

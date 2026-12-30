@@ -8,13 +8,14 @@
 //! The size of a document is its items (the nodes and references it writes: every `@id` member)
 //! and its bytes. The resolver reads each item in a fixed number of passes, so:
 //!
-//! - the texts looked up or copied are at most [`LOOKUPS_PER_ITEM`] an item, and
+//! - the texts looked up or copied are at most [`LOOKUPS_PER_ITEM`] an item;
 //! - their bytes at most [`READS_PER_BYTE`] times the document's: a long IRI is read where it is
-//!   written, never once per edge that shares it;
+//!   written, never once per edge that shares it; and
 //! - the walks through containers are at most the few a test derives from its document
-//!   ([`Walks`]); and
-//! - the endpoints, edges and claims visited are at most [`STEPS_PER_ITEM`] an item, beside the
-//!   hops of those walks, each at most [`MAX_HOPS`].
+//!   ([`Walks`]).
+//!
+//! The endpoints, edges, claims and hops visited an item depend on the shape of the document, so
+//! each test bounds them by its own [`StepsPerItem`], less than twice what it measures.
 //!
 //! The documents are the ones of the integration tests `resolve_inactive_edges`,
 //! `resolve_same_composite_relations` and `resolve_composite_orientation`, at a hostile size. The
@@ -23,7 +24,6 @@
 use oce_diag::{DiagCode, Diagnostic};
 use serde_json::{Value, json};
 
-use super::composite::MAX_COMPOSITE_NESTING_DEPTH;
 use crate::work::{Counts, counted_within};
 use crate::{CxfError, ResolveOptions, import_cxf};
 
@@ -46,13 +46,6 @@ const LOOKUPS_PER_ITEM: usize = 12;
 /// How many times one import reads each byte of its document, at most. The most any test here
 /// counts is 10.6, for an authored source with a one-mebibyte `@id`.
 const READS_PER_BYTE: usize = 12;
-
-/// The endpoints, edges and claims one import visits for each item of its document, at most,
-/// beside the hops of its walks. The most any test here counts is 31, for an authored fan-out.
-const STEPS_PER_ITEM: usize = 40;
-
-/// The hops of one walk through containers, at most.
-const MAX_HOPS: usize = MAX_COMPOSITE_NESTING_DEPTH + 1;
 
 /// The walks an import may start beside those a test accounts for: the few relations and claims
 /// each document holds whatever its size.
@@ -83,6 +76,12 @@ impl Walks {
     }
 }
 
+/// The endpoints, edges, claims and hops one import visits for each item of its document, at most.
+/// Each use says the most its test measures, rounded up from it to less than twice, so work done
+/// twice does not fit.
+#[derive(Clone, Copy, Debug)]
+struct StepsPerItem(usize);
+
 /// What one import cost, with the size of its document.
 #[derive(Clone, Copy, Debug)]
 struct Cost {
@@ -93,20 +92,26 @@ struct Cost {
 
 /// Run `import` on the document written in `bytes`, its work held to the bounds of the module
 /// documentation: it panics as soon as a count passes one.
-fn counted<R>(bytes: &[u8], walks: Walks, import: impl FnOnce(&[u8]) -> R) -> (R, Cost) {
+fn counted<R>(
+    bytes: &[u8],
+    walks: Walks,
+    steps: StepsPerItem,
+    import: impl FnOnce(&[u8]) -> R,
+) -> (R, Cost) {
     let text = std::str::from_utf8(bytes).expect("a JSON document is text");
     let items = text.matches("\"@id\":").count();
     let most_walks = walks.walkers * walks.each + OTHER_WALKS;
     let budget = Counts {
         lookups: LOOKUPS_PER_ITEM * items,
         bytes: READS_PER_BYTE * bytes.len(),
-        steps: STEPS_PER_ITEM * items + MAX_HOPS * most_walks,
+        steps: steps.0 * items,
         walks: most_walks,
     };
     let (result, counts) = counted_within(budget, || import(bytes));
-    // A counter that lost its place would hold any bound: each item is read at least once.
+    // Lost counters would hold any bound: each item is read at least once, each walker walked at
+    // least once, and at least one endpoint, edge or claim visited for every two items.
     assert!(
-        counts.lookups >= items && counts.walks >= walks.walkers,
+        counts.lookups >= items && counts.walks >= walks.walkers && counts.steps * 2 >= items,
         "work is missing from {counts:?}: {items} items, {walks:?}"
     );
     let size = bytes.len();
@@ -121,14 +126,19 @@ fn counted<R>(bytes: &[u8], walks: Walks, import: impl FnOnce(&[u8]) -> R) -> (R
 }
 
 /// What an import of `graph` produced and cost.
-fn counted_import(graph: Vec<Value>, walks: Walks) -> (Outcome, Cost) {
+fn counted_import(graph: Vec<Value>, walks: Walks, steps: StepsPerItem) -> (Outcome, Cost) {
     let bytes = serde_json::to_vec(&document(graph)).expect("serialize");
-    counted(&bytes, walks, import_bytes)
+    counted(&bytes, walks, steps, import_bytes)
 }
 
 /// The refusal of the document written in `bytes`, and what its import cost.
-fn counted_refusal(bytes: &[u8], walks: Walks, label: &str) -> (Vec<Diagnostic>, Cost) {
-    let (result, cost) = counted(bytes, walks, |bytes| {
+fn counted_refusal(
+    bytes: &[u8],
+    walks: Walks,
+    steps: StepsPerItem,
+    label: &str,
+) -> (Vec<Diagnostic>, Cost) {
+    let (result, cost) = counted(bytes, walks, steps, |bytes| {
         import_cxf(bytes, &ResolveOptions::default())
     });
     match result {

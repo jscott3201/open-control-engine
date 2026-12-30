@@ -9,6 +9,10 @@
 use super::derived_output_documents::{FanoutTarget, derived_output_document, node_mut};
 use super::*;
 
+/// The steps of a fan-out at the target limit, for any target role and any padding. The most
+/// measured is 39.0 an item, for a leaf input.
+const AT_LIMIT_STEPS: StepsPerItem = StepsPerItem(45);
+
 /// The examined-target limit of the composite boundary traversal.
 const TARGET_LIMIT: usize = 65_536;
 
@@ -77,9 +81,14 @@ fn push_node(document: &mut Value, node: Value) {
 }
 
 /// The refusal of `document`, and what its import cost.
-fn refusal(document: &Value, walks: Walks, label: &str) -> (Vec<Diagnostic>, Cost) {
+fn refusal(
+    document: &Value,
+    walks: Walks,
+    steps: StepsPerItem,
+    label: &str,
+) -> (Vec<Diagnostic>, Cost) {
     let bytes = serde_json::to_vec(document).expect("serialize");
-    counted_refusal(&bytes, walks, label)
+    counted_refusal(&bytes, walks, steps, label)
 }
 
 fn missing_message(target_kind: FanoutTarget) -> &'static str {
@@ -137,7 +146,8 @@ fn mebibyte_skipped_source_at_the_target_limit_resolves_in_linear_work() {
         assert_linear(LONG_FANOUTS.map(|(padding, fanout)| {
             let (document, source) = skipped_source_fanout(target_kind, padding, fanout);
             let walks = Walks::new(fanout, 2);
-            let (diagnostics, cost) = refusal(&document, walks, kind_name(target_kind));
+            let (diagnostics, cost) =
+                refusal(&document, walks, AT_LIMIT_STEPS, kind_name(target_kind));
             assert_reported_once(target_kind, &source, &diagnostics);
             cost
         }));
@@ -169,7 +179,13 @@ fn mebibyte_skipped_source_past_the_target_limit_is_refused_in_linear_work() {
     for target_kind in ROLES {
         let label = kind_name(target_kind);
         let (document, _) = skipped_source_fanout(target_kind, 1 << 20, TARGET_LIMIT);
-        let (diagnostics, _) = refusal(&document, Walks::new(TARGET_LIMIT, 1), label);
+        // The most measured is 21.0 steps an item.
+        let (diagnostics, _) = refusal(
+            &document,
+            Walks::new(TARGET_LIMIT, 1),
+            StepsPerItem(25),
+            label,
+        );
         assert!(
             diagnostics.contains(&over_limit()),
             "{label}: {} diagnostics, none the target-count refusal",
@@ -190,7 +206,8 @@ fn short_skipped_source_keeps_the_at_limit_verdict_and_visits_what_a_long_one_do
         let [short, long] = [1, 4096].map(|padding| {
             let (document, source) = skipped_source_fanout(target_kind, padding, fanout);
             let walks = Walks::new(fanout, 2);
-            let (diagnostics, cost) = refusal(&document, walks, kind_name(target_kind));
+            let (diagnostics, cost) =
+                refusal(&document, walks, AT_LIMIT_STEPS, kind_name(target_kind));
             assert_reported_once(target_kind, &source, &diagnostics);
             cost.counts
         });
@@ -205,7 +222,9 @@ fn repeated_fanout_import_reports_identical_diagnostics() {
     for target_kind in ROLES {
         let label = kind_name(target_kind);
         let (document, _) = skipped_source_fanout(target_kind, 64, 16);
-        let [first, second] = [(); 2].map(|()| refusal(&document, Walks::new(16, 2), label).0);
+        // The most measured is 17.2 steps an item.
+        let [first, second] =
+            [(); 2].map(|()| refusal(&document, Walks::new(16, 2), StepsPerItem(20), label).0);
         assert!(!first.is_empty(), "{label}");
         assert_eq!(
             first, second,
