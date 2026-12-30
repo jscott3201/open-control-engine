@@ -8,6 +8,8 @@ stable embeddable kernel. It records current observations, host obligations, and
 outcomes separately. **It does not declare a published stable product or change runtime behavior.**
 The document revision is not a runtime profile, catalog, snapshot, execution ABI, wire, or release
 identity. HostTick v1 remains the fixed existing profile, not a new selectable API.
+The grounding SHA is the repository commit that a revision was written against; revisions 38 to 45
+keep that of revision 37.
 
 ## Authority and owners
 
@@ -112,8 +114,8 @@ define their detail without changing the current/future acceptance boundary.
 
 ## Fulfilled facade contraction
 
-Revision 2 implements the selected M01-PR02 removals and Warning default, with compiler absence
-controls, baseline reintroduction controls, typed inventory refusal and CXF assertion goldens.
+The selected deferred facade names are removed and an assertion defaults to Warning, held by
+compiler absence controls, a typed inventory refusal and CXF assertion goldens.
 This is implementation evidence for the bounded surface outcome, not a merged-release or downstream
 acceptance claim. The removed names stay refused by the
 [compiler controls](../scripts/facade_contract/check.py). The source inspection behind PC-028 is
@@ -124,19 +126,19 @@ universal panic-free, adapter-panic, cancellation or equipment-safety claim.
 
 ## Facade schemas
 
-Revision 3 implements M01-PR03 as additive facade catalog DTOs, canonical metadata identity,
-packaged shape descriptors and immutable producer-stage load/export receipts. PC-029 acceptance
+The facade has its own catalog DTOs, a canonical metadata identity, packaged shape descriptors and
+immutable producer-stage load/export receipts. PC-029 acceptance
 is bounded by the linked implementation tests and compatibility controls. A receipt does not
 establish a host's build identity or deployment generation. Hosted and downstream evidence
 are qualified separately in the delivery record.
 
 ## Bounded admission and replacement
 
-Revision 4 implements the bounded M01-PR04 outcome with an inclusive 8 MiB default/maximum,
-per-engine tightening and typed pre-parser refusal shared by both load entry points. The failure
+Admission has an inclusive 8 MiB default/maximum, per-engine tightening and a typed pre-parser
+refusal shared by both load entry points. The failure
 matrix compares the complete in-memory run image for fresh, advanced and halted/dirty runs.
 Instantiation/projection use the existing private build seam; flatten and semantics have no current
-returned refusal path. Since revision 18 load calls no storage port, so there is no residual external
+returned refusal path. Load calls no storage port, so there is no residual external
 effect to compensate. Successful replacement refreshes model-bound
 caches, while host epoch/admission policy persist. Bounded parser allocation observation is supporting
 evidence, not a general hostile-input safety or peak-memory bound.
@@ -149,20 +151,20 @@ deployment fencing. PC-032 through PC-035 cover its implementation and evidence.
 
 ## Complete frame prevalidation
 
-Revision 6 implements M02-PR02: owned input definitions and opaque, nonserializable prepared
-frames, with canonical first-cause typed refusals, exact domain checks, Store noninterference and
-engine-local load/rebuild fencing. PC-032 evidence includes stateful before/after images, fan-out,
-same-byte reload and clean/dirty-resume controls, exact goldens and a repeated allocation census.
-The internal compatibility seam is exercised directly for future commit reuse; no otherwise-unused
-public validator or reusable schema/cache API is added. Current input aliases do not exist, and
-the frame driver's enum/String coverage (in `oce-graph`, on a hand-built executable; no load holds
-such a signal, issue #817) does not broaden the executable CXF profile.
-For the host's input obligations and the lifetime of a prepared plan, see
+Preparation has owned input definitions and opaque, nonserializable prepared frames, with canonical
+first-cause typed refusals, exact domain checks, Store noninterference and engine-local load/rebuild
+fencing. PC-032 evidence includes stateful before/after images, fan-out, same-byte reload and
+clean/dirty-resume controls, exact goldens and a repeated allocation census. The internal
+compatibility seam is exercised directly for future commit reuse; no otherwise-unused public
+validator or reusable schema/cache API is added. Current input aliases do not exist, and the frame
+driver's enum/String coverage (in `oce-graph`, on a hand-built executable; no load holds such a
+signal, issue #817) does not broaden the executable CXF profile. For the host's input obligations
+and the lifetime of a prepared plan, see
 [complete-frame preparation](facade-contracts.md#complete-frame-preparation).
 
 ## Atomic transition and frame
 
-Revision 7 implements M02-PR03 as consuming `execute_frame` and owned immutable `CompletedFrame`.
+`execute_frame` consumes a prepared frame and returns an owned, immutable `CompletedFrame`.
 All ordinary refusal conditions precede mutation; one successful call stages every target, evaluates
 once, refreshes latest outputs and retains lexical boundary outputs plus Warning diagnostics.
 Only successful frames consume the lifetime-local accepted sequence. It cannot rewind on restore,
@@ -198,14 +200,11 @@ No latency improvement, hosted cross-architecture result, host qualification or 
 
 ## Typed identities
 
-Revision 10 implemented the owner-bounded M03-PR01 public host contract only. Catalog and complete
-export tags had distinct facade-owned types; an immutable revision-1 descriptor captured public
-catalog content/schema, IO/value/parameter revisions, fixed HostTick compatibility, the exact
-OCE Cargo package version and optional complete export content. Revision 23 (GitHub #470) replaces
-the export tag with the canonical content id (`ContentId`, `oce:canon1:`, minted by
-`Engine::content_id`), carried by the descriptor's `content` line. Revision 25 (issue #509) keeps
-the descriptor at revision 1: the line changed in place, and the package-version line separates the
-two layouts.
+An immutable revision-1 descriptor captures public catalog content/schema, IO/value/parameter
+revisions, fixed HostTick compatibility, the exact OCE Cargo package version and, optionally, the
+canonical content id (`ContentId`, `oce:canon1:`, minted by `Engine::content_id`) in its `content`
+line. The descriptor stays at revision 1 (issue #509): a line changes in place, and the
+package-version line separates one layout from another.
 Canonical bytes and typed first-mismatch outcomes have hand-assembled goldens, repeated captures,
 per-field mutation controls and compile-time category refusals. The id names the loaded model
 even when its export is partial. Absence is explicit and never a wildcard.
@@ -228,58 +227,56 @@ repeats, exact agreement with the unchanged Tier-A references and exact agreemen
 Each run recomputes the result from the pull request's own checkout through the actual
 `oce_api::Engine` path, so the claim tracks the current sources without a stored source-digest
 binding; the 35-file selected-source receipt that carried it until GitHub #392 is retired, and its
-captures stay as reconstructed history. `receipts.json` logs the last green native run and gates
-nothing. A runner type that is unavailable leaves `CI OK` unreported, so the PR cannot merge.
-The original macOS observation is not platform qualification. macOS-arm64 stays conservative until
-M06-PR02, and all other unqualified targets retain the existing aligned band. Whole-executable
+captures stay as reconstructed history. `receipts.json` logs one earlier native run and gates
+nothing. A runner type that is unavailable leaves `CI OK` unreported, so the PR cannot merge. The
+original macOS observation is not platform qualification. macOS-arm64 and all other
+unqualified targets retain the existing aligned band. Whole-executable
 exactness inherits the least-qualified contributing path, target and input domain; these finite
 cases alone do not establish it. Mathematical correctness, arbitrary-input and downstream policy
 claims remain outside this evidence.
 
 ## Same-loaded-executable state
 
-Revision 13 implements M03-PR03 under the owner's explicit host-enforced-envelope decision.
-The [state contract](state-compatibility.md) defines capture, parse, refusal precedence, startup
-window, bit-exact continuation and encoded portability separately from build qualification.
-Read-only public portability inspection adds no build token.
-The manifest carries effective frame input domains and connector computation units/quantities. Since
-revision 44 (issue #1261) a snapshot holds a SHA-256 of it instead of the manifest itself, and a host
-exports the manifest separately. The identity names a program and authenticates nothing.
-Format and ABI are revision 1 and stay 1 until 1.0.0 (revision 25, issue #509); bytes of an earlier
-layout refuse rather than silently receiving stronger compatibility claims. Since revision 26
-(issue #530) what refuses them is the engine version in the snapshot header: only the version
-that wrote a snapshot parses it. That version is not a build token. Capture
-validates its own encoded bytes through the bounded decoder. Field mutations, canonical goldens,
-partial-byte refusal, Store noninterference, all 15 target-bound classes and hand-derived equal-time
-continuation supply bounded engine evidence, not host-envelope or cross-release qualification.
-Hosted matrices remain separate exact-candidate evidence; no local run fabricates them.
+The host enforces the envelope around a snapshot. The [state contract](state-compatibility.md)
+defines capture, parse, refusal precedence, startup window, bit-exact continuation and encoded
+portability separately from build qualification. Read-only public portability inspection adds no
+build token. The manifest carries effective frame input domains and connector computation
+units/quantities. A snapshot holds a SHA-256 of it instead of the manifest itself (issue #1261), and
+a host exports the manifest separately. The identity names a program and authenticates nothing.
+Format and ABI are revision 1 and stay 1 until 1.0.0 (issue #509); bytes of an earlier layout refuse
+rather than silently receiving stronger compatibility claims. What refuses them is the engine
+version in the snapshot header (issue #530): only the version that wrote a snapshot parses it. That
+version is not a build token. Capture validates its own encoded bytes through the bounded decoder.
+Field mutations, canonical goldens, partial-byte refusal, Store noninterference, all 15 target-bound
+classes and hand-derived equal-time continuation supply bounded engine evidence, not host-envelope
+or cross-release qualification. Hosted matrices remain separate exact-candidate evidence; no local
+run fabricates them.
 
 ## Canonical replay
 
-Revision 14 implements the owner-bounded M03-PR04 v1 as one canonical accepted-frame record.
+Canonical replay is one canonical record, at revision 1, for each accepted frame.
 The facade receipt retains accepted inputs and captured placement; record creation never executes
 again. Independent hand-authored payload bytes, checksum construction, mutation/refusal controls,
 full native-value domain coverage, snapshot-sidecar continuation and an allocation-counted streamed
 host prototype supply bounded PC-039 evidence. Exact bits only; no conformance tolerance is reused.
 Sequence ordering and same-build/deployment/executable qualification stay in the authenticated host
 envelope. Snapshots are separate sidecars; the program identity in them is not build authority.
-Hosted replay artifact comparison is pending: changing the existing workflow would cross the accepted
-strict-bit source guard. Local vectors are retained without reblessing that separate evidence.
+Hosted replay artifact comparison is pending; local vectors are retained.
 
 ## Candidate pairing policy
 
-Revision 15 implemented the owner-selected fail-closed policy: current/current is the only supported
-candidate pairing. Revision 17 keeps that policy and retires the retained directed matrix, its
-checker and the historical v0.1.0 source pin evidence: the engine is pre-1.0 with no
-backwards-compatibility promise, and a matrix proving refusal of an unsupported pairing adds nothing
-the host refusal tests do not. Equal package strings are still not build authority.
+The policy is fail-closed: current/current is the only supported candidate pairing. No matrix of
+refused pairings is kept: the engine is pre-1.0 with no backwards-compatibility promise, and a
+matrix proving refusal of an unsupported pairing adds nothing the host refusal tests do not. Equal
+package strings are still not build authority.
 
 PC-040 is CURRENT only for that policy, not general release-to-release support. The host fixture
 refuses cross-candidate envelopes before decoding, preserves engine and Store state, and contrasts
 same-current continuation with fresh cold requalification. External rollback dispatch is bounded
 fixture evidence, not an executed prior qualified binary or field qualification. The
-[host fallback checklist](host-responsibilities.md) retains those limits. Broader release/platform
-qualification and any new support pairing still require separate owner authorization and acceptance.
+[host fallback checklist](host-responsibilities.md#host-fallback-checklist) retains those limits.
+Broader release/platform qualification and any new support pairing still require separate owner
+authorization and acceptance.
 
 ## Evidence context
 
@@ -302,14 +299,14 @@ verifier used IO/tick/export with its own tolerance; sibling-path verification i
 of this engine revision. Sim had no active OCE dependency and only a bridge scaffold; cxf-json had
 no OCE dependency. No downstream pin, compatibility claim or adapter policy changes here.
 
-Library, Studio and Edge retain their downstream roles. Runtime is an additive future
-M05-PR03 consumer/host qualification candidate only; BOPTEST is Runtime host evidence, not OCE
-equivalence. This adds no second evaluator, snapshot or replay stack, and no runtime, database,
-network, driver, quality/staleness, lease, command or fallback policy to OCE.
+Library, Studio and Edge retain their downstream roles. Runtime is an additive future consumer/host
+qualification candidate only; BOPTEST is Runtime host evidence, not OCE equivalence. This adds no
+second evaluator, snapshot or replay stack, and no runtime, database, network, driver,
+quality/staleness, lease, command or fallback policy to OCE.
 
-Broad conformance qualification remains later work (M05), and platform/release qualification remains
-later work (M06). No general flattening, direct Modelica loader, Python binding, FMI runtime,
-database, scheduler, driver, universal panic freedom or equipment safety certification is added.
+Broad conformance qualification and platform/release qualification remain later work. No general
+flattening, direct Modelica loader, Python binding, FMI runtime, database, scheduler, driver,
+universal panic freedom or equipment safety certification is added.
 
 ## Traceability check boundary
 

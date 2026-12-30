@@ -19,7 +19,8 @@ The [complete-frame contract](complete-frame-contract.md) implements read-only p
 one native atomic transition with an immutable output/diagnostic result around this same profile,
 not a second evaluator or profile selector. Preparation does not execute; consuming `execute_frame`
 and its slot-indexed twin `execute_slots` (issue #444), which runs the same core driver, are the
-only public state-advancing execution surfaces. Legacy execution profiles were removed.
+only public state-advancing execution surfaces of the `oce-api` facade. Legacy execution profiles
+were removed.
 
 The host facade defaults to `ExecutionMode::Checked`: it evaluates the same HostTick v1
 equations in a reserved candidate and refuses the frame on the first live non-finite value,
@@ -380,7 +381,8 @@ the expiry tolerance. At a one-second hold, `2^53` sticks, `2^53 + 2` advances
 and `2^53 + 4` sticks (ties to even). Passing endpoints alone cannot certify a
 simulation interval. Overflow to infinity is distinct: Checked refuses a numeric
 fault; Reference keeps an unreachable deadline. See the
-[clock decision](design/stage-clock-policy.md) and [host recovery](host-responsibilities.md).
+[clock decision](design/stage-clock-policy.md) and [host
+recovery](host-responsibilities.md#persist-engine-state-outside-the-engine).
 
 Each warning takes its 315-byte message and its subject from the validator's 8 MiB diagnostic list,
 so `floor(8,388,608 / (315 + subject bytes))` of them fit: 21,788 at 70-byte subjects. One more is
@@ -442,7 +444,7 @@ where `ulp(x)` is the distance from `|x|` to the next larger `f64`.
 | Never late, on which clocks | A host that supplies each frame instant to within a unit in the last place (the nearest `f64` to the real instant, or `t0 + k * p`): in the same measurement under the rule, at 0.1, 0.2, 0.3 and 1/3 s frames from 0, 1e6 and 1.7e9 s, no expiry of 2.99 million was late but those of the next row, and none was early. `oce-blocks`' `dwell_frame_clock_tests.rs` holds each of the eight classes to the exact clock's trace on these clocks. |
 | What it does not cover | A host that adds the period (`t += p`) at a large start time runs a clock whose rate is off by more than 1e-9: at 1.7e9 s and 0.1 s frames a 600-frame dwell still ends a frame late (2,982 of the measured expiries, all of that kind). Use a clock of the kind in the row above. |
 | Early by | At most the tolerance: a duration authored to end up to the tolerance after a frame ends at that frame. For a 60 s dwell at UNIX epoch time that is 1e-6 s. |
-| A negative clock | The unit shrinks as a negative clock runs toward zero, so the answer for one dwell is not monotone across a power of two. `Stage` stores its condition and is unaffected. `Proof`'s inner timer is recomputed each frame and needs frame steps of at least four units in the last place of the frame time ([host responsibilities](host-responsibilities.md)). `TimerAccumulating` compares one accumulated time at two sites: if `passed` was set within the tolerance short of `t`, `u` fell before the accumulated time reached `t` itself, and the clock passed a power of two toward zero before `u` rose again, that edge can clear `passed` until the threshold comparison sets it again (true, false, true), a documented limit accepted by the lead session on 2026-12-04, not an owner ruling. A clock at or above 0 cannot do any of this. |
+| A negative clock | The unit shrinks as a negative clock runs toward zero, so the answer for one dwell is not monotone across a power of two. `Stage` stores its condition and is unaffected. `Proof`'s inner timer is recomputed each frame and needs frame steps of at least four units in the last place of the frame time ([host responsibilities](host-responsibilities.md)). `TimerAccumulating` compares one accumulated time at two sites: if `passed` was set within the tolerance short of `t`, `u` fell before the accumulated time reached `t` itself, and the clock passed a power of two toward zero before `u` rose again, that edge can clear `passed` until the threshold comparison sets it again (true, false, true), a documented limit. A clock at or above 0 cannot do any of this. |
 | Reached before the frame | `TimerAccumulating` also asks, at the frame where `u` falls, whether the threshold was crossed before the frame. It was when `value > target` by more than the same tolerance; within it, on either side, the crossing belongs to the frame. |
 | Outputs that are times | `Timer.y` and `TimerAccumulating.y` are emitted as computed. A model that compares one with a constant through a `Greater` block compares exactly. |
 | Outside the dwell rule | Parameter tests such as `t <= 0` stay exact. `Reals.MovingAverage` uses its [first-window divisor](#first-window-divisor). `VariablePulse`'s cycle window and `Sources.Pulse` use the [pulse lattice](#pulse-lattice). |

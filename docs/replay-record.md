@@ -6,9 +6,10 @@ This is the execution-maintainer detail of PC-039 in the [product contract](prod
 It defines **one accepted-frame record**, not a sequence, historian, state snapshot, deployment
 receipt, network protocol or second evaluator. OCE remains synchronous, in-process, database-free
 and file-I/O-free. This format does not qualify replay across releases.
-Replay is current/current only (see the [host fallback checklist](host-responsibilities.md));
-the historical v0.1.0 source pin has no replay producer. Cross-build envelopes refuse
-outside OCE before decoding, not through an invented historical replay decoder.
+Replay is current/current only (see the [host fallback
+checklist](host-responsibilities.md#host-fallback-checklist)); the historical v0.1.0 source pin has
+no replay producer. Cross-build envelopes refuse outside OCE before decoding, not through an
+invented historical replay decoder.
 
 `CompletedFrame::inputs()` retains the canonical accepted boundary inputs independently of caller
 buffers and later engine mutation. `CompletedFrame::replay_record()` encodes those inputs, that
@@ -136,7 +137,7 @@ components, optional dot-separated ASCII alphanumeric/hyphen prerelease (numeric
 no leading zeros), and optional build identifiers. Empty identifiers refuse.
 
 Structurally valid differing facts can decode, then fail `check_compatible` with the existing
-`CompatibilityMismatch` cause. Descriptor revision other than 2 always refuses eligibility.
+`CompatibilityMismatch` cause. Descriptor revision other than 1 always refuses eligibility.
 Native capture/verification use `content:none`; a decoded present content id never matches absence.
 Inspection/comparison of externally carried content facts does not make OCE attest their provenance.
 No standalone public descriptor parser or arbitrary serde-stability promise is added.

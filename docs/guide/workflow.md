@@ -27,6 +27,9 @@ The original requests no point list, yet needs two inputs in kelvin.
 
 ## Exchange CXF
 
+CXF (Control eXchange Format) is the JSON-LD form of a sequence, and the
+form that the engine loads.
+
 ```sh
 target/debug/oce emit "$work/wide.oce" -o "$work/wide.jsonld"
 target/debug/oce import "$work/wide.jsonld" -o "$work/back.oce"
