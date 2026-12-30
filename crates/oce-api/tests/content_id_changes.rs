@@ -567,7 +567,7 @@ fn every_name_wiring_class_and_boundary_change_moves_the_id_of_every_smaller_mul
 }
 
 #[test]
-fn every_name_wiring_class_and_boundary_change_moves_the_id_of_every_other_document() {
+fn every_name_wiring_class_and_boundary_change_moves_the_id_of_smaller_non_multizone_documents() {
     assert_every_change_moves_the_id(
         &smaller_documents_by_system().1,
         [

@@ -86,7 +86,7 @@ fn every_order_spelling_and_namespace_rewrite_keeps_the_id_of_every_smaller_mult
 }
 
 #[test]
-fn every_order_spelling_and_namespace_rewrite_keeps_the_id_of_every_other_document() {
+fn every_order_spelling_and_namespace_rewrite_keeps_the_id_of_smaller_non_multizone_documents() {
     assert_every_rewrite_keeps_the_id(&smaller_documents_by_system().1, 26);
 }
 
