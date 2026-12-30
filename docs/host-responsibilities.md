@@ -2676,8 +2676,8 @@ its node costs (7.3 KB).
 
 ### The most a read and a load may cost
 
-This is the most that any document within the budgets on this page may cost, in heap bytes requested during
-the call, on a 64-bit target:
+This is the most that any document of at most 8 MiB may cost, in heap bytes requested during the call, on a
+64-bit target:
 
 | Call | Checked execution, bytes | Reference execution, bytes |
 | --- | ---: | ---: |
@@ -2686,12 +2686,16 @@ the call, on a 64-bit target:
 | what the engine holds once a load has returned | 569,376,768 | 535,822,336 |
 | a load over a program, with what that program holds | 2,572,655,892 | 2,539,101,460 |
 
+`Engine::load_cxf` refuses a longer document before it reads it. `oce_cxf::import_cxf` has no limit on the
+length. A host that calls it directly must check the length first (`oce_api::MAX_CXF_BYTES`), or these
+bounds do not hold: a document of 60 MiB cost 3.5 GB.
+
 **These bounds are argued, not measured.** Each is a sum of terms, and each term is a budget times the
 most that one unit of it can cost, from the size of the records the code keeps and from how they grow.
 `load_memory_bound.rs` computes the terms from the budgets, so it fails when a budget moves. It also fails
 when one of the documents below costs more than the terms that the document fills. That does not prove the
 argument: a change that costs more only in a document that nobody has built can pass. The heaviest documents
-found reach 73% of the bound of a read and 71% of the bound of a load over a program.
+found reach 75% of the bound of a read and 73% of the bound of a load over a program.
 
 The owner's target of 200 MB for a peak (issue #864) is not met. A document of less than 1 KiB that loads
 costs more than twice that.
@@ -2707,9 +2711,9 @@ costs more than twice that.
 | instance paths | 25,165,824 | three copies of 8 MiB |
 | string parameters | 8,388,608 | one copy of 8 MiB |
 
-A load evaluates no expression after its read. What it then holds, with the model, is at most
-1,494,351,872 bytes in either execution mode, which is less than the read may cost. So the bound of a read is
-also the bound of a load.
+A load evaluates no expression after its read. What it then holds, with the model, the warnings and the
+receipt of `Engine::load_cxf_with_receipt`, is at most 1,907,228,165 bytes in either execution mode, which is
+less than the read may cost. So the bound of a read is also the bound of a load.
 
 | Term of a loaded program | Bytes | What it counts |
 | --- | ---: | --- |
@@ -2742,13 +2746,13 @@ diagnostics, and a test holds it to the ceiling in its line. Another search may 
 | the same with 50 characters more in the name of each list | refused | the read | 291,000,000 | 288,986,793 |
 | 246,723 diagnostics of 34 bytes of text, without a document | listed | the list | 29,500,000 | 29,229,111 |
 | lists nested in each other, each just past a doubling | parsed | the parse | 83,886,080 | 83,869,821 |
-| the comprehensions, the array, the prefix and the nested input above, and 215 root inputs connected to 2,400 root outputs | refused | the read | 1,470,000,000 | 1,463,565,566 |
-| 44,500 `CalendarTime` blocks, a `TriggeredMovingMean` with a window of 4,194,300, 195 inputs with a label of 42,000 bytes, a `RealScalarReplicator` of 19,500 outputs, and a root input passed through to a root output | loads | the load | 646,000,000 | 644,331,258 |
-| the same | loads | the load in Reference execution | 599,000,000 | 597,572,178 |
-| the same | loads | held by the engine | 358,000,000 | 356,396,676 |
-| the same | loads | held by the engine in Reference execution | 311,000,000 | 309,637,596 |
-| the same | loads | held by the returned `LoadedModel` | 192,000,000 | 190,537,221 |
-| the heaviest read above, over the program of the heaviest load above | refused | the load, with what the engine holds | 1,825,000,000 | 1,819,962,242 |
+| the comprehensions, the array, the prefix and the nested input above, and 231 root inputs connected to 2,400 root outputs, each with a `min` that is no number | refused | the read | 1,504,000,000 | 1,497,377,970 |
+| 44,500 `CalendarTime` blocks, a `TriggeredMovingMean` with a window of 4,194,300, 195 inputs with a label of 42,000 bytes, a `RealScalarReplicator` of 20,434 `AnalogOutput`s under a prefix of 130 characters, and a root input passed through to a root output | loads | the load | 678,000,000 | 675,342,400 |
+| the same | loads | the load in Reference execution | 631,000,000 | 628,560,904 |
+| the same | loads | held by the engine | 381,000,000 | 378,918,152 |
+| the same | loads | held by the engine in Reference execution | 334,000,000 | 332,136,656 |
+| the same | loads | held by the returned `LoadedModel` | 207,500,000 | 205,842,093 |
+| the heaviest read above, over the program of the heaviest load above | refused | the load, with what the engine holds | 1,885,000,000 | 1,876,296,122 |
 
 CI holds the ceilings on x86_64 and arm64 Linux for each pull request that changes the engine. The measured
 figures are from arm64 Linux on 2026-12-30, the same in debug and release codegen.

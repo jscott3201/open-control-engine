@@ -351,13 +351,15 @@ BOUND = Section(
         Line("lists nested in each other, each just past a doubling", "parsed", "the parse", "LIST_SLOTS",
              ('assert_at_most("nested lists, parsed", parse_peak(&documents::nested_lists()), LIST_SLOTS)',)),
         Line("the comprehensions, the array, the prefix and the nested input above, and {EVERYTHING_CROSSED[0]} "
-             "root inputs connected to {EVERYTHING_CROSSED[1]} root outputs", "refused", "the read",
-             "EVERYTHING_CEILING",
+             "root inputs connected to {EVERYTHING_CROSSED[1]} root outputs, each with a `min` that is no number",
+             "refused", "the read", "EVERYTHING_CEILING",
              ('assert_read("every term at once", &documents::everything(), Some(DiagCode::SingleAssignment), '
-              'EVERYTHING_CEILING, &[EXPRESSION, ELEMENT_NAMES, BOUNDARY_FAN_OUT, EXPANDED_IDENTIFIERS])',)),
+              'EVERYTHING_CEILING, &[EXPRESSION, ELEMENT_NAMES, BOUNDARY_FAN_OUT, EXPANDED_IDENTIFIERS, '
+              'DIAGNOSTICS])',)),
         Line("{CALENDARS} `CalendarTime` blocks, a `TriggeredMovingMean` with a window of {WINDOW}, {DRIVEN[0]} "
-             "inputs with a label of {DRIVEN[1]} bytes, a `RealScalarReplicator` of {REPLICATED} outputs, and a "
-             "root input passed through to a root output", "loads", "the load", "CALENDARS_CEILING",
+             "inputs with a label of {DRIVEN[1]} bytes, a `RealScalarReplicator` of {REPLICATED[0]} `AnalogOutput`s "
+             "under a prefix of {REPLICATED[1]} characters, and a root input passed through to a root output",
+             "loads", "the load", "CALENDARS_CEILING",
              ("assert_calendars(ExecutionMode::Checked, [CALENDARS_CEILING, CALENDARS_HELD_CEILING], HELD_STATE)",)),
         Line("the same", "loads", "the load in Reference execution", "CALENDARS_REFERENCE_CEILING",
              ("assert_calendars(ExecutionMode::Reference, [CALENDARS_REFERENCE_CEILING, "
@@ -409,6 +411,9 @@ BOUND = Section(
         ".map(|(_, line)| *line) .collect(); assert_eq!(moved, Vec::<&str>::new()); }",
     ),
     derivations=(
+        "size_of::<usize>() != 8 || (size_of::<oce_model::Value>() == 24 "
+        "&& size_of::<oce_model::BlockInstance>() == 112 && size_of::<oce_model::Connector>() == 144 "
+        "&& size_of::<Diagnostic>() == 56 && size_of::<oce_api::DiagnosticRecord>() == 104)",
         "TEXT_BUDGET == oce_api::MAX_CXF_BYTES as u64",
         "TEXT_BUDGET == oce_diag::MAX_DIAGNOSTIC_TEXT_BYTES as u64",
         "NODE_BUDGET == oce_cxf::MAX_DOCUMENT_NODES as u64",
@@ -428,7 +433,8 @@ BOUND = Section(
         "READ_BOUND == EXPRESSION + DOCUMENT + ELEMENT_NAMES + BOUNDARY_FAN_OUT + EXPANDED_IDENTIFIERS + "
         "INSTANCE_PATHS + STRING_PARAMETERS + DIAGNOSTICS",
         "WORK_AFTER_THE_READ == 196 * CANONICAL_BUDGET + 4_130 * NODE_BUDGET + (8 * 3 + 4 + 2) * TEXT_BUDGET + "
-        "240 * NODE_BUDGET + 2 * WORD_BUDGET * 8 + 2 * WORD_BUDGET * 8",
+        "240 * NODE_BUDGET + 2 * WORD_BUDGET * 8 + 2 * WORD_BUDGET * 8 + 3 * 3 * TEXT_BUDGET + "
+        "663 * (TEXT_BUDGET / 34 + 2 * (TEXT_BUDGET / 64))",
         "WORK_AFTER_THE_READ < READ_BOUND",
         "HELD_RECORDS == HELD_RECORDS_A_CANONICAL_BYTE * CANONICAL_BUDGET + HELD_RECORDS_A_NODE * NODE_BUDGET",
         "HELD_TEXT == (3 * 3 + 2 + 1) * TEXT_BUDGET",
@@ -449,8 +455,11 @@ BOUND = Section(
     ),
     unpublished=frozenset({"TEXT_BUDGET", "CANONICAL_BUDGET", "WORD_BUDGET", "SMALL_DOCUMENT"}),
     sentences=(
-        "This is the most that any document within the budgets on this page may cost, in heap bytes requested "
-        "during the call, on a 64-bit target:",
+        "This is the most that any document of at most 8 MiB may cost, in heap bytes requested during the call, on "
+        "a 64-bit target:",
+        "`Engine::load_cxf` refuses a longer document before it reads it. `oce_cxf::import_cxf` has no limit on "
+        "the length. A host that calls it directly must check the length first (`oce_api::MAX_CXF_BYTES`), or "
+        "these bounds do not hold:",
         "**These bounds are argued, not measured.** Each is a sum of terms, and each term is a budget times the most "
         "that one unit of it can cost, from the size of the records the code keeps and from how they grow.",
         "`load_memory_bound.rs` computes the terms from the budgets, so it fails when a budget moves. It also fails "
@@ -460,8 +469,9 @@ BOUND = Section(
         "The heaviest documents found reach <EVERYTHING_CEILING/READ_BOUND> of the bound of a read and "
         "<OVER_A_PROGRAM_CEILING/OVER_A_PROGRAM_BOUND> of the bound of a load over a program.",
         "The owner's target of 200 MB for a peak (issue #864) is not met.",
-        "What it then holds, with the model, is at most {WORK_AFTER_THE_READ} bytes in either execution mode, which "
-        "is less than the read may cost. So the bound of a read is also the bound of a load.",
+        "What it then holds, with the model, the warnings and the receipt of `Engine::load_cxf_with_receipt`, is at "
+        "most {WORK_AFTER_THE_READ} bytes in either execution mode, which is less than the read may cost. So the "
+        "bound of a read is also the bound of a load.",
         "**What the bounds leave out.** What the allocator adds to each request, and the thread's stack. What the "
         "host holds itself: the document's bytes, the `LoadedModel` of an earlier load, and a snapshot of at most "
         "64 MiB. Nothing was measured on a 32-bit target.",
@@ -470,7 +480,7 @@ BOUND = Section(
         "so the two add up, also when the load is refused. Set the memory limit of the process for both.",
         "the peak is then that of the load alone, and of a snapshot if the host holds one.",
     ),
-    others="<EVERYTHING_CEILING/READ_BOUND> <OVER_A_PROGRAM_CEILING/OVER_A_PROGRAM_BOUND> 200 1 "
+    others="8 60 3.5 <EVERYTHING_CEILING/READ_BOUND> <OVER_A_PROGRAM_CEILING/OVER_A_PROGRAM_BOUND> 200 1 "
            "{WORK_AFTER_THE_READ} 64 32 64 2026 12 30 64",
 )
 SECTIONS = (BOUND, NODES)
@@ -926,9 +936,10 @@ class NodeCostFigures(unittest.TestCase):
             ("the target said to be met elsewhere", "It stands, and it is not met", "It stands, and it is met"),
             ("a bound said to be measured", "are argued, not measured", "are measured"),
             ("a bound said to be proven", "That does not prove the\nargument", "That proves the\nargument"),
-            ("another share of the bound", "found reach 73% of the bound", "found reach 93% of the bound"),
+            ("another share of the bound", "found reach 75% of the bound", "found reach 95% of the bound"),
+            ("a direct read said to be bounded", "has no limit on the\nlength", "has the same limit on the\nlength"),
             ("a snapshot left out", ", and a snapshot of at most 64 MiB.", "."),
-            ("a load that evaluates more", "1,494,351,872 bytes in either", "1,394,351,872 bytes in either"),
+            ("a load that holds less after its read", "1,907,228,165 bytes in either", "1,007,228,165 bytes in either"),
             ("a refused load said to cost nothing", "add up, also\nwhen the load is refused", "add up"),
             ("the bound of the row on the peak", "| At most 2,003,279,124 bytes", "| At most 1,003,279,124 bytes"),
             ("the bound of a load over a program in that row", "at most 2,572,655,892 bytes in all",

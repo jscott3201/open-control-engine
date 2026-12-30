@@ -283,9 +283,10 @@ pub const MAX_DOCUMENT_EVAL_FUEL: u64 = 1 << 26;
 /// admission). The resolver expands written arrays within the same 2^20 elements. Multi-element
 /// lists move into pages, released progressively on the final read. Repeated listings keep
 /// expression results by position only while another read is possible, and a scalar following
-/// a large array no longer doubles its table allocation (issue #886). See the paired read and
-/// load measurements in `docs/host-responsibilities.md`: these are observed peaks at the
-/// facade's 8 MiB admission, not a guaranteed memory bound.
+/// a large array no longer doubles its table allocation (issue #886). This function does not
+/// limit the length of `bytes`; the facade admits 8 MiB. For a document of at most that length
+/// `docs/host-responsibilities.md` argues a bound on the memory of a read and gives the heaviest
+/// documents found (issue #1502). A longer one can cost more than the bound.
 ///
 /// # Errors
 /// - [`CxfError::Validation`] carrying one `resource-limit-exceeded` error if the document crosses

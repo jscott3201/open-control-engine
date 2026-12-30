@@ -127,6 +127,16 @@ const _: () = assert!(WORD_BUDGET == oce_graph::MAX_STATE_WORDS as u64);
 
 // ---- What a read may cost.
 
+/// The records that the terms count, on a 64-bit target. A pointer's size tells the target.
+const _: () = assert!(
+    size_of::<usize>() != 8
+        || (size_of::<oce_model::Value>() == 24
+            && size_of::<oce_model::BlockInstance>() == 112
+            && size_of::<oce_model::Connector>() == 144
+            && size_of::<Diagnostic>() == 56
+            && size_of::<oce_api::DiagnosticRecord>() == 104)
+);
+
 /// The arrays of the one expression being evaluated, 24 bytes a value. The arrays an evaluation
 /// builds are charged to its fuel, 2^24 elements. A comprehension also takes room for its results
 /// at once, as many as its source has and charged to nothing until they exist
@@ -181,7 +191,8 @@ const _: () = assert!(STRING_PARAMETERS == TEXT_BUDGET);
 const DIAGNOSTICS: u64 = 94_248_212;
 const _: () = assert!(DIAGNOSTICS == TEXT_BUDGET + TEXT_BUDGET / 34 * 348);
 
-/// The most a read may cost, and a load into an engine that holds no program.
+/// The most the read of a document of at most 8 MiB may cost, and a load of it into an engine that
+/// holds no program. The facade refuses a longer document; `import_cxf` has no limit of its own.
 const READ_BOUND: u64 = 2_003_279_124;
 const _: () = assert!(
     READ_BOUND
@@ -202,8 +213,11 @@ const _: () = assert!(
 /// blocks, connectors and parameters, of which a `CalendarTime` has the most, one block and six
 /// connectors in 92 bytes and one node. Beside them: eight copies of the names, four of the
 /// labels, two of the string parameters, 240 bytes for a declared attribute, the constructed words
-/// twice and the state words twice.
-const WORK_AFTER_THE_READ: u64 = 1_494_351_872;
+/// twice and the state words twice. And the warnings of the reader, the unification and the
+/// validation, 8 MiB of text each, in the model's list, the report's copy and the receipt's:
+/// 663 bytes a warning beside the text, for one of at least 34 bytes of the reader and of at
+/// least 64 of the two others.
+const WORK_AFTER_THE_READ: u64 = 1_907_228_165;
 const _: () = assert!(
     WORK_AFTER_THE_READ
         == 196 * CANONICAL_BUDGET
@@ -212,6 +226,8 @@ const _: () = assert!(
             + 240 * NODE_BUDGET
             + 2 * WORD_BUDGET * 8
             + 2 * WORD_BUDGET * 8
+            + 3 * 3 * TEXT_BUDGET
+            + 663 * (TEXT_BUDGET / 34 + 2 * (TEXT_BUDGET / 64))
 );
 const _: () = assert!(WORK_AFTER_THE_READ < READ_BOUND);
 
@@ -316,8 +332,8 @@ const _: () = assert!(LIST_SLOTS == 5 * oce_cxf::MAX_DOCUMENT_LIST_ELEMENTS as u
 
 /// The root inputs and the root outputs crossed in [`documents::everything`], the heaviest read
 /// found: what can be at its worst at one line of the reader, in one document.
-const EVERYTHING_CROSSED: [usize; 2] = [215, 2_400];
-const EVERYTHING_CEILING: u64 = 1_470_000_000;
+const EVERYTHING_CROSSED: [usize; 2] = [231, 2_400];
+const EVERYTHING_CEILING: u64 = 1_504_000_000;
 
 /// The `CalendarTime` blocks of [`documents::calendars`]: with them the model is just under the
 /// canonical encoding's budget.
@@ -327,17 +343,18 @@ const WINDOW: usize = 4_194_300;
 /// Its blocks that one output drives, and the bytes of that output's `quantity`, which each of
 /// their inputs then holds: together the label budget.
 const DRIVEN: [usize; 2] = [195, 42_000];
-/// The outputs of its `RealScalarReplicator`, which use up the nodes and no canonical byte.
-const REPLICATED: usize = 19_500;
+/// The outputs of its `RealScalarReplicator`, which use up the nodes and no canonical byte, and the
+/// characters of the prefix they are named under, which uses up the bytes a `@context` may add.
+const REPLICATED: [usize; 2] = [20_434, 130];
 /// The heaviest load found that succeeds, what the engine then holds, and what the `LoadedModel`
 /// adds for a host that keeps it.
-const CALENDARS_CEILING: u64 = 646_000_000;
-const CALENDARS_REFERENCE_CEILING: u64 = 599_000_000;
-const CALENDARS_HELD_CEILING: u64 = 358_000_000;
-const CALENDARS_HELD_REFERENCE_CEILING: u64 = 311_000_000;
-const LOADED_MODEL_CEILING: u64 = 192_000_000;
+const CALENDARS_CEILING: u64 = 678_000_000;
+const CALENDARS_REFERENCE_CEILING: u64 = 631_000_000;
+const CALENDARS_HELD_CEILING: u64 = 381_000_000;
+const CALENDARS_HELD_REFERENCE_CEILING: u64 = 334_000_000;
+const LOADED_MODEL_CEILING: u64 = 207_500_000;
 /// The heaviest read over that program, in all.
-const OVER_A_PROGRAM_CEILING: u64 = 1_825_000_000;
+const OVER_A_PROGRAM_CEILING: u64 = 1_885_000_000;
 
 const _: () = assert!(EVERYTHING_CEILING < READ_BOUND);
 const _: () = assert!(CALENDARS_CEILING < WORK_AFTER_THE_READ);
@@ -649,6 +666,7 @@ fn the_terms_that_meet_at_one_line_stay_within_the_bound() {
             ELEMENT_NAMES,
             BOUNDARY_FAN_OUT,
             EXPANDED_IDENTIFIERS,
+            DIAGNOSTICS,
         ],
     );
 }

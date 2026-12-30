@@ -142,6 +142,9 @@ struct Crossed {
     /// document is refused for its multiply driven outputs.
     inputs: usize,
     outputs: usize,
+    /// Whether each of the root outputs has a node with a `min` that is no number: a finding, which
+    /// every pair that reads the output raises again.
+    refused_minimum: bool,
     /// [`nested_comprehensions`]' expression, as the `min` of the output read last.
     expression: bool,
     /// The elements of a written array, and the characters of its parameter's name, which each
@@ -160,6 +163,7 @@ struct Crossed {
 const ONE_PAIR: Crossed = Crossed {
     inputs: 1,
     outputs: 1,
+    refused_minimum: false,
     expression: false,
     elements: 0,
     name: 0,
@@ -206,7 +210,7 @@ pub(super) fn fanned_boundary() -> Vec<u8> {
     })
 }
 
-/// All of these in one document, which is the heaviest read found.
+/// All of these in one document, with a list of findings: the heaviest read found.
 pub(super) fn everything() -> Vec<u8> {
     let [inputs, outputs] = EVERYTHING_CROSSED;
     let [elements, name] = NAMED_ELEMENTS;
@@ -214,6 +218,7 @@ pub(super) fn everything() -> Vec<u8> {
     crossed(Crossed {
         inputs,
         outputs,
+        refused_minimum: true,
         expression: true,
         elements,
         name,
@@ -298,6 +303,13 @@ fn crossed(parts: Crossed) -> Vec<u8> {
             .concat()
         )
     ));
+    if parts.refused_minimum {
+        nodes.extend(
+            outputs
+                .iter()
+                .map(|output| format!(r#"{{"@id":"{output}",{REAL},"S231:min":"x"}}"#)),
+        );
+    }
     let minimum = if parts.expression {
         format!(r#","S231:min":"{}""#, comprehension())
     } else {
@@ -411,15 +423,19 @@ fn calendar(id: &str) -> String {
 
 /// A model that loads and holds the most: connectors by the `CalendarTime`, a full run state, full
 /// labels, and one root input passed through to a root output. That one pair adds two connectors to
-/// an array sized for the others, which doubles it.
+/// an array sized for the others, which doubles it. The other nodes are outputs of a replicator
+/// that nothing reads, so they cost no canonical byte. Each is an `AnalogOutput`, about which the
+/// load keeps a warning, has two attributes, and is named under a prefix of the `@context`.
 pub(super) fn calendars() -> Vec<u8> {
     let [driven_blocks, label] = DRIVEN;
     let ids: Vec<String> = (0..CALENDARS).map(|i| format!("u:{i:x}")).collect();
     let driven: Vec<String> = (0..driven_blocks).map(|i| format!("u:A{i}")).collect();
     let driven_inputs: Vec<String> = driven.iter().map(|id| format!("{id}.u")).collect();
-    let replicated: Vec<String> = (1..=REPLICATED).map(|i| format!("u:v.y_{i}")).collect();
+    let [outputs, prefix] = REPLICATED;
+    let prefix = format!("x:{}", "y".repeat(prefix));
+    let replicated: Vec<String> = (1..=outputs).map(|i| format!("L:v.y_{i}")).collect();
     let owned = |ids: &[&str]| ids.iter().map(|id| (*id).to_owned()).collect::<Vec<_>>();
-    let contained = [&ids[..], &owned(&["u:w", "u:A"]), &driven, &owned(&["u:v"])].concat();
+    let contained = [&ids[..], &owned(&["u:w", "u:A"]), &driven, &owned(&["L:v"])].concat();
 
     let mut nodes = vec![
         format!(
@@ -432,7 +448,7 @@ pub(super) fn calendars() -> Vec<u8> {
     nodes.extend(ids.iter().map(|id| calendar(id)));
     nodes.push(format!(
         r#"{{"@id":"u:M.u",{REAL},"S231:isConnectedTo":{}}}"#,
-        references(&["u:w.u", "u:A.u", "u:v.u"])
+        references(&["u:w.u", "u:A.u", "L:v.u"])
     ));
     nodes.push(format!(
         r#"{{"@id":"u:M.t",{BOOLEAN},"S231:isConnectedTo":{{"@id":"u:w.trigger"}}}}"#
@@ -454,19 +470,17 @@ pub(super) fn calendars() -> Vec<u8> {
     ));
     nodes.extend(driven.iter().flat_map(|id| block(id, "Reals.Abs", REAL)));
     nodes.push(format!(
-        r#"{{"@id":"u:v","@type":"{CDL}.Routing.RealScalarReplicator","S231:hasParameter":{{"@id":"u:v.nout"}},"S231:hasInput":{{"@id":"u:v.u"}},"S231:hasOutput":{}}}"#,
+        r#"{{"@id":"L:v","@type":"{CDL}.Routing.RealScalarReplicator","S231:hasParameter":{{"@id":"L:v.nout"}},"S231:hasInput":{{"@id":"L:v.u"}},"S231:hasOutput":{}}}"#,
         references(&replicated)
     ));
-    nodes.push(format!(r#"{{"@id":"u:v.nout","S231:value":{REPLICATED}}}"#));
-    nodes.push(format!(r#"{{"@id":"u:v.u",{REAL}}}"#));
-    nodes.extend(
-        replicated
-            .iter()
-            .map(|id| format!(r#"{{"@id":"{id}",{REAL}}}"#)),
-    );
+    nodes.push(format!(r#"{{"@id":"L:v.nout","S231:value":{outputs}}}"#));
+    nodes.push(format!(r#"{{"@id":"L:v.u",{REAL}}}"#));
+    nodes.extend(replicated.iter().map(|id| {
+        format!(r#"{{"@id":"{id}","@type":"S231:AnalogOutput","S231:min":0,"S231:unit":"a"}}"#)
+    }));
     nodes.push(format!(
         r#"{{"@id":"u:M.i",{REAL},"S231:isConnectedTo":{{"@id":"u:M.o"}}}}"#
     ));
     nodes.push(format!(r#"{{"@id":"u:M.o",{REAL}}}"#));
-    document(&[("c", &sources())], &nodes)
+    document(&[("c", &sources()), ("L", &prefix)], &nodes)
 }
