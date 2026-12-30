@@ -35,6 +35,7 @@
 
 use std::collections::hash_map::Entry;
 
+use crate::key::KeySet;
 use crate::resolve::ResolverDiagnostics;
 use crate::work;
 use oce_model::Dir;
@@ -166,7 +167,7 @@ impl CompositeOrientation {
         if let [only] = &distinct[..] {
             return ClaimOwner::One(*only.value());
         }
-        let claimants: HashSet<Key<NodeIx>> = distinct.iter().copied().collect();
+        let claimants: KeySet<NodeIx> = distinct.iter().copied().collect();
         let mut unowned = Unowned::default();
         let mut innermost = Vec::new();
         let mut reached_top = Vec::new();
@@ -186,7 +187,7 @@ impl CompositeOrientation {
             [] => {}
             _ => unowned.too_deep = true,
         }
-        let topped: HashSet<Key<NodeIx>> = reached_top.iter().copied().collect();
+        let topped: KeySet<NodeIx> = reached_top.iter().copied().collect();
         // Every walk from a member of `topped` reached the top before, so none fails here.
         unowned.shared = reached_top.len() > 1
             && !reached_top
@@ -204,10 +205,10 @@ impl CompositeOrientation {
     fn meets_every_other(
         &self,
         item: Key<NodeIx>,
-        claimants: &HashSet<Key<NodeIx>>,
+        claimants: &KeySet<NodeIx>,
     ) -> Result<bool, Sideless> {
         let item = *item.value();
-        let mut met = HashSet::new();
+        let mut met = KeySet::default();
         self.walk_up(item, |parent| {
             let key = Key::new(parent);
             if parent != item && claimants.contains(&key) {

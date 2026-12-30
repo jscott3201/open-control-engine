@@ -7,6 +7,7 @@
 //! issue #1469). Outside test builds a key is its value and nothing else.
 
 use std::cmp::Ordering;
+use std::collections::HashSet;
 use std::hash::{Hash, Hasher};
 
 use crate::work;
@@ -14,6 +15,18 @@ use crate::work;
 /// A key, equal, ordered and hashed as the value it holds.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Key<T>(T);
+
+/// A set of keys: the standard one, its hasher seeded at random.
+#[cfg(not(test))]
+pub(crate) type KeySet<T> = HashSet<Key<T>>;
+
+/// A set of keys, its hasher seeded alike in every process, so that a test counts the same reads
+/// on every run. A set also compares a key with each other key near its place whose hash agrees in
+/// seven bits. Which keys do depends on the seed, and one that many walks look up, such as the
+/// root, adds a read to every walk where it is one of them.
+#[cfg(test)]
+pub(crate) type KeySet<T> =
+    HashSet<Key<T>, std::hash::BuildHasherDefault<std::hash::DefaultHasher>>;
 
 impl<T> Key<T> {
     /// The key that holds `value`.
@@ -90,6 +103,16 @@ mod tests {
         assert_reads(1, || low < high);
         assert_reads(1, || RandomState::new().hash_one(low));
         assert_reads(1, || *low.value());
+    }
+
+    #[test]
+    fn two_sets_of_the_same_keys_read_as_many_to_find_any_key() {
+        let [first, second] = [(); 2].map(|()| (0..1_000).map(Key::new).collect::<KeySet<usize>>());
+        for sought in (0..2_000).map(Key::new) {
+            let [once, again] = [&first, &second]
+                .map(|set| counted_within(Counts::UNLIMITED, || set.contains(&sought)));
+            assert_eq!(once, again, "{sought:?}");
+        }
     }
 
     #[test]

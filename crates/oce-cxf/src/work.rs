@@ -9,9 +9,10 @@
 //! pass that asks again is counted again; work that reaches its data another way is not seen.
 //! Outside test builds the four functions do nothing.
 //!
-//! The counts are the same on every run and every host, but for one part of the reads of keys: a
-//! hashed set now and then compares a key with another whose hash agrees in a few bits, and its
-//! hasher is seeded anew in each process. That adds at most about one comparison to ten lookups.
+//! The counts are the same on every run, because no counted container has a random seed in a test
+//! build: a hashed set of keys is a [`crate::key::KeySet`], whose hasher is fixed there, and the
+//! others are ordered or count each lookup alone. Between architectures the reads of a hashed set
+//! may differ, since the standard library probes it in groups of another width.
 
 /// What an import did, as counted on one thread.
 #[cfg(test)]
@@ -126,8 +127,8 @@ fn add(work: Counts) {
 }
 
 /// Run `run` with the counts at zero and the budget at `budget`: its result and what it counted
-/// on this thread, the same on every run and every host. Panics as soon as a count passes the
-/// budget.
+/// on this thread, the same on every run (the module documentation says why). Panics as soon as a
+/// count passes the budget.
 #[cfg(test)]
 pub(crate) fn counted_within<R>(budget: Counts, run: impl FnOnce() -> R) -> (R, Counts) {
     COUNTS.set(Counts::default());
