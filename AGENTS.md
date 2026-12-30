@@ -288,7 +288,9 @@ The Linear team document "How agents work in Open Control" has the full conventi
   `site/v<version>`, which starts at the tag and changes only `docs/`. No workflow runs there: the
   PR shows the output of an open-control-docs build at its head. The same correction goes into
   `development` in a PR of its own, and each PR links the other. If `development` does not need it,
-  the PR says why.
+  the PR says why. A pull request on `development` that changes the documentation says whether
+  the change also goes into the branch of the released version, `site/v<version>`, and why if it
+  does not.
 - **`ci.yml` is not the CI.** It is the frozen GitHub-era gate that produced the retained native
   strict-bit capture archives; it is disabled in the Actions settings and stays byte-identical.
 - **The determinism and strict-bit matrices run natively**: x86_64 on `ubuntu-latest` and aarch64
