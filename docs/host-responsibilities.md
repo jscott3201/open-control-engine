@@ -2428,8 +2428,9 @@ resolver builds is held to its own budgets. The terms, measured (debug, `allocat
 | Written array parameters (at most 2^20 elements) | Each parameter row holds 40 bytes plus its name (`Arc<str>`: 16 bytes and the text). Resolution indexes names in 4-byte slots, at most half full. Binding cells are allocated in pages of 64 on first access. The 32-byte list slots are released in pages of 1,024 as the last read proceeds. | `cxf_written_array_cost.rs` measures 1×/2×/4× growth including a scalar after a full table and repeated listings; full-size probes below. |
 
 **Observed reader and facade peaks for selected inputs up to 8 MiB (issue #886).** The
-200,000,000-byte target applies to the measured cases. Each probe measured
-one `import_cxf` and one `Engine::load_cxf` separately in debug on macOS arm64, counting peak
+owner's target for a peak is 200,000,000 bytes (issue #864). It stands, and it is not met: later
+searches saw [higher peaks](#what-the-nodes-of-a-document-cost). The cases measured here now
+stay under it. Each probe measured one `import_cxf` and one `Engine::load_cxf` separately in debug on macOS arm64, counting peak
 live requested heap bytes on the calling thread, excluding input creation and `Engine::new`.
 The load column includes the read. A refusal still costs the host its peak. The large probes
 are measured separately from the regression suite. The table shows selected cases from
@@ -2489,8 +2490,7 @@ With 16 × 65,536 values, the references alone pushed the combined list count pa
 All five such probes stopped before parsing (576 bytes), so they did not exercise table
 assembly. Reducing the lists to 64,000 values let the resolver reach the element budget.
 Across the 112 cases measured, the highest observed peak on either path was 189,780,149
-bytes. Neither the input limits nor these measurements guarantee a 200 MB heap bound, and later
-searches saw [higher peaks](#what-the-nodes-of-a-document-cost).
+bytes. Neither the input limits nor these measurements guarantee a 200 MB heap bound.
 
 | Output | Worst case for a model that loads | How it is known |
 | --- | --- | --- |
@@ -2695,9 +2695,10 @@ codegen. Nothing was measured on a 32-bit target.
 The cost of a node depends on where the count stands between two doublings of the reader's node array.
 Just past a doubling the array has the most room for each node, so the table has counts of both kinds.
 
-**The largest peaks seen.** Searches over generated documents of at most 8 MiB, made for issue #1471 on
-2026-12-30, saw 214,081,621 bytes for a read (refused in the resolver) and 292,943,618 bytes for a load
-that succeeds. Another search may find more.
+**The largest peaks seen.** The owner's target of 200 MB for a peak (issue #864) is not met. Searches
+over generated documents of at most 8 MiB, made for issue #1471 on 2026-12-30, saw 214,081,621 bytes for
+a read (refused in the resolver) and 292,943,618 bytes for a load that succeeds. Another search may find
+more.
 
 **What to plan by.** Give the process that loads documents a memory limit of its own, and accept no
 larger documents than your models need (`Engine::set_cxf_byte_limit`). A smaller document writes fewer
@@ -2706,8 +2707,8 @@ nodes, lists and labels. It can still ask for the whole run state, which one num
 **What a refusal costs.** A document past a budget is refused before a node is built. The refusal costs
 one diagnostic, and the buffer that the count reads with. The count fills that buffer in three cases: a
 key or a text with an escape (such as `\u0041`), a number too long for 64 bits, and the nesting of a
-value it skips. The buffer grows by doubling, so a refusal can cost up to about three times the length
-of the longest of these.
+value it skips. The buffer grows by doubling, so a refusal can cost up to about three times the longest
+text, number or nesting run.
 
 ### A refusal list is a bounded answer
 

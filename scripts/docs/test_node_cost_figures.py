@@ -152,13 +152,13 @@ ROW_START = ("| Nodes of one document's `@graph` (`oce_cxf::import_cxf`, so both
 ROW_TEXT = ("A node is held whole whatever it writes, {NODE_BYTES} bytes (",
             "at most (2^15 + 2^16) × {NODE_BYTES} bytes, {NODE_ARRAY_PEAK}, ")
 ROW_OTHERS = "672 1,120 1,082 114 200 353 684 140 8 59,500 128 8 2.8 3.1 7.8 8 127"
-TEXT_OTHERS = "64 2026 12 30 32 8 2026 12 30 214,081,621 292,943,618 64"
+TEXT_OTHERS = "64 2026 12 30 32 200 8 2026 12 30 214,081,621 292,943,618 64"
 # The sentences that say what the table is not, and what a refusal can cost.
 SENTENCES = (
     "These lines are examples and no maximum: no test holds an upper bound for every document that the "
     "budgets admit.",
-    "The buffer grows by doubling, so a refusal can cost up to about three times the length of the longest of "
-    "these.",
+    "The buffer grows by doubling, so a refusal can cost up to about three times the longest text, number "
+    "or nesting run.",
 )
 
 HELPER = ('fn assert_at_most(what: &str, measured: u64, ceiling: u64) { '
@@ -424,7 +424,7 @@ class NodeCostFigures(unittest.TestCase):
             ("another line of the table", last, last + "\n| any | 1 | the read | 9 | 9 |"),
             ("examples said to be a maximum", "examples and no maximum", "the maximum"),
             ("no bound said to be one", "no test holds an\nupper bound", "a test holds an\nupper bound"),
-            ("three times said to be twice", "about three times the length", "about twice the length"),
+            ("three times said to be twice", "about three times the longest", "about twice the longest"),
             ("a line removed", last + "\n", ""),
             ("the table in a comment", table, f"<!--\n{table}\n-->"),
             ("the row in a comment", row, f"<!--\n{row}\n-->"),
