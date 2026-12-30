@@ -284,8 +284,8 @@ uses `Import` for byte refusals without adding/reordering stages or changing des
 
 Adapters can depend on `oce-api` alone for the typed catalog and receipts. A host owns its
 source/build/features identity, catalog policy, diagnostic truncation and authored-target mapping.
-The facade catalog content tag identifies catalog bytes, not the consumer's build. The [compiler
-controls](../scripts/facade_contract/check.py) check selected public and absent names;
+The facade catalog content tag identifies catalog bytes, not the consumer's build. The
+[compiler controls](../scripts/facade_contract/check.py) check selected public and absent names;
 cross-architecture checks and downstream qualification require separate evidence.
 
 ## Closed host compatibility descriptor
