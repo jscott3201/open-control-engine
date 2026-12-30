@@ -419,7 +419,7 @@ reference are interpolated at the test series' times. The verifier only prepares
 refreshes within 60 model seconds, even inside a deadband. Each output's actual rows
 (including repeats) refresh only that output. For a log at `s`, compare through
 `s + maxGap` inclusive, then exclude the open gap up to a refresh, or through `stop`
-if none comes. A pre-window seed keeps its age. See [trend gaps](trend-gaps.md) for
+if none comes. A pre-window seed keeps its age. See [trend gaps](https://github.com/jscott3201/open-control-engine/blob/development/docs/design/trend-gaps.md) for
 boundary cases. Reject nonpositive limits and local or inherited sampling conflicts
 as `invalid-max-gap`; nonnumeric and nonfinite values follow the usual number rules.
 An expiry that does not advance or overflows is `spec-refused` / `invalid-max-gap`;
@@ -1247,7 +1247,7 @@ by funnel's step 5; a piecewise comparison over held values), the last, as recom
    would rebuild the large-magnitude tube) and `%.16g` would keep only microseconds of them.
 7. **`aligned-grid` without `sampling`** (#792, superseding the `sampling-required` refusal
    of 2026-11-22 throughout this note). Use the
-   [step band](aligned-grid-steps.md) instead
+   [step band](https://github.com/jscott3201/open-control-engine/blob/development/docs/design/aligned-grid-steps.md) instead
    of rule 4's funnel, including every support edge among the comparison instants. Compare
    closed points and open pieces separately, without rule 8's snap. The duration is exact
    for the rounded staircase. A terminal reference jump admits both levels within a span;
