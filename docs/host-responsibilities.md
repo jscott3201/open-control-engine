@@ -2494,14 +2494,14 @@ bytes. Neither the input limits nor these measurements guarantee a 200 MB heap b
 
 | Output | Worst case for a model that loads | How it is known |
 | --- | --- | --- |
-| Load peak | The larger of the import peak and the subsequent work on the returned model; no reference to an identity costs a copy of it | No test holds an upper bound for every document. [What the nodes of a document cost](#what-the-nodes-of-a-document-cost) has examples with a tested ceiling and the largest peaks seen; the paired probes above are lower. The facade can exceed the read even on success: a 128 × 128 gain loaded at 8,002,557 bytes. A load into an engine that holds a program comes on top of what that program holds, until it replaces it. `cxf_node_cost.rs`, `cxf_value_content_cost.rs`, `cxf_written_array_cost.rs` and `connection_endpoint_cost.rs` hold the individual costs. |
+| Load peak | The larger of the import peak and the subsequent work on the returned model; no reference to an identity costs a copy of it | No test holds an upper bound for every document. [What the nodes of a document cost](#what-the-nodes-of-a-document-cost) has examples with a tested ceiling and the largest peaks seen; the paired probes above are lower. The facade can exceed the read even on success: a 128 × 128 gain loaded at 8,002,557 bytes. A load into an engine that holds a program comes on top of what that program holds, until it replaces it ([an example](#what-the-nodes-of-a-document-cost)). `cxf_node_cost.rs`, `cxf_value_content_cost.rs`, `cxf_written_array_cost.rs` and `connection_endpoint_cost.rs` hold the individual costs. |
 | Held model (`LoadedModel` and the engine) | each identity once per allocation; labels at most 3 × 8 MiB (the projection's points and both inventories); constructed blocks 32 MiB; run state 32 MiB, and 32 MiB more for the second arena of checked execution, the default; parameters as the parameter rows above bound them; and a record for each block, connector and connection. The reader's nodes are not held: the read drops its document before it returns | computed from the budgets; the two arenas (`run_state_cost.rs`) and 0.00 copies per reference measured |
 | Content id and blob id: memory | the records, a fixed size each; no encoding is held | 0.00 copies per reference measured |
 | Content id: time | hashing at most 4 MiB, about 8 ms (from the measured 1.84 s per GB), and sorting the records | computed |
 | Canonical bytes (`canonical_content_bytes`) | 4 MiB, plus the records | the budget |
-| Blob (`compile_blob`) | the id above; bytes holding each boundary path once, each block's parameters and each connection as two indices; the decode check is held to the constructed and run-state budgets (a second set and its state beside the engine's, for the call) | computed; flat per reference, measured |
-| State snapshot | the length `Engine::state_snapshot_len` gives, at most 64 MiB by construction at load (the row above on both lengths) and after any frame or edit. No copy of an identity: 0.00 per reference, in the bytes and at the peak. `write_snapshot` into a kept buffer allocates nothing | the check, and its equality with the written bytes, measured (`snapshot_fit_tests.rs`); copies measured (`connection_endpoint_cost.rs`), allocations measured (`memory_observations.rs`) |
-| Checkpoint | the connector values (24 bytes each on a 64-bit target) and the state words; the program record is the engine's. No copy of an identity: 0.00 per reference | measured (`connection_endpoint_cost.rs`, `memory_observations.rs`) |
+| Blob (`compile_blob`) | the id above; bytes holding each boundary path once, each block's parameters and each connection as two indices; the decode check is held to the constructed and run-state budgets (a second set and its state beside the engine's, for the call: the table of calls below) | computed; flat per reference, measured |
+| State snapshot | the length `Engine::state_snapshot_len` gives, at most 64 MiB by construction at load (the row above on both lengths) and after any frame or edit. No copy of an identity: 0.00 per reference, in the bytes and at the peak. `write_snapshot` into a kept buffer allocates nothing. The call holds the state words twice, and a restore once or twice: the table of calls below | the check, and its equality with the written bytes, measured (`snapshot_fit_tests.rs`); copies measured (`connection_endpoint_cost.rs`), allocations measured (`memory_observations.rs`) |
+| Checkpoint | the connector values (24 bytes each on a 64-bit target) and the state words, up to 32 MiB; the program record is the engine's. A restore holds them once or twice more: the table of calls below. No copy of an identity: 0.00 per reference | measured (`connection_endpoint_cost.rs`, `memory_observations.rs`) |
 | Program record | an identity, 4 bytes for each connector and one name, the model id; once for each load and once more for each engine resumed with edits: 0.00 copies of an identity per reference | measured (`connection_endpoint_cost.rs`: the load's peak and what the engine holds) |
 | Program manifest (`Engine::program_manifest`) | at most 64 MiB; only a host's later edit that lengthens a `String` parameter can push it past, and that export is refused (`SnapshotTooLarge`). It spells a block's identity in every connector key that names the block. Peak at most 4 times the bytes per reference, 3 measured; the host's `ProgramManifest` keeps the bytes and what was decoded from them | ratio measured (`connection_endpoint_cost.rs`) |
 | Topology (`Engine::topology`) | **a pointer for each reference.** Every identity and label in a `Topology` is the model's shared `Arc<str>` (issue #814), so a call costs a fixed size for each block, port, wire, boundary target and parameter whatever the identities' length: 0.00 copies of a long identity per further reference at the peak and in every byte requested, for a fan-out, a fan-in, both ends long, a boundary input fanned out, boundary outputs and a boundary input passed through. Before, the call copied the identity once per reference (a fan-out, both ends long, boundary outputs) or twice (a boundary input fanned out, a pass-through), and a wire's long source-port path was counted by no budget (about 100 GB at the admission limits, computed). The synthetic `b<id>` and `conn#<id>` names, spelled per entry, are for a block or connector with no identity, which a load refuses (issue #817), so no loaded model shows one | measured per reference (`connection_endpoint_cost.rs`) |
@@ -2514,21 +2514,42 @@ referenced by many wires (its format spells the key once per wire; issue #814 sh
 held, which removes the `Engine::topology()` term). What the reader's parse holds is held to
 the node, list and plain-JSON value budgets, counted before it (issues #808 and #847).
 
-The constructed and run-state budgets each bound one set of blocks and one arena of state. Checked
-execution, the default, holds a second arena beside the live one, so a loaded program holds up to
-32 MiB of constructed words and 64 MiB of state words. Three calls build a second set while the
-engine's own is alive, and hold both for the length of the call:
+The constructed and run-state budgets each bound one set of blocks and one arena of state words, 32 MiB
+each. Checked execution, the default, holds a second arena beside the live one, and Reference execution
+does not. So a loaded program holds up to 32 MiB of constructed words and 64 MiB of state words, or 32 MiB
+of state words in Reference execution.
 
-- `Engine::resume` with edits pending instantiates every block again and allocates its state before it
-  replaces the running ones. So does a load into an engine that already holds a program. Both hold up to
-  64 MiB of constructed words and 128 MiB of state words, plus one block under construction.
-- `Engine::compile_blob` decodes the bytes it has just encoded, under the decoder's own budgets, to
-  check them, and drops the result before it returns. That is a second set with one arena: up to 64 MiB
-  of constructed words and 96 MiB of state words.
+Many calls need arenas of their own while the program keeps the ones it holds. For a model that fills the
+run-state budget, "adds" is the most state words a call holds above what the engine held before it, and
+"in all" is that with the arenas of the program:
+
+| Call | Checked: adds | in all | Reference: adds | in all |
+| --- | ---: | ---: | ---: | ---: |
+| a load into an engine that holds no program | 64 MiB | 64 MiB | 32 MiB | 32 MiB |
+| a load over a program | 64 MiB | 128 MiB | 32 MiB | 64 MiB |
+| `compile_blob` | 32 MiB | 96 MiB | 32 MiB | 64 MiB |
+| `resume` without an edit | 0 MiB | 64 MiB | 0 MiB | 32 MiB |
+| `resume` with an edit | 64 MiB | 128 MiB | 32 MiB | 64 MiB |
+| `restore_state` of a state from before the first frame | 64 MiB | 128 MiB | 64 MiB | 96 MiB |
+| `restore_checkpoint` of a state from before the first frame | 64 MiB | 128 MiB | 64 MiB | 96 MiB |
+| a frame | 0 MiB | 64 MiB | 0 MiB | 32 MiB |
+| `checkpoint` | 32 MiB | 96 MiB | 32 MiB | 64 MiB |
+| `restore_checkpoint` of a later state | 32 MiB | 96 MiB | 32 MiB | 64 MiB |
+| `state_snapshot` | 64 MiB | 128 MiB | 64 MiB | 96 MiB |
+| `restore_state` of a later state | 32 MiB | 96 MiB | 32 MiB | 64 MiB |
+
+`run_state_cost.rs` holds each line, to within 256 KiB. A captured checkpoint or snapshot keeps its state
+words, up to 32 MiB, for as long as the host has it. So a host that restores a state from before the first
+frame and still has the snapshot in hand reaches 160 MiB of state words in checked execution.
+
+Three of these calls also build a second set of blocks while the engine's own is alive: a load over a
+program, `Engine::resume` with an edit, and `Engine::compile_blob`, which decodes the bytes it has just
+encoded to check them. Count 64 MiB of constructed words for them, and 32 MiB more for one block under
+construction (`oce_blocks::MAX_CONSTRUCTION_PEAK_BYTES`), as [the decoder's bound](compiled-schedule-blob.md#trust-model)
+does. These are bounds from the budgets, not measurements of the calls (issue #722).
 
 A load into an empty engine holds one set: its resolver and validator probes each construct one block
-at a time and drop it, and only instantiation keeps what it builds. `run_state_cost.rs` measures the
-arenas of each call at the run-state budget. Budget memory for these calls on that basis (issue #722).
+at a time and drop it, and only instantiation keeps what it builds.
 
 Composite nesting and boundary traversal are different walks and have separate limits. Boundary
 traversal is iterative, so an accepted path does not consume one call-stack frame per hop. Its work
@@ -2682,7 +2703,8 @@ others load. A refused document costs its peak all the same.
 | a `TriggeredMovingMean` that fills the run state, a written 4 × 29,900 `MatrixGain` and 11,850 `AddParameter` blocks, their inputs driven by one output with long labels | 65,536 | the load | 296,000,000 | 292,943,618 |
 | past the budget by one node with only an `@id`, or 8 MiB of `{}` | more than 65,536 | the refusal | 1,024 | 424 |
 | 8 MiB of `{}` after one key that fills the rest, or one text under a key no field models, with an escape at each end | more than 65,536 | the refusal | 25,166,848 | 24,575,757 |
-| 8 MiB of one key with an escape at each end, then a list of 1,048,577 in a `min`, or of 65,537 under a key no field models | 1 | the refusal | 25,166,848 | 24,772,341 |
+| 8 MiB of one key with an escape at each end, then a list of 1,048,577 in a `min` | 1 | the refusal | 19,500,000 | 18,874,080 |
+| 8 MiB of one key with an escape at each end, then a list of 65,537 under a key no field models | 1 | the refusal | 25,166,848 | 24,772,341 |
 | 8 MiB of `{}` after one number that fills the rest, under a key no field models | more than 65,536 | the refusal | 16,000,000 | 15,728,640 |
 | 2,097,200 lists nested in each other as an `@id`, then `{}` | more than 65,536 | the refusal | 6,500,000 | 6,291,456 |
 
@@ -2704,11 +2726,22 @@ more.
 larger documents than your models need (`Engine::set_cxf_byte_limit`). A smaller document writes fewer
 nodes, lists and labels. It can still ask for the whole run state, which one number sizes.
 
-**What a refusal costs.** A document past a budget is refused before a node is built. The refusal costs
-one diagnostic, and the buffer that the count reads with. The count fills that buffer in three cases: a
-key or a text with an escape (such as `\u0041`), a number too long for 64 bits, and the nesting of a
-value it skips. The buffer grows by doubling, so a refusal can cost up to about three times the longest
-text, number or nesting run.
+**Loading over a program.** The loads above are into an engine that holds no program. The engine keeps its
+program until the next one is ready, so the two add up. The document that loads at 292,943,618 bytes,
+loaded again over itself, peaked at 499,881,747 bytes in all, with 206,938,129 of them held since the first
+load, most of it not state words. A review saw this once and a second run by hand on 2026-12-30 saw the
+same; no test holds it. Set the memory limit of the process for both programs. Where memory is short, drop
+the engine and load into a new one: the peak is then that of the load alone. The host then has no program
+if the load is refused, and to keep the state it must take a snapshot first and hold it.
+
+**What a refusal costs.** Three budgets are counted before the parse: the nodes, the elements of the
+lists in modeled properties, and the values held as plain JSON. A document past one of these three is
+refused before a node is built. That refusal costs one diagnostic, and the buffer that the count reads
+with. The count fills that buffer in three cases: a key or a text with an escape (such as `\u0041`), a
+number too long for 64 bits, and the nesting of a value it skips. The buffer grows by doubling, so such a
+refusal can cost up to about three times the longest text, number or nesting run. Any later refusal costs
+what the read or the load reached before it: the table has a document that the resolver refuses for its
+own element budget, after a read of 201,059,411 bytes.
 
 ### A refusal list is a bounded answer
 

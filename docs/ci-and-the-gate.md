@@ -114,8 +114,9 @@ The same suite follows the guide as a reader does (issue #1374).
 the pages say. A change of a page alone runs no Rust test, so the test reads its own copy of the
 blocks, and `scripts/docs/test_check_links.py` compares the two in the `docs` job, which always runs.
 A pull request that changes a command changes both, and the copy brings the leverage lane.
-The same script holds what `docs/host-responsibilities.md` says the nodes of a document cost to
-`crates/oce-api/tests/cxf_node_cost.rs` (issue #1471), through `scripts/docs/test_node_cost_figures.py`.
+The same script holds what `docs/host-responsibilities.md` says the nodes of a document and a full run
+state cost to `cxf_node_cost.rs` and `run_state_cost.rs` in `crates/oce-api/tests/` (issue #1471), through
+`scripts/docs/test_node_cost_figures.py`.
 One determinism-lane job has a filter of its own. The [bare-metal cell](#the-bare-metal-cell)
 also runs for a change under `crates/leverage/oce-cadence/` (issue #1270), the one leverage crate
 built to be embedded: such a pull request runs the leverage lane and the bare-metal cell, and no

@@ -130,6 +130,9 @@ const ESCAPED_REFUSAL_CEILING: u64 = 25_166_848;
 const _: () =
     assert!(ESCAPED_REFUSAL_CEILING == 3 * oce_api::MAX_CXF_BYTES as u64 + REFUSAL_CEILING);
 
+/// What it costs where a list past the list budget takes 2 MiB of the document beside such a key.
+const ESCAPED_LIST_REFUSAL_CEILING: u64 = 19_500_000;
+
 /// What it costs where the count reads a number of nearly 8 MiB.
 const LONG_NUMBER_REFUSAL_CEILING: u64 = 16_000_000;
 
@@ -763,7 +766,7 @@ fn a_refusal_for_another_budget_costs_an_escaped_key_as_much() {
             "a",
             &then_a_list(r#"\u0041":0"#, "S231:min", LISTED_PAST),
         )),
-        ESCAPED_REFUSAL_CEILING,
+        ESCAPED_LIST_REFUSAL_CEILING,
     );
     assert_at_most(
         "an escaped key, refused for the plain-JSON budget",
