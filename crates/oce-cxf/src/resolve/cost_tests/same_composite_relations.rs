@@ -384,13 +384,14 @@ fn many_claimants_of_a_port_in_many_relations_are_resolved_once() {
     }));
 }
 
-/// A chain of 64 pruned composites inside `sub` whose bottom block `deep` lists 1,000 outputs
-/// `deep.p0`, `deep.p1`, …, every composite of the chain listing all of them too: 65,000
+/// A chain of 64 pruned composites inside `sub` whose bottom block `deep` lists 1,500 outputs
+/// `deep.p0`, `deep.p1`, …, every composite of the chain listing all of them too: 97,500
 /// claims, each resolved with at most two walks of at most 65 hops. The claimants nest, so the
 /// ports have a side, and `deep.p0 → sub.ud` loads with `y` warned.
 #[test]
 fn many_nested_claimants_of_many_ports_are_each_walked_at_most_twice() {
-    assert_linear([250, 1_000].map(|count| {
+    // The document grows twelvefold, so that a pass reading one key for each pair of ports shows.
+    assert_linear([125, 1_500].map(|count| {
         let ports: Vec<String> = (0..count).map(|index| format!("deep.p{index}")).collect();
         let port_refs: Vec<&str> = ports.iter().map(String::as_str).collect();
         let mut graph = root(&["sub"], &[], &["y"]);
