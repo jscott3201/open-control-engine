@@ -12,7 +12,7 @@
 
 use super::*;
 use crate::state_old_layout::snapshot_bytes::{TRAILER_BYTES, reseal};
-use oce_api::{RunSeed, inspect_blob};
+use oce_api::inspect_blob;
 
 /// What each word of a region holds, in the order of the block's state contract.
 const CLASSES: [(&str, &[&str]); 7] = [
@@ -60,7 +60,10 @@ const CLASSES: [(&str, &[&str]); 7] = [
 const MOVING_AVERAGE: &str = "CDL.Reals.MovingAverage";
 const CHECKPOINT_INTEGRAL: &str = "checkpoint integral";
 
-/// The runs whose captures are damaged. Each has its own restart test, or is a part of a sweep.
+/// The runs whose captures are damaged. Each has its own restart test, or is a part of a sweep, and
+/// is restarted there from a fresh load at every one of its points: so a fresh load covers every
+/// word that the test below finds noticed. A run whose restarts are children of a seed does not
+/// belong here.
 fn runs() -> Vec<Run> {
     let mut runs: Vec<Run> = scenarios(&AHU_0016)
         .into_iter()
@@ -83,7 +86,7 @@ fn runs() -> Vec<Run> {
 struct Subject {
     run: Run,
     a: Vec<Row>,
-    /// Children of one load restart the run; the restart tests load the document each time.
+    /// Children of one load restart the run; its own restart test loads the document each time.
     seed: RunSeed,
     /// The state words of the whole program.
     words: usize,

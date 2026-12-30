@@ -138,8 +138,8 @@ fn per_unit(shape: &Shape, n: usize, on: Peak) -> (u64, Vec<u64>) {
 
 /// Assert the slope and every peak a unit of `shape` at `n`, `2n` and `4n` are at most
 /// `ceiling` bytes, on the read's peak, or on the parse's for a shape the resolver refuses item
-/// by item.
-fn assert_per_unit(shape: &Shape, n: usize, ceiling: u64) {
+/// by item. Returns the peak a unit at each size.
+fn assert_per_unit(shape: &Shape, n: usize, ceiling: u64) -> Vec<u64> {
     let on = if shape.loads { Peak::Read } else { Peak::Parse };
     let (slope, each) = per_unit(shape, n, on);
     assert!(
@@ -147,6 +147,7 @@ fn assert_per_unit(shape: &Shape, n: usize, ceiling: u64) {
         "{}: {slope} bytes a unit from 1x to 4x, {each:?} at each, past {ceiling}",
         shape.name
     );
+    each
 }
 
 #[test]
@@ -505,77 +506,67 @@ fn a_key_no_field_models_costs_its_holder_a_member_and_no_map_node() {
     }
 }
 
-#[test]
-fn a_term_costs_the_read_its_box_and_no_map_node() {
-    // A node writing `unit`, `quantity` and `displayUnit`, each a boxed member of 56 bytes, as
-    // bare strings, as IRI nodes and as typed literals (28 bytes of text for the first two,
-    // 40 for a typed string including the required XML Schema datatype): a
-    // unit is one node. A term read as an IRI node or a typed literal with no other key holds no
-    // map for its other keys, so it costs a node what a bare string does; one map node of 632
-    // bytes kept for each term, three a node, fails both comparisons.
-    // [measured with equal 28-byte payloads: 1,737 to 1,747 bytes a node for each, a slope
-    // of 1,749; 2,311 to 2,322 before
-    // issue #875; with the map node kept, the form reviewed in GitHub #861, 4,200 to 4,216 for
-    // IRI nodes]
+/// The document of `n` nodes, each writing `unit`, `quantity` and `displayUnit` as `term`.
+fn nodes_with_terms(term: &str, n: usize) -> Vec<u8> {
+    let nodes: Vec<String> = (0..n)
+        .map(|i| {
+            format!(
+                r#"{{"@id":"urn:t{i}","S231:unit":{term},"S231:quantity":{term},"S231:displayUnit":{term}}}"#
+            )
+        })
+        .collect();
+    beside(&nodes.join(","))
+}
+
+/// `shape` costs a node what bare-string terms do.
+///
+/// A node writes `unit`, `quantity` and `displayUnit`, each a boxed member of 56 bytes, as
+/// bare strings, as IRI nodes or as typed literals (28 bytes of text for the first two,
+/// 40 for a typed string including the required XML Schema datatype): a
+/// unit is one node. A term read as an IRI node or a typed literal with no other key holds no
+/// map for its other keys, so it costs a node what a bare string does; one map node of 632
+/// bytes kept for each term, three a node, fails both comparisons.
+/// [measured with equal 28-byte payloads: 1,737 to 1,747 bytes a node for each, a slope
+/// of 1,749; 2,311 to 2,322 before
+/// issue #875; with the map node kept, the form reviewed in GitHub #861, 4,200 to 4,216 for
+/// IRI nodes]
+fn assert_a_term_costs_what_a_bare_string_does(shape: &Shape) {
     warm_up();
     let bare = Shape {
         name: "bare-string terms",
-        build: |n| {
-            let nodes: Vec<String> = (0..n)
-                .map(|i| {
-                    let term = r#""http://qudt.org/vocab/unit/K""#;
-                    format!(
-                        r#"{{"@id":"urn:t{i}","S231:unit":{term},"S231:quantity":{term},"S231:displayUnit":{term}}}"#
-                    )
-                })
-                .collect();
-            beside(&nodes.join(","))
-        },
+        build: |n| nodes_with_terms(r#""http://qudt.org/vocab/unit/K""#, n),
         loads: true,
     };
-    let iri = Shape {
+    let strings = assert_per_unit(&bare, 4_096, 1_800);
+    let each = assert_per_unit(shape, 4_096, 1_800);
+    for (term, string) in each.iter().zip(&strings) {
+        assert!(
+            *term <= string + 64,
+            "{}: {each:?} bytes a node against {strings:?} for bare strings",
+            shape.name
+        );
+    }
+}
+
+#[test]
+fn an_iri_node_term_costs_the_read_its_box_and_no_map_node() {
+    assert_a_term_costs_what_a_bare_string_does(&Shape {
         name: "IRI-node terms",
-        build: |n| {
-            let nodes: Vec<String> = (0..n)
-                .map(|i| {
-                    let term = r#"{"@id":"http://qudt.org/vocab/unit/K"}"#;
-                    format!(
-                        r#"{{"@id":"urn:t{i}","S231:unit":{term},"S231:quantity":{term},"S231:displayUnit":{term}}}"#
-                    )
-                })
-                .collect();
-            beside(&nodes.join(","))
-        },
+        build: |n| nodes_with_terms(r#"{"@id":"http://qudt.org/vocab/unit/K"}"#, n),
         loads: true,
-    };
-    let typed = Shape {
+    });
+}
+
+#[test]
+fn a_typed_literal_term_costs_the_read_its_box_and_no_map_node() {
+    assert_a_term_costs_what_a_bare_string_does(&Shape {
         name: "typed-literal terms",
         build: |n| {
-            let nodes: Vec<String> = (0..n)
-                .map(|i| {
-                    let term = r#"{"@value":"K","@type":"http://www.w3.org/2001/XMLSchema#string"}"#;
-                    format!(
-                        r#"{{"@id":"urn:t{i}","S231:unit":{term},"S231:quantity":{term},"S231:displayUnit":{term}}}"#
-                    )
-                })
-                .collect();
-            beside(&nodes.join(","))
+            let term = r#"{"@value":"K","@type":"http://www.w3.org/2001/XMLSchema#string"}"#;
+            nodes_with_terms(term, n)
         },
         loads: true,
-    };
-    assert_per_unit(&bare, 4_096, 1_800);
-    let (_, strings) = per_unit(&bare, 4_096, Peak::Read);
-    for shape in [&iri, &typed] {
-        assert_per_unit(shape, 4_096, 1_800);
-        let (_, each) = per_unit(shape, 4_096, Peak::Read);
-        for (term, string) in each.iter().zip(&strings) {
-            assert!(
-                *term <= string + 64,
-                "{}: {each:?} bytes a node against {strings:?} for bare strings",
-                shape.name
-            );
-        }
-    }
+    });
 }
 
 #[test]

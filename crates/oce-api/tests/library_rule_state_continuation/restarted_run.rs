@@ -27,11 +27,12 @@ impl Run {
         }
     }
 
-    /// Restart at every point and return Run A.
+    /// Restart at every point, each time into a freshly loaded rule, and return Run A.
     pub(super) fn assert_restarts(&self) -> Vec<Row> {
         let a = uninterrupted(&self.rule, &self.scenario);
         for point in &self.points {
-            assert_single_restart(&self.rule, &self.scenario, &a, Some(*point));
+            let fresh = || load(&self.rule);
+            assert_single_restart(fresh, &self.rule, &self.scenario, &a, Some(*point));
         }
         a
     }
