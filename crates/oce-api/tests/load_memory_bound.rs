@@ -21,7 +21,7 @@
 
 #![allow(clippy::print_stdout)] // What a test measured is the example the published row gives.
 
-use allocation_counter::{AllocationInfo, measure};
+use allocation_counter::measure;
 use oce_api::{Engine, ExecutionMode, OcError};
 use oce_cxf::{CxfError, ResolveOptions, import_cxf, parse_document};
 use oce_diag::{DiagCode, Diagnostic, DiagnosticList};
@@ -29,7 +29,6 @@ use oce_diag::{DiagCode, Diagnostic, DiagnosticList};
 use crate::cxf_node_cost::{assert_at_most, warm_up};
 
 mod documents;
-use documents::{Crossed, crossed};
 
 // ---- The budgets that the terms multiply, each as the code defines it.
 
@@ -266,6 +265,7 @@ const _: () = assert!(OVER_A_PROGRAM_BOUND_REFERENCE == READ_BOUND + HELD_BOUND_
 /// The arrays nested in the one expression of [`documents::nested_subscripts`] and
 /// [`documents::nested_comprehensions`].
 const EXPRESSION_DEPTH: usize = 16;
+const SMALL_DOCUMENT: u64 = 1_024;
 const SUBSCRIPTS_CEILING: u64 = 404_000_000;
 const COMPREHENSIONS_CEILING: u64 = 834_000_000;
 
@@ -273,19 +273,21 @@ const COMPREHENSIONS_CEILING: u64 = 834_000_000;
 const REFERENCES: usize = 535_000;
 const REFERENCES_CEILING: u64 = 516_000_000;
 
-/// The root inputs and the root outputs [`crossed`] connects, each to each.
+/// The root inputs and the root outputs of [`documents::crossed_roots`], connected each to each.
 const CROSSED: [usize; 2] = [245, 2_400];
 const CROSSED_CEILING: u64 = 645_000_000;
 
-/// The elements of one array, and the characters its parameter's name repeats in each.
+/// The elements of the array of [`documents::long_element_names`], and the characters of its
+/// parameter's name, which each element's name repeats.
 const NAMED_ELEMENTS: [usize; 2] = [140_000, 455];
 const NAMED_ELEMENTS_CEILING: u64 = 75_000_000;
 
-/// The root inputs that drive one nested input, and the root outputs it drives.
+/// The root inputs that drive the nested input of [`documents::fanned_boundary`], and the root
+/// outputs it drives.
 const FAN: usize = 254;
 const FAN_CEILING: u64 = 46_000_000;
 
-/// The references under one prefix, and the characters it stands for.
+/// The references of [`documents::long_prefix`], and the characters their prefix stands for.
 const EXPANDED: [usize; 2] = [120, 65_500];
 const EXPANDED_CEILING: u64 = 24_000_000;
 
@@ -294,19 +296,19 @@ const LONG_NAMES: [usize; 2] = [34, 40_000];
 const LONG_NAMES_CEILING: u64 = 44_000_000;
 
 /// The lists and the elements of [`documents::repeated_lists_beside_boxed_terms`], and the
-/// characters added to each parameter's name.
-const LISTS: [usize; 2] = [511, 2_049];
-const LISTS_NAME: usize = 58;
-const LISTS_CEILING: u64 = 224_000_000;
-const NAMED_LISTS_CEILING: u64 = 262_000_000;
+/// characters added to each parameter's name: the costliest of the counts and names tried.
+const LISTS: [usize; 2] = [1_024, 1_021];
+const LISTS_NAME: usize = 50;
+const LISTS_CEILING: u64 = 240_500_000;
+const NAMED_LISTS_CEILING: u64 = 291_000_000;
 
 /// The room that lists nested in each other may take while they are read: two and a half times
 /// 2^20 slots of 32 bytes, for each open list keeps the room it grew to.
 const LIST_SLOTS: u64 = 83_886_080;
 const _: () = assert!(LIST_SLOTS == 5 * oce_cxf::MAX_DOCUMENT_LIST_ELEMENTS as u64 / 2 * 32);
 
-/// Everything above that can be at its worst at one line of the reader, in one document: the
-/// inputs and outputs crossed in it. The heaviest read found.
+/// The root inputs and the root outputs crossed in [`documents::everything`], the heaviest read
+/// found: what can be at its worst at one line of the reader, in one document.
 const EVERYTHING_CROSSED: [usize; 2] = [215, 2_400];
 const EVERYTHING_CEILING: u64 = 1_470_000_000;
 
@@ -336,8 +338,8 @@ const _: () = assert!(CALENDARS_HELD_CEILING < HELD_BOUND);
 const _: () = assert!(CALENDARS_HELD_REFERENCE_CEILING < HELD_BOUND_REFERENCE);
 const _: () = assert!(OVER_A_PROGRAM_CEILING < OVER_A_PROGRAM_BOUND);
 
-/// Fail when `measured` is past what `document` may cost by the bound: 97 bytes for each of its
-/// bytes, and the `terms` whose budgets it fills.
+/// Print `measured`, and fail when it is past what `document` may cost by the bound: 97 bytes for
+/// each of its bytes, and the `terms` whose budgets it fills.
 fn assert_within_terms(what: &str, measured: u64, document: &[u8], terms: &[u64]) {
     let share = BYTES_A_DOCUMENT_BYTE * document.len() as u64 + terms.iter().sum::<u64>();
     println!("measured: {what}: {measured} of {share}, its terms");
@@ -347,30 +349,57 @@ fn assert_within_terms(what: &str, measured: u64, document: &[u8], terms: &[u64]
     );
 }
 
-/// The read's peak for `document`, and whether it read it.
-fn read(document: &[u8]) -> (u64, Result<(), CxfError>) {
-    let mut result = None;
+/// Read `document`, which is refused for `refused` among others or else reads, and hold the peak
+/// to `ceiling` and to its `terms`.
+fn assert_read(
+    what: &str,
+    document: &[u8],
+    refused: Option<DiagCode>,
+    ceiling: u64,
+    terms: &[u64],
+) {
+    warm_up();
+    let mut outcome = None;
     let info = measure(|| {
-        result = Some(import_cxf(document, &ResolveOptions::default()).map(|_| ()));
+        outcome = Some(import_cxf(document, &ResolveOptions::default()).map(|_| ()));
     });
-    (info.bytes_max, result.expect("ran"))
+    match (outcome.expect("ran"), refused) {
+        (Ok(()), None) => {}
+        (Err(CxfError::Validation { diagnostics, .. }), Some(code)) => {
+            assert!(diagnostics.iter().any(|found| found.code == code), "{code}");
+        }
+        (outcome, _) => panic!("{what}: {outcome:?}"),
+    }
+    assert_at_most(what, info.bytes_max, ceiling);
+    assert_within_terms(what, info.bytes_max, document, terms);
 }
 
-/// The peak of a read that ends in a refusal for `code`, among others.
-fn refused_read(document: &[u8], code: DiagCode) -> u64 {
-    let (peak, outcome) = read(document);
-    let Err(CxfError::Validation { diagnostics, .. }) = outcome else {
-        panic!("refused after its parse: {outcome:?}");
-    };
-    assert!(diagnostics.iter().any(|found| found.code == code), "{code}");
-    peak
-}
-
-/// The peak of a read that succeeds.
-fn accepted_read(document: &[u8]) -> u64 {
-    let (peak, outcome) = read(document);
-    outcome.expect("the document reads");
-    peak
+/// Load [`documents::calendars`] in `mode`, and hold the load, the program and the model it
+/// returns to their ceilings, and the program to its terms with `state` words.
+fn assert_calendars(
+    mode: ExecutionMode,
+    [load_ceiling, held_ceiling]: [u64; 2],
+    state: u64,
+) -> Loaded {
+    let document = documents::calendars();
+    let loaded = load(&document, mode);
+    assert_at_most("calendars, loaded", loaded.peak, load_ceiling);
+    assert_at_most("calendars, held", loaded.held, held_ceiling);
+    assert_at_most("calendars, returned", loaded.model, LOADED_MODEL_CEILING);
+    let records = records_of(&loaded.engine, &document);
+    assert_within_terms(
+        "calendars, held",
+        loaded.held,
+        &[],
+        &[
+            records,
+            HELD_TEXT,
+            HELD_DECLARATIONS,
+            HELD_CONSTRUCTED,
+            state,
+        ],
+    );
+    loaded
 }
 
 /// A load that succeeds.
@@ -385,11 +414,12 @@ struct Loaded {
 
 /// Load `document` into an engine that holds no program.
 fn load(document: &[u8], mode: ExecutionMode) -> Loaded {
+    warm_up();
     let mut engine = Engine::with_execution_mode(mode);
     let mut returned = None;
     let load = measure(|| returned = Some(engine.load_cxf(document).expect("the document loads")));
     let dropped = measure(|| drop(returned.take()));
-    let model = freed(&dropped);
+    let model = u64::try_from(-dropped.bytes_current).expect("freed");
     Loaded {
         engine,
         peak: load.bytes_max,
@@ -398,9 +428,39 @@ fn load(document: &[u8], mode: ExecutionMode) -> Loaded {
     }
 }
 
-/// What a call gave back.
-fn freed(info: &AllocationInfo) -> u64 {
-    u64::try_from(-info.bytes_current).expect("freed")
+/// What a refused load of `document` peaks at, above what `engine` holds.
+fn refused_load(engine: &mut Engine, document: &[u8]) -> u64 {
+    let mut outcome = None;
+    let info = measure(|| outcome = Some(engine.load_cxf(document).map(|_| ())));
+    let outcome = outcome.expect("ran");
+    assert!(matches!(outcome, Err(OcError::Cxf { .. })), "{outcome:?}");
+    info.bytes_max
+}
+
+/// What the parse of `document` peaks at.
+fn parse_peak(document: &[u8]) -> u64 {
+    warm_up();
+    let mut parsed = None;
+    let info = measure(|| parsed = Some(parse_document(document).expect("parses")));
+    drop(parsed);
+    info.bytes_max
+}
+
+/// What a list of as many findings as the text budget holds peaks at. Each is the shortest message
+/// the resolver raises about a node, and the subject that costs most a byte: three characters and
+/// one that is shown as an escape.
+fn findings_peak() -> u64 {
+    let mut list = DiagnosticList::with_displayed_subjects();
+    let info = measure(|| {
+        (0..TEXT_BUDGET / 34).for_each(|_| {
+            list.push(
+                Diagnostic::error(DiagCode::UnresolvedReference, "boundary node not found")
+                    .with_subject(r"a:b\u{0007}"),
+            );
+        });
+    });
+    assert!(!list.has_ended(), "the text budget holds them");
+    info.bytes_max
 }
 
 /// What a program of `document` may hold in records, by its canonical encoding and its nodes.
@@ -424,191 +484,149 @@ fn the_terms_follow_from_the_budgets() {
 
 #[test]
 fn the_arrays_of_one_expression_stay_within_their_term() {
-    warm_up();
-    let subscripts = documents::nested_subscripts();
-    let peak = accepted_read(&subscripts);
-    assert_at_most("nested subscripts, read", peak, SUBSCRIPTS_CEILING);
-    assert_within_terms("nested subscripts", peak, &subscripts, &[EXPRESSION]);
-
-    let comprehensions = documents::nested_comprehensions();
-    let peak = refused_read(&comprehensions, DiagCode::GroundingFailed);
     assert_at_most(
-        "nested comprehensions, refused",
-        peak,
-        COMPREHENSIONS_CEILING,
+        "nested subscripts, their document",
+        documents::nested_subscripts().len() as u64,
+        SMALL_DOCUMENT,
     );
-    assert_within_terms(
+    assert_read(
+        "nested subscripts",
+        &documents::nested_subscripts(),
+        None,
+        SUBSCRIPTS_CEILING,
+        &[EXPRESSION],
+    );
+    assert_at_most(
+        "nested comprehensions, their document",
+        documents::nested_comprehensions().len() as u64,
+        SMALL_DOCUMENT,
+    );
+    assert_read(
         "nested comprehensions",
-        peak,
-        &comprehensions,
+        &documents::nested_comprehensions(),
+        Some(DiagCode::GroundingFailed),
+        COMPREHENSIONS_CEILING,
         &[EXPRESSION],
     );
 }
 
 #[test]
 fn references_beside_a_nested_port_stay_within_their_term() {
-    warm_up();
-    let document = documents::references_beside_a_nested_port(REFERENCES);
-    let peak = refused_read(&document, DiagCode::UnresolvedReference);
-    assert_at_most(
-        "references beside a nested port, refused",
-        peak,
+    assert_read(
+        "references beside a nested port",
+        &documents::references_beside_a_nested_port(),
+        Some(DiagCode::UnresolvedReference),
         REFERENCES_CEILING,
+        &[],
     );
-    assert_within_terms("references beside a nested port", peak, &document, &[]);
 }
 
 #[test]
 fn edges_from_root_inputs_to_root_outputs_stay_within_their_term() {
-    warm_up();
-    let [inputs, outputs] = CROSSED;
-    let document = crossed(Crossed {
-        inputs,
-        outputs,
-        ..Crossed::default()
-    });
-    let peak = refused_read(&document, DiagCode::SingleAssignment);
-    assert_at_most("crossed roots, refused", peak, CROSSED_CEILING);
-    assert_within_terms("crossed roots", peak, &document, &[]);
+    assert_read(
+        "crossed roots",
+        &documents::crossed_roots(),
+        Some(DiagCode::SingleAssignment),
+        CROSSED_CEILING,
+        &[],
+    );
 }
 
 #[test]
 fn text_that_the_document_does_not_write_stays_within_its_terms() {
-    warm_up();
-    let small = Crossed {
-        inputs: 1,
-        outputs: 1,
-        ..Crossed::default()
-    };
-    let [elements, name] = NAMED_ELEMENTS;
-    let named = crossed(Crossed {
-        elements,
-        name,
-        ..small
-    });
-    let peak = refused_read(&named, DiagCode::SingleAssignment);
-    assert_at_most("long element names, refused", peak, NAMED_ELEMENTS_CEILING);
-    assert_within_terms("long element names", peak, &named, &[ELEMENT_NAMES]);
-
-    let [expanded, prefix] = EXPANDED;
-    let prefixed = crossed(Crossed {
-        expanded,
-        prefix,
-        ..small
-    });
-    let peak = refused_read(&prefixed, DiagCode::SingleAssignment);
-    assert_at_most("a long prefix, refused", peak, EXPANDED_CEILING);
-    assert_within_terms("a long prefix", peak, &prefixed, &[EXPANDED_IDENTIFIERS]);
-
-    let fanned = crossed(Crossed { fan: FAN, ..small });
-    let peak = refused_read(&fanned, DiagCode::SingleAssignment);
-    assert_at_most("a boundary fanned out, refused", peak, FAN_CEILING);
-    assert_within_terms("a boundary fanned out", peak, &fanned, &[BOUNDARY_FAN_OUT]);
+    assert_read(
+        "long element names",
+        &documents::long_element_names(),
+        Some(DiagCode::SingleAssignment),
+        NAMED_ELEMENTS_CEILING,
+        &[ELEMENT_NAMES],
+    );
+    assert_read(
+        "a long prefix",
+        &documents::long_prefix(),
+        Some(DiagCode::SingleAssignment),
+        EXPANDED_CEILING,
+        &[EXPANDED_IDENTIFIERS],
+    );
+    assert_read(
+        "a boundary fanned out",
+        &documents::fanned_boundary(),
+        Some(DiagCode::SingleAssignment),
+        FAN_CEILING,
+        &[BOUNDARY_FAN_OUT],
+    );
 }
 
 #[test]
 fn long_names_stay_within_their_terms_read_and_loaded() {
-    warm_up();
-    let [blocks, prefix] = LONG_NAMES;
-    let document = documents::long_named_blocks(blocks, prefix);
-    let peak = accepted_read(&document);
-    assert_at_most("long block names, read", peak, LONG_NAMES_CEILING);
-    assert_within_terms(
-        "long block names, read",
-        peak,
+    let document = documents::long_named_blocks();
+    assert_read(
+        "long block names",
         &document,
+        None,
+        LONG_NAMES_CEILING,
         &[EXPANDED_IDENTIFIERS, INSTANCE_PATHS],
     );
+    // The program holds three copies of the instance paths and of what the prefix adds.
     let loaded = load(&document, ExecutionMode::Checked);
-    let records = records_of(&loaded.engine, &document);
-    // Three copies of the instance paths and of what the prefix adds.
     assert_within_terms(
         "long block names, held",
         loaded.held,
         &document,
-        &[records, 2 * INSTANCE_PATHS],
+        &[records_of(&loaded.engine, &document), 2 * INSTANCE_PATHS],
     );
 }
 
 #[test]
 fn findings_stay_within_their_term() {
-    // The shortest message the resolver raises about a node, and the subject that costs most a
-    // byte: three characters and one that is shown as an escape. The reader's own tables of shown
-    // subjects come on top of the list; the term has 134 bytes a finding for them.
-    let mut list = DiagnosticList::with_displayed_subjects();
-    let info = measure(|| {
-        (0..TEXT_BUDGET / 34).for_each(|_| {
-            list.push(
-                Diagnostic::error(DiagCode::UnresolvedReference, "boundary node not found")
-                    .with_subject(r"a:b\u{0007}"),
-            );
-        });
-    });
-    assert!(!list.has_ended(), "the text budget holds them");
+    // The reader's own tables of shown subjects come on top of the list; the term has 134 bytes a
+    // finding for them.
     assert_within_terms(
         "findings",
-        info.bytes_max,
+        findings_peak(),
         &[],
         &[DIAGNOSTICS - TEXT_BUDGET / 34 * 134],
     );
 }
 
 #[test]
-fn lists_just_past_a_doubling_stay_within_their_terms() {
-    warm_up();
-    let [lists, elements] = LISTS;
-    let document = documents::repeated_lists_beside_boxed_terms(lists, elements, 0);
-    let peak = refused_read(&document, DiagCode::ResourceLimitExceeded);
-    assert_at_most("lists past a doubling, refused", peak, LISTS_CEILING);
-    assert_within_terms("lists past a doubling", peak, &document, &[]);
+fn lists_that_are_listed_twice_stay_within_their_terms() {
+    assert_read(
+        "lists listed twice",
+        &documents::repeated_lists_beside_boxed_terms(0),
+        Some(DiagCode::ResourceLimitExceeded),
+        LISTS_CEILING,
+        &[],
+    );
 }
 
 #[test]
 fn lists_with_long_element_names_stay_within_their_terms() {
-    warm_up();
-    let [lists, elements] = LISTS;
-    let document = documents::repeated_lists_beside_boxed_terms(lists, elements, LISTS_NAME);
-    let peak = refused_read(&document, DiagCode::ResourceLimitExceeded);
-    assert_at_most("lists with long names, refused", peak, NAMED_LISTS_CEILING);
-    assert_within_terms("lists with long names", peak, &document, &[ELEMENT_NAMES]);
+    assert_read(
+        "lists with long names",
+        &documents::repeated_lists_beside_boxed_terms(LISTS_NAME),
+        Some(DiagCode::ResourceLimitExceeded),
+        NAMED_LISTS_CEILING,
+        &[ELEMENT_NAMES],
+    );
 }
 
 #[test]
 fn nested_lists_take_the_room_of_their_slots() {
-    warm_up();
-    let document = documents::nested_lists();
-    let mut parsed = None;
-    let info = measure(|| parsed = Some(parse_document(&document).expect("parses")));
-    assert_at_most("nested lists, parsed", info.bytes_max, LIST_SLOTS);
-}
-
-/// The heaviest read found.
-fn everything() -> Vec<u8> {
-    let [inputs, outputs] = EVERYTHING_CROSSED;
-    let [elements, name] = NAMED_ELEMENTS;
-    let [expanded, prefix] = EXPANDED;
-    crossed(Crossed {
-        inputs,
-        outputs,
-        expression: true,
-        elements,
-        name,
-        fan: FAN,
-        expanded,
-        prefix,
-    })
+    assert_at_most(
+        "nested lists, parsed",
+        parse_peak(&documents::nested_lists()),
+        LIST_SLOTS,
+    );
 }
 
 #[test]
 fn the_terms_that_meet_at_one_line_stay_within_the_bound() {
-    warm_up();
-    let document = everything();
-    let peak = refused_read(&document, DiagCode::SingleAssignment);
-    assert_at_most("every term at once, refused", peak, EVERYTHING_CEILING);
-    assert_within_terms(
+    assert_read(
         "every term at once",
-        peak,
-        &document,
+        &documents::everything(),
+        Some(DiagCode::SingleAssignment),
+        EVERYTHING_CEILING,
         &[
             EXPRESSION,
             ELEMENT_NAMES,
@@ -620,69 +638,27 @@ fn the_terms_that_meet_at_one_line_stay_within_the_bound() {
 
 #[test]
 fn a_program_and_the_load_over_it_stay_within_their_bounds() {
-    warm_up();
-    let document = documents::calendars();
-    let mut loaded = load(&document, ExecutionMode::Checked);
-    assert_at_most("calendars, loaded", loaded.peak, CALENDARS_CEILING);
-    assert_at_most("calendars, held", loaded.held, CALENDARS_HELD_CEILING);
-    assert_at_most(
-        "calendars, the returned model",
-        loaded.model,
-        LOADED_MODEL_CEILING,
+    let mut loaded = assert_calendars(
+        ExecutionMode::Checked,
+        [CALENDARS_CEILING, CALENDARS_HELD_CEILING],
+        HELD_STATE,
     );
-    let records = records_of(&loaded.engine, &document);
-    assert_within_terms(
-        "calendars, held",
-        loaded.held,
-        &[],
-        &[
-            records,
-            HELD_TEXT,
-            HELD_DECLARATIONS,
-            HELD_CONSTRUCTED,
-            HELD_STATE,
-        ],
-    );
-
     // A document that is refused costs its read, and the engine keeps its program through it.
-    let over = everything();
-    let mut refused = None;
-    let info = measure(|| refused = Some(loaded.engine.load_cxf(&over).map(|_| ())));
-    let outcome = refused.expect("ran");
-    assert!(matches!(outcome, Err(OcError::Cxf { .. })), "{outcome:?}");
     assert_at_most(
         "every term at once over calendars, in all",
-        loaded.held + info.bytes_max,
+        loaded.held + refused_load(&mut loaded.engine, &documents::everything()),
         OVER_A_PROGRAM_CEILING,
     );
 }
 
 #[test]
 fn a_program_in_reference_execution_stays_within_its_bound() {
-    warm_up();
-    let document = documents::calendars();
-    let loaded = load(&document, ExecutionMode::Reference);
-    assert_at_most(
-        "calendars, loaded in Reference",
-        loaded.peak,
-        CALENDARS_REFERENCE_CEILING,
-    );
-    assert_at_most(
-        "calendars, held in Reference",
-        loaded.held,
-        CALENDARS_HELD_REFERENCE_CEILING,
-    );
-    let records = records_of(&loaded.engine, &document);
-    assert_within_terms(
-        "calendars, held in Reference",
-        loaded.held,
-        &[],
-        &[
-            records,
-            HELD_TEXT,
-            HELD_DECLARATIONS,
-            HELD_CONSTRUCTED,
-            HELD_STATE_REFERENCE,
+    assert_calendars(
+        ExecutionMode::Reference,
+        [
+            CALENDARS_REFERENCE_CEILING,
+            CALENDARS_HELD_REFERENCE_CEILING,
         ],
+        HELD_STATE_REFERENCE,
     );
 }

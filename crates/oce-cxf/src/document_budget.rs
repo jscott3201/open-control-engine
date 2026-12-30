@@ -81,9 +81,11 @@ pub const MAX_DOCUMENT_NODES: usize = 1 << 16;
 /// nested in a `value`, `min`, `max` or `nominal` array, at any depth. Each element is held in a
 /// slot of its own (a [`CxfValue`](crate::dto::CxfValue) of 32 bytes, 72 before issue #864, a
 /// reference of 32, 48 before issue #875, a string of 24), and a list grows by doubling and is
-/// then shrunk to its length, which holds the old room and the new at once: so the lists cost a
-/// read at most room for 2 × 2^20 slots of 32 bytes, 67,108,864 (64 MiB), while the largest is
-/// shrunk, and hold at most 2^20 slots once read.
+/// then shrunk to its length, which holds the old room and the new at once: so lists that are not
+/// nested cost a read at most room for 2 × 2^20 slots of 32 bytes, 67,108,864 (64 MiB), while the
+/// largest is shrunk. A list nested in a value's is read while each list around it keeps the room
+/// it grew to, so nested lists cost at most room for 2.5 × 2^20 slots, 83,886,080 (issue #1502).
+/// Once read, all hold at most 2^20 slots.
 /// The resolver already refused a document whose array parameters expand past the same number of
 /// elements, but only after the parse had built every list; a list the resolver does not expand (on
 /// a `min`, on a node nothing lists) was bounded by nothing but the admission. One count covers

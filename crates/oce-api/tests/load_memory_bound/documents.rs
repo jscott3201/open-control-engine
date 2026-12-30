@@ -11,7 +11,10 @@
 use oce_api::MAX_CXF_BYTES;
 use oce_cxf::{MAX_DOCUMENT_LIST_ELEMENTS, MAX_DOCUMENT_NODES};
 
-use super::{CALENDARS, DRIVEN, EXPRESSION_DEPTH, REPLICATED, WINDOW};
+use super::{
+    CALENDARS, CROSSED, DRIVEN, EVERYTHING_CROSSED, EXPANDED, EXPRESSION_DEPTH, FAN, LISTS,
+    LONG_NAMES, NAMED_ELEMENTS, REFERENCES, REPLICATED, WINDOW,
+};
 
 const CDL: &str = "http://example.org#Buildings.Controls.OBC.CDL";
 const REAL: &str = r#""S231:isOfDataType":{"@id":"S231:Real"}"#;
@@ -116,10 +119,10 @@ fn comprehension() -> String {
     expression
 }
 
-/// `count` references to identifiers that name no node, all on the typed input of one nested
+/// [`REFERENCES`] to identifiers that name no node, all on the typed input of one nested
 /// composite: with a single typed nested port, each endpoint of the document gets a record.
-pub(super) fn references_beside_a_nested_port(count: usize) -> Vec<u8> {
-    let targets: Vec<String> = short_iris().take(count).collect();
+pub(super) fn references_beside_a_nested_port() -> Vec<u8> {
+    let targets: Vec<String> = short_iris().take(REFERENCES).collect();
     let mut nodes = vec![
         r#"{"@id":"u:M","@type":"S231:Block","S231:containsBlock":{"@id":"u:c"}}"#.to_owned(),
         r#"{"@id":"u:c","@type":"S231:Block","S231:containsBlock":{"@id":"u:b"},"S231:hasInput":{"@id":"u:c.u"}}"#.to_owned(),
@@ -133,29 +136,95 @@ pub(super) fn references_beside_a_nested_port(count: usize) -> Vec<u8> {
 }
 
 /// What [`crossed`] writes beside its edges.
-#[derive(Clone, Copy, Default)]
-pub(super) struct Crossed {
+struct Crossed {
     /// Root inputs, each connected to every one of the root outputs: `inputs × outputs` edges of
     /// 14 bytes, each of which becomes a pass-through block and two connectors before the
     /// document is refused for its multiply driven outputs.
-    pub(super) inputs: usize,
-    pub(super) outputs: usize,
+    inputs: usize,
+    outputs: usize,
     /// [`nested_comprehensions`]' expression, as the `min` of the output read last.
-    pub(super) expression: bool,
+    expression: bool,
     /// The elements of a written array, and the characters of its parameter's name, which each
     /// element's own name repeats.
-    pub(super) elements: usize,
-    pub(super) name: usize,
+    elements: usize,
+    name: usize,
     /// Root inputs of one nested composite's input, which drives as many root outputs: `fan²`
     /// pairs that the document does not write.
-    pub(super) fan: usize,
+    fan: usize,
     /// References under a prefix, and the characters the `@context` binds it to.
-    pub(super) expanded: usize,
-    pub(super) prefix: usize,
+    expanded: usize,
+    prefix: usize,
+}
+
+/// One root input connected to one root output, for the documents that fill another budget.
+const ONE_PAIR: Crossed = Crossed {
+    inputs: 1,
+    outputs: 1,
+    expression: false,
+    elements: 0,
+    name: 0,
+    fan: 0,
+    expanded: 0,
+    prefix: 0,
+};
+
+/// 8 MiB of edges from root inputs to root outputs.
+pub(super) fn crossed_roots() -> Vec<u8> {
+    let [inputs, outputs] = CROSSED;
+    crossed(Crossed {
+        inputs,
+        outputs,
+        ..ONE_PAIR
+    })
+}
+
+/// One array whose elements' names fill their budget.
+pub(super) fn long_element_names() -> Vec<u8> {
+    let [elements, name] = NAMED_ELEMENTS;
+    crossed(Crossed {
+        elements,
+        name,
+        ..ONE_PAIR
+    })
+}
+
+/// References that a prefix of the `@context` fills its budget with.
+pub(super) fn long_prefix() -> Vec<u8> {
+    let [expanded, prefix] = EXPANDED;
+    crossed(Crossed {
+        expanded,
+        prefix,
+        ..ONE_PAIR
+    })
+}
+
+/// A nested input whose drivers and targets fill the budget of a boundary's pairs.
+pub(super) fn fanned_boundary() -> Vec<u8> {
+    crossed(Crossed {
+        fan: FAN,
+        ..ONE_PAIR
+    })
+}
+
+/// All of these in one document, which is the heaviest read found.
+pub(super) fn everything() -> Vec<u8> {
+    let [inputs, outputs] = EVERYTHING_CROSSED;
+    let [elements, name] = NAMED_ELEMENTS;
+    let [expanded, prefix] = EXPANDED;
+    crossed(Crossed {
+        inputs,
+        outputs,
+        expression: true,
+        elements,
+        name,
+        fan: FAN,
+        expanded,
+        prefix,
+    })
 }
 
 /// Root inputs crossed with root outputs, beside whatever else `parts` asks for.
-pub(super) fn crossed(parts: Crossed) -> Vec<u8> {
+fn crossed(parts: Crossed) -> Vec<u8> {
     let mut iris =
         short_iris().filter(|iri| iri.len() == 3 && !iri.starts_with(['u', 'S', 'c', 'L']));
     let inputs: Vec<String> = iris.by_ref().take(parts.inputs).collect();
@@ -238,15 +307,12 @@ pub(super) fn crossed(parts: Crossed) -> Vec<u8> {
     document(&bound, &nodes)
 }
 
-/// `lists` arrays of `elements` written `"0"`, which one `Constant` lists twice, so that the second
-/// listing is refused after the first was resolved. Each parameter's name is `name` characters
+/// [`LISTS`] of `"0"`, which one `Constant` lists twice, so that the second listing is refused
+/// after the first was resolved. Each parameter's name is `name` characters
 /// longer than it needs. The node budget is filled with nodes that hold a key no field models and
 /// as many boxed terms as 8 MiB leave room for.
-pub(super) fn repeated_lists_beside_boxed_terms(
-    lists: usize,
-    elements: usize,
-    name: usize,
-) -> Vec<u8> {
+pub(super) fn repeated_lists_beside_boxed_terms(name: usize) -> Vec<u8> {
+    let [lists, elements] = LISTS;
     let pad = "p".repeat(name);
     let mut listed: Vec<String> = (0..lists).map(|i| format!("u:{pad}q{i}")).collect();
     let values = vec![r#""0""#; elements].join(",");
@@ -310,9 +376,10 @@ pub(super) fn nested_lists() -> Vec<u8> {
     document(&[], &[format!(r#"{{"@id":"u:x","S231:value":{value}}}"#)])
 }
 
-/// `count` blocks under a prefix of `prefix` characters, each of six derived outputs whose names
-/// repeat the block's: text that the document does not write.
-pub(super) fn long_named_blocks(count: usize, prefix: usize) -> Vec<u8> {
+/// Blocks under a long prefix, each of six derived outputs whose names repeat the block's: text
+/// that the document does not write.
+pub(super) fn long_named_blocks() -> Vec<u8> {
+    let [count, prefix] = LONG_NAMES;
     let ids: Vec<String> = (0..count).map(|i| format!("L:{i}")).collect();
     let mut nodes = vec![
         format!(

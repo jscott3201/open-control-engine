@@ -37,7 +37,8 @@ const MODEL_NODES: usize = 23;
 // `docs` job of every pull request, reads the constants and each call of `assert_at_most`, and
 // holds the page to them: write each as a plain number, compare a measured figure through
 // `assert_at_most` alone, pass it the bare constant, and measure in the call itself. No figure is
-// a maximum: each is what one named document costs. `cargo nextest run -p oce-api --test
+// a maximum: each is what one named document costs. `load_memory_bound.rs` has the bound for every
+// document and the heaviest ones found. `cargo nextest run -p oce-api --test
 // facade_allocation_census --success-output final -E 'test(cxf_node_cost::)'` prints every
 // measured figure, which the page gives as dated examples.
 
@@ -120,7 +121,7 @@ const WIDE_GAIN: [usize; 2] = [4, 29_900];
 const WIDE_GAIN_BLOCKS: usize = 11_850;
 
 /// The load's peak for [`wide_gain`].
-const WIDE_GAIN_CEILING: u64 = 296_000_000;
+const WIDE_GAIN_CEILING: u64 = 276_000_000;
 
 /// What the refusal of a document past the budget costs where the count fills no buffer.
 const REFUSAL_CEILING: u64 = 1_024;
@@ -673,9 +674,8 @@ fn a_document_of_the_budget_loads_and_one_node_more_is_refused_before_any_is_bui
 }
 
 // What whole documents cost that fill other budgets beside the nodes. They are examples and no
-// maximum: the searches over generated documents (issue #1471) saw 214,081,621 bytes for a read, of
-// `repeated_lists` with more text on its other nodes, and 292,943,618 for a load that succeeds,
-// `wide_gain`'s. A test measures a read or a load, not both, for these take a debug build seconds.
+// maximum: `load_memory_bound.rs` has documents that cost far more, and the bound (issue #1502). A
+// test measures a read or a load, not both, for these take a debug build seconds.
 
 #[test]
 fn the_read_of_boxed_members_at_the_budget_stays_under_its_ceiling() {
@@ -711,7 +711,8 @@ fn a_read_that_the_resolver_refuses_stays_under_its_ceiling() {
 #[test]
 fn the_load_of_a_model_that_outweighs_its_document_stays_under_its_ceiling() {
     // The run state twice (the live arena and the checked frame's), the labels, the matrix and a
-    // connector for each input.
+    // connector for each input. [292,943,618 before issue #1502, while the parameter table grew by
+    // doubling]
     warm_up();
     assert_at_most(
         "a wide gain, loaded",

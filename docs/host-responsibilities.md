@@ -2376,8 +2376,8 @@ prefix the context binds nowhere is an absolute IRI of that scheme, and compares
 | --- | --- | --- | --- |
 | Serialized CXF at both facade load entry points | 8 MiB (8,388,608 bytes) by default; hosts may configure a smaller limit | `crates/oce-api/src/admission.rs` | `OcError::CxfTooLarge { actual_bytes, limit_bytes }` before JSON deserialization or engine mutation |
 | Nodes of one document's `@graph` (`oce_cxf::import_cxf`, so both facade load entry points) | 65,536 (`oce_cxf::MAX_DOCUMENT_NODES`, issue #808). Counted before the document is parsed, by the pass that counts the two budgets below too and builds nothing the reader holds; only the first top-level `@graph` counts, since the parse refuses a second one as a duplicate key before reading it. A node is held whole whatever it writes, 496 bytes (672 until issue #875 made the keys no field models a pointer on a node and on each reference and boxed four strings most nodes do not write; 1,120 until issue #808 boxed its seven value and term members), and the parse's node array grows by doubling, so a read's nodes cost it at most (2^15 + 2^16) × 496 bytes, 48,758,784, while it grows. What whole documents cost at named node counts, and what a refusal costs, is in [What the nodes of a document cost](#what-the-nodes-of-a-document-cost). The read holds that one copy: `@context` expansion and lowering work on it in place, where each made a clone of the whole document before issue #808. No tracked or `open-control-library` document lists more than 1,082 nodes (`cooling_only_controller.jsonld`; the library's largest lists 114). Every tracked document of 200 nodes or more spends 353 to 684 bytes of document a node, and every other one but a six-node fixture at least 140, so an 8 MiB document as dense as any of them lists at most about 59,500 nodes: the budget binds only a document whose nodes average under 128 bytes. Without it, 8 MiB of `{}`, 2.8 million nodes, would peak at about 3.1 GB, and at about 7.8 GB before issue #808 (computed, not run) | `crates/oce-cxf/src/document_budget.rs` | `resource-limit-exceeded` error with no subject, before the document is parsed (`CxfError::Validation`; `OcError::Cxf` from the facade, at the `Import` stage), for the first of the three budgets the document crosses. A refused document costs the pass and the one diagnostic, and more where the document holds a long escaped text, a long number or deep nesting ([the figures](#what-the-nodes-of-a-document-cost)). **The order with the parse's refusals** (issue #847): where the pass skips a value (an `@id`, a modeled scalar, a reference's `@id`, a typed literal's `@value` and `@type`, an element of a `@type` or `label` list) it checks JSON syntax alone (serde_json's `ignore_value`), reading past invalid UTF-8 in a string, a lone-surrogate `\u` escape, a number out of range and nesting deeper than the parse's 127 levels, all of which only the parse refuses; where it looks inside a value (a value held as plain JSON, a value's list, a node, the `@context`), it reads it as the parse does, so such a token ends the count exactly where it ends the parse, which refuses the document having built only what was counted. A document is refused for a budget when it crosses one before any of those and before any syntax error, whatever comes after. Until issue #847 the count skipped every element by syntax alone |
-| Elements of the lists one document writes in modeled properties: `@type`, `S231:label`, the seven edges, `S231:value`, `min`, `max` and `nominal`, and every list nested in a value's (`oce_cxf::import_cxf`, so both facade load entry points) | 1,048,576 in all (`oce_cxf::MAX_DOCUMENT_LIST_ELEMENTS`, issue #847), the number of the resolver's array element budget (the array rows below), counted by the node budget's pass before the parse. A year of 15-minute multi-column `TimeTable` data is 140,000 to 320,000 elements. Each element is held in a slot of its own (32 bytes for a value, 72 before issue #864 boxed the typed literal; 32 for a reference, 48 before issue #875; 24 for a string), and a list grows by doubling and is then shrunk to its length, which holds the old room and the new at once, so the lists cost a read at most room for 2 × 2^20 slots of 32 bytes, 67,108,864 (measured: 67,127,732 to read a list of zeros at the budget, which loads; 151,020,239 with 72-byte values). Per element, measured at 16,385 to 65,537 elements, where a list of 2^k + 1 costs the most: 95 bytes for a value list of zeros (215 with 72-byte values, and 256 before issue #847, when the parse buffered the list as serde's `Content` and rebuilt it, so 2^20 zeros alone, a 2 MiB document, read at about 268 MB), 63 for lists nested in a value's list (143), 100 for references (148 with a 48-byte reference, 428 before issue #847) and 72 for `@type` strings on the parse; for each of these shapes the facade's load peaks no more than 64 KiB above the reader's (asserted beside each in `cxf_value_content_cost.rs`). One count covers every list, so a document's reference lists leave an array written out less room. No tracked or `open-control-library` document writes more than 1,350 such elements (the library's largest 168), nor a value list longer than 8 | `crates/oce-cxf/src/document_budget.rs` | as for the node budget, with its own message; a refusal costs at most 1 KiB to read or to load, and more where the document holds a long escaped text, a long number or deep nesting ([the figures](#what-the-nodes-of-a-document-cost)) |
-| Values one document holds as plain JSON (as canonical text, `oce_cxf::JsonText`, since issue #875; as `serde_json::Value` before): each member of its `@context`, the value of each key no field models (on the document, a node, a reference or a typed literal), a term's extra keys and a term of no modeled shape, each with every value inside it (`oce_cxf::import_cxf`) | 65,536 (`oce_cxf::MAX_DOCUMENT_JSON_VALUES`, issue #847), counted by the same pass. Each is held as the text `serde_json` writes for it, built token by token with no parsed value, and the keys no field models as a list of members, 32 bytes each, a pointer away from their holder (issue #875; a non-empty object was a `BTreeMap` leaf of 632 bytes whatever it held, and an empty map 24 bytes on every holder). The text is the same bytes the parsed value wrote, so a document round-trips and exports as before. Measured per value, with what the same shape cost before issue #875: 9 to 14 bytes for maps nested 100 deep, in one node or one a node (626 to 643); 4 to 6 for `{"":0}` objects (332); 3 to 6 for lists inside objects (134); 2 to 5 for a list of zeros (92 to 95); 48 to 50 for a reference with an extra key (656 to 658); 55 to 71 for the members of one object and 132 to 137 for keys on one node, each while its key list grows by doubling during the parse; a node with one such key costs 58 bytes more than one without; and 836,159 bytes for nested maps that fill the budget, a 331 KB document, which loads (41.0 MB). Before issue #847, such an object was also held as serde's buffered copy until its node ended, and nothing counted them: nested maps cost 177 bytes a byte of document. No tracked or `open-control-library` model holds more than 332 such values, and no document more than 2,198 (the vendored `CXF-Core.jsonld` vocabulary) | `crates/oce-cxf/src/document_budget.rs` | as for the node budget, with its own message; a refusal costs at most 1 KiB to read or to load, and more where the document holds a long escaped text, a long number or deep nesting ([the figures](#what-the-nodes-of-a-document-cost)) |
+| Elements of the lists one document writes in modeled properties: `@type`, `S231:label`, the seven edges, `S231:value`, `min`, `max` and `nominal`, and every list nested in a value's (`oce_cxf::import_cxf`, so both facade load entry points) | 1,048,576 in all (`oce_cxf::MAX_DOCUMENT_LIST_ELEMENTS`, issue #847), the number of the resolver's array element budget (the array rows below), counted by the node budget's pass before the parse. A year of 15-minute multi-column `TimeTable` data is 140,000 to 320,000 elements. Each element is held in a slot of its own (32 bytes for a value, 72 before issue #864 boxed the typed literal; 32 for a reference, 48 before issue #875; 24 for a string), and a list grows by doubling and is then shrunk to its length, which holds the old room and the new at once, so lists that are not nested cost a read at most room for 2 × 2^20 slots of 32 bytes, 67,108,864, and lists nested in a value's, which each keep the room they grew to while the next is read, room for 2.5 × 2^20, 83,886,080 (measured: 67,127,732 to read a list of zeros at the budget, which loads; 151,020,239 with 72-byte values). Per element, measured at 16,385 to 65,537 elements, where a list of 2^k + 1 costs the most: 95 bytes for a value list of zeros (215 with 72-byte values, and 256 before issue #847, when the parse buffered the list as serde's `Content` and rebuilt it, so 2^20 zeros alone, a 2 MiB document, read at about 268 MB), 63 for lists nested in a value's list (143), 100 for references (148 with a 48-byte reference, 428 before issue #847) and 72 for `@type` strings on the parse; for each of these shapes the facade's load peaks no more than 64 KiB above the reader's (asserted beside each in `cxf_value_content_cost.rs`). One count covers every list, so a document's reference lists leave an array written out less room. No tracked or `open-control-library` document writes more than 1,350 such elements (the library's largest 168), nor a value list longer than 8 | `crates/oce-cxf/src/document_budget.rs` | as for the node budget, with its own message; a refusal costs at most 1 KiB through `oce_cxf::import_cxf` or `Engine::load_cxf` and at most 2 KiB through `Engine::load_cxf_with_receipt`, and more where the document holds a long escaped text, a long number or deep nesting ([the figures](#what-the-nodes-of-a-document-cost)) |
+| Values one document holds as plain JSON (as canonical text, `oce_cxf::JsonText`, since issue #875; as `serde_json::Value` before): each member of its `@context`, the value of each key no field models (on the document, a node, a reference or a typed literal), a term's extra keys and a term of no modeled shape, each with every value inside it (`oce_cxf::import_cxf`) | 65,536 (`oce_cxf::MAX_DOCUMENT_JSON_VALUES`, issue #847), counted by the same pass. Each is held as the text `serde_json` writes for it, built token by token with no parsed value, and the keys no field models as a list of members, 32 bytes each, a pointer away from their holder (issue #875; a non-empty object was a `BTreeMap` leaf of 632 bytes whatever it held, and an empty map 24 bytes on every holder). The text is the same bytes the parsed value wrote, so a document round-trips and exports as before. Measured per value, with what the same shape cost before issue #875: 9 to 14 bytes for maps nested 100 deep, in one node or one a node (626 to 643); 4 to 6 for `{"":0}` objects (332); 3 to 6 for lists inside objects (134); 2 to 5 for a list of zeros (92 to 95); 48 to 50 for a reference with an extra key (656 to 658); 55 to 71 for the members of one object and 132 to 137 for keys on one node, each while its key list grows by doubling during the parse; a node with one such key costs 58 bytes more than one without; and 836,159 bytes for nested maps that fill the budget, a 331 KB document, which loads (41.0 MB). Before issue #847, such an object was also held as serde's buffered copy until its node ended, and nothing counted them: nested maps cost 177 bytes a byte of document. No tracked or `open-control-library` model holds more than 332 such values, and no document more than 2,198 (the vendored `CXF-Core.jsonld` vocabulary) | `crates/oce-cxf/src/document_budget.rs` | as for the node budget, with its own message; a refusal costs at most 1 KiB through `oce_cxf::import_cxf` or `Engine::load_cxf` and at most 2 KiB through `Engine::load_cxf_with_receipt`, and more where the document holds a long escaped text, a long number or deep nesting ([the figures](#what-the-nodes-of-a-document-cost)) |
 | Expression parse and AST nesting | 64 | `crates/oce-expr/src/lib.rs` | typed `NestingTooDeep` error |
 | Expression size | 4096 nodes | `crates/oce-expr/src/lib.rs` | typed `ExpressionTooLarge` error |
 | Composite **nesting** (`containsBlock` lowering) | 64 | `crates/oce-cxf/src/resolve/composite.rs` | `MalformedDocument` diagnostic |
@@ -2422,19 +2422,19 @@ resolver builds is held to its own budgets. The terms, measured (debug, `allocat
 | Term | At most | How it is known |
 | --- | --- | --- |
 | Nodes | 48,758,784 bytes while the node array grows to the node budget, 32,505,856 once read (66,060,288 and 44,040,192 before issue #875) | measured at the budget |
-| Lists the DTO models | 67,108,864 bytes while the largest is shrunk to its length (room for 2 × 2^20 slots of 32 bytes, a value since issue #864 and a reference since issue #875), 33,554,432 held once read | measured at the budget for a value list: 67,127,732 (151,020,239 with 72-byte values) |
+| Lists the DTO models | 83,886,080 bytes (room for 2.5 × 2^20 slots of 32 bytes, a value since issue #864 and a reference since issue #875): the largest while it is shrunk to its length, and the lists it is nested in with the room they grew to; 67,108,864 where no list is nested in a value's; 33,554,432 held once read | measured at the budget: 83,869,821 for nested value lists (`load_memory_bound.rs`), 67,127,732 for one value list (151,020,239 with 72-byte values) |
 | Values held as plain JSON | their text, and 32 bytes a key no field models: 836,159 bytes for nested maps at the budget (41.0 MB before issue #875), about 2.6 MB held for 65,536 keys on one node and 9.0 MB while their list grows (computed from the per-key figures) | measured at the budget for nested maps; per value for the other shapes (`cxf_value_content_cost.rs`) |
 | The rest of what a node writes (its boxed values and terms, its strings) | about 4 bytes a byte of document at most: a boxed term is 56 bytes for at least the 15 bytes of `"S231:unit":"",` (3.7 a byte; 72 bytes, 4.8 a byte, before issue #875), a boxed value 32 bytes for at least the 13 bytes of `"S231:min":0,` (2.5 a byte; 72 bytes, 5.5 a byte, before issue #864), a string its own bytes. A term written as an IRI node or a typed literal holds no map for keys it does not write, so it costs what a bare string of equal total text length does; it kept an empty map node of 632 bytes for each until the review of GitHub #861 | computed; measured before #863 with equal 28-byte payloads for the three term shapes, 1,737 to 1,747 bytes a node each (2,311 to 2,322 before issue #875; 4,200 to 4,216 with the map node kept) |
 | Written array parameters (at most 2^20 elements) | Each parameter row holds 40 bytes plus its name (`Arc<str>`: 16 bytes and the text). Resolution indexes names in 4-byte slots, at most half full. Binding cells are allocated in pages of 64 on first access. The 32-byte list slots are released in pages of 1,024 as the last read proceeds. | `cxf_written_array_cost.rs` measures 1×/2×/4× growth including a scalar after a full table and repeated listings; full-size probes below. |
 
 **Observed reader and facade peaks for selected inputs up to 8 MiB (issue #886).** The
 owner's target for a peak is 200,000,000 bytes (issue #864). It stands, and it is not met: later
-searches saw [higher peaks](#what-the-nodes-of-a-document-cost). The cases measured here now
+searches saw [higher peaks](#the-most-a-read-and-a-load-may-cost). The cases measured here now
 stay under it. Each probe measured one `import_cxf` and one `Engine::load_cxf` separately in debug on macOS arm64, counting peak
 live requested heap bytes on the calling thread, excluding input creation and `Engine::new`.
 The load column includes the read. A refusal still costs the host its peak. The large probes
 are measured separately from the regression suite. The table shows selected cases from
-91 paired measurements. They do not establish an upper bound for other documents.
+91 paired measurements. They are no upper bound for other documents; [the section below](#the-most-a-read-and-a-load-may-cost) has one.
 The before column is the reader on `9bb832dc`, using the same inputs. Before this change,
 load peaked at the same value as import for every row below except the plain 1022 × 1022
 gain, whose load already peaked at 160,816,898 bytes.
@@ -2490,12 +2490,12 @@ With 16 × 65,536 values, the references alone pushed the combined list count pa
 All five such probes stopped before parsing (576 bytes), so they did not exercise table
 assembly. Reducing the lists to 64,000 values let the resolver reach the element budget.
 Across the 112 cases measured, the highest observed peak on either path was 189,780,149
-bytes. Neither the input limits nor these measurements guarantee a 200 MB heap bound.
+bytes. The input limits do not guarantee a 200 MB heap bound: they guarantee [the bounds below](#the-most-a-read-and-a-load-may-cost).
 
 | Output | Worst case for a model that loads | How it is known |
 | --- | --- | --- |
-| Load peak | The larger of the import peak and the subsequent work on the returned model; no reference to an identity costs a copy of it | No test holds an upper bound for every document. [What the nodes of a document cost](#what-the-nodes-of-a-document-cost) has examples with a tested ceiling and the largest peaks seen; the paired probes above are lower. The facade can exceed the read even on success: a 128 × 128 gain loaded at 8,002,557 bytes. A load into an engine that holds a program comes on top of what that program holds, until it replaces it ([an example](#what-the-nodes-of-a-document-cost)). `cxf_node_cost.rs`, `cxf_value_content_cost.rs`, `cxf_written_array_cost.rs` and `connection_endpoint_cost.rs` hold the individual costs. |
-| Held model (`LoadedModel` and the engine) | each identity once per allocation; labels at most 3 × 8 MiB (the projection's points and both inventories); constructed blocks 32 MiB; run state 32 MiB, and 32 MiB more for the second arena of checked execution, the default; parameters as the parameter rows above bound them; and a record for each block, connector and connection. The reader's nodes are not held: the read drops its document before it returns | computed from the budgets; the two arenas (`run_state_cost.rs`) and 0.00 copies per reference measured |
+| Load peak | The larger of the import peak and the subsequent work on the returned model; no reference to an identity costs a copy of it | At most 2,003,279,124 bytes for every document, argued from the budgets; `load_memory_bound.rs` holds the terms and the heaviest documents found to it ([the bound and its terms](#the-most-a-read-and-a-load-may-cost)). [What the nodes of a document cost](#what-the-nodes-of-a-document-cost) has more examples with a tested ceiling; the paired probes above are lower. The facade can exceed the read even on success: a 128 × 128 gain loaded at 8,002,557 bytes. A load into an engine that holds a program comes on top of what that program holds, until it replaces it: at most 2,572,655,892 bytes in all. `cxf_node_cost.rs`, `cxf_value_content_cost.rs`, `cxf_written_array_cost.rs` and `connection_endpoint_cost.rs` hold the individual costs. |
+| Held model (`LoadedModel` and the engine) | each identity once per allocation; labels at most 3 × 8 MiB (the projection's points and both inventories); constructed blocks 32 MiB; run state 32 MiB, and 32 MiB more for the second arena of checked execution, the default; parameters as the parameter rows above bound them; and a record for each block, connector and connection. The reader's nodes are not held: the read drops its document before it returns | computed from the budgets: the engine holds at most 569,376,768 bytes without the `LoadedModel` ([its terms](#the-most-a-read-and-a-load-may-cost)); the two arenas (`run_state_cost.rs`) and 0.00 copies per reference measured |
 | Content id and blob id: memory | the records, a fixed size each; no encoding is held | 0.00 copies per reference measured |
 | Content id: time | hashing at most 4 MiB, about 8 ms (from the measured 1.84 s per GB), and sorting the records | computed |
 | Canonical bytes (`canonical_content_bytes`) | 4 MiB, plus the records | the budget |
@@ -2674,13 +2674,99 @@ The set of sibling names an array's minted names are checked against is built on
 415 KB document, took 1.6 s and requested 293 MB, where every further array now costs what reading
 its node costs (7.3 KB).
 
+### The most a read and a load may cost
+
+This is the most that any document within the budgets on this page may cost, in heap bytes requested during
+the call, on a 64-bit target:
+
+| Call | Checked execution, bytes | Reference execution, bytes |
+| --- | ---: | ---: |
+| a read, `oce_cxf::import_cxf` | 2,003,279,124 | 2,003,279,124 |
+| a load into an engine that holds no program, with its read | 2,003,279,124 | 2,003,279,124 |
+| what the engine holds once a load has returned | 569,376,768 | 535,822,336 |
+| a load over a program, with what that program holds | 2,572,655,892 | 2,539,101,460 |
+
+**These bounds are argued, not measured.** Each is a sum of terms, and each term is a budget times the
+most that one unit of it can cost, from the size of the records the code keeps and from how they grow.
+`load_memory_bound.rs` computes the terms from the budgets, so it fails when a budget moves. It also fails
+when one of the documents below costs more than the terms that the document fills. That does not prove the
+argument: a change that costs more only in a document that nobody has built can pass. The heaviest documents
+found reach 73% of the bound of a read and 71% of the bound of a load over a program.
+
+The owner's target of 200 MB for a peak (issue #864) is not met. A document of less than 1 KiB that loads
+costs more than twice that.
+
+| Term of a read | Bytes | What it counts |
+| --- | ---: | --- |
+| expression | 855,736,320 | the arrays of the one expression under evaluation, 24 bytes a value: twice its fuel of 2^24 elements, because a comprehension takes room for its results before it is charged for them; 2 × 2^20 more for an array allocated before its charge and one copied; and 4,096 single values |
+| records | 813,694,976 | 97 bytes for each byte of an 8 MiB document. The costliest record a byte is a connection of 14 bytes from a root input to a root output, which can cost 1,353 |
+| findings | 94,248,212 | 8 MiB of diagnostic text, and 348 bytes for each of at most 246,723 diagnostics |
+| boundary fan-out | 88,670,208 | 1,353 bytes for each of the 65,536 pairs that a nested boundary may make |
+| element names | 75,431,936 | 64 MiB for the elements that a document writes, and 127 bytes for each of the 65,536 that it may have made |
+| identifiers under a prefix | 41,943,040 | five copies of the 8 MiB that a `@context` may add |
+| instance paths | 25,165,824 | three copies of 8 MiB |
+| string parameters | 8,388,608 | one copy of 8 MiB |
+
+A load evaluates no expression after its read. What it then holds, with the model, is at most
+1,494,351,872 bytes in either execution mode, which is less than the read may cost. So the bound of a read is
+also the bound of a load.
+
+| Term of a loaded program | Bytes | What it counts |
+| --- | ---: | --- |
+| records | 352,321,536 | 64 bytes for each byte of the canonical encoding, at most 4 MiB, and 1,280 for each of 65,536 nodes |
+| names, labels and string parameters | 100,663,296 | twelve copies of 8 MiB |
+| state words | 67,108,864, or 33,554,432 in Reference execution | 2^22 words of 8 bytes, twice in Checked execution |
+| constructed words | 33,554,432 | 2^22 words of 8 bytes |
+| declared attributes | 15,728,640 | 240 bytes for each of 65,536 |
+
+**What the bounds leave out.** What the allocator adds to each request, and the thread's stack. What the host
+holds itself: the document's bytes, the `LoadedModel` of an earlier load, and a snapshot of at most 64 MiB.
+Nothing was measured on a 32-bit target.
+
+**The heaviest documents found.** Each is built in `load_memory_bound/documents.rs`, and a test holds it to
+the ceiling in its line. Another search may find heavier ones, within the bound.
+
+| Document | Outcome | Cost | At most, bytes | Measured, bytes |
+| --- | --- | --- | ---: | ---: |
+| one parameter that nests 16 arrays of 2^20 elements as subscripts, less than 1 KiB | loads | the read | 404,000,000 | 402,660,033 |
+| one parameter that nests 16 comprehensions, less than 1 KiB | refused | the read | 834,000,000 | 830,458,198 |
+| 535,000 references to identifiers without a node, on one typed input of a nested composite | refused | the read | 516,000,000 | 511,938,968 |
+| 245 root inputs, each connected to 2,400 root outputs | refused | the read | 645,000,000 | 640,864,309 |
+| an array of 140,000 elements whose parameter has a name of 455 characters | refused | the read | 75,000,000 | 74,000,884 |
+| 120 references under a prefix of 65,500 characters | refused | the read | 24,000,000 | 23,741,652 |
+| 254 root inputs that drive one nested input, which drives as many root outputs | refused | the read | 46,000,000 | 45,644,981 |
+| 34 `CalendarTime` blocks under a prefix of 40,000 characters | loads | the read | 44,000,000 | 43,656,095 |
+| 1,024 lists of 1,021 `"0"`, which one block lists twice, beside nodes with boxed terms, 8 MiB in all | refused | the read | 240,500,000 | 238,773,513 |
+| the same with 50 characters more in the name of each list | refused | the read | 291,000,000 | 288,986,793 |
+| lists nested in each other, each just past a doubling | parsed | the parse | 83,886,080 | 83,869,821 |
+| the comprehensions, the array, the prefix and the nested input above, and 215 root inputs connected to 2,400 root outputs | refused | the read | 1,470,000,000 | 1,463,565,566 |
+| 44,500 `CalendarTime` blocks, a `TriggeredMovingMean` with a window of 4,194,300, 195 inputs with a label of 42,000 bytes, a `RealScalarReplicator` of 19,500 outputs, and a root input passed through to a root output | loads | the load | 646,000,000 | 644,331,258 |
+| the same | loads | the load in Reference execution | 599,000,000 | 597,572,178 |
+| the same | loads | held by the engine | 358,000,000 | 356,396,676 |
+| the same | loads | held by the engine in Reference execution | 311,000,000 | 309,637,596 |
+| the same | loads | held by the returned `LoadedModel` | 192,000,000 | 190,537,221 |
+| the heaviest read above, over the program of the heaviest load above | refused | the load, with what the engine holds | 1,825,000,000 | 1,819,962,242 |
+
+CI holds the ceilings on x86_64 and arm64 Linux for each pull request that changes the engine. The measured
+figures are from arm64 Linux on 2026-12-30, the same in debug and release codegen.
+
+**What to plan by.** Give the process that loads documents a memory limit of its own. Accept no
+larger documents than your models need: `Engine::set_cxf_byte_limit` lowers the records term in proportion.
+It does not lower the expression term, nor the run state, which one number sizes.
+
+**Loading over a program.** The engine keeps its program until the next one is ready, so the two add up, also
+when the load is refused. Set the memory limit of the process for both. Where memory is short, drop the engine
+and load into a new one: the peak is then that of the load alone, and of a snapshot if the host holds one.
+The host then has no program if the load is refused. To keep the state it must take a snapshot first and hold
+it through the load: at most 64 MiB more.
+
 ### What the nodes of a document cost
 
 A document lists at most 65,536 nodes, and what it costs depends on what else it holds. Each line of
 the table is an example: a named document, what it costs, and the ceiling that a test in
-`cxf_node_cost.rs` holds for that cost. These lines are examples and no maximum: no test holds an
-upper bound for every document that the budgets admit. A line says where its document is refused; the
-others load. A refused document costs its peak all the same.
+`cxf_node_cost.rs` holds for that cost. These lines are examples and no maximum. The bound for every
+document is in [the section above](#the-most-a-read-and-a-load-may-cost). A line says where its document is
+refused; the others load. A refused document costs its peak all the same.
 
 | Document | Nodes | Cost | At most, bytes | Measured, bytes |
 | --- | --- | --- | ---: | ---: |
@@ -2700,7 +2786,7 @@ others load. A refused document costs its peak all the same.
 | each per-node line above, and the small model at the node budget | as in each line | the load, above its read | 65,536 | 0 |
 | a small model, three empty terms, a `max` and a key no field models on each other node, and one `min` of 1,048,476 zeros | 65,536 | the read, and the load | 118,500,000 | 116,899,073 |
 | 16 lists of 64,000 `"0"`, which one block lists twice, refused in the resolver | 65,536 | the read | 204,000,000 | 201,059,411 |
-| a `TriggeredMovingMean` that fills the run state, a written 4 × 29,900 `MatrixGain` and 11,850 `AddParameter` blocks, their inputs driven by one output with long labels | 65,536 | the load | 296,000,000 | 292,943,618 |
+| a `TriggeredMovingMean` that fills the run state, a written 4 × 29,900 `MatrixGain` and 11,850 `AddParameter` blocks, their inputs driven by one output with long labels | 65,536 | the load | 276,000,000 | 273,078,282 |
 | past the budget by one node with only an `@id`, or 8 MiB of `{}` | more than 65,536 | the refusal | 1,024 | 424 |
 | 8 MiB of `{}` after one key that fills the rest, or one text under a key no field models, with an escape at each end | more than 65,536 | the refusal | 25,166,848 | 24,575,757 |
 | 8 MiB of one key with an escape at each end, then a list of 1,048,577 in a `min` | 1 | the refusal | 19,500,000 | 18,874,080 |
@@ -2716,23 +2802,6 @@ codegen. Nothing was measured on a 32-bit target.
 
 The cost of a node depends on where the count stands between two doublings of the reader's node array.
 Just past a doubling the array has the most room for each node, so the table has counts of both kinds.
-
-**The largest peaks seen.** The owner's target of 200 MB for a peak (issue #864) is not met. Searches
-over generated documents of at most 8 MiB, made for issue #1471 on 2026-12-30, saw 214,081,621 bytes for
-a read (refused in the resolver) and 292,943,618 bytes for a load that succeeds. Another search may find
-more.
-
-**What to plan by.** Give the process that loads documents a memory limit of its own, and accept no
-larger documents than your models need (`Engine::set_cxf_byte_limit`). A smaller document writes fewer
-nodes, lists and labels. It can still ask for the whole run state, which one number sizes.
-
-**Loading over a program.** The loads above are into an engine that holds no program. The engine keeps its
-program until the next one is ready, so the two add up. The document that loads at 292,943,618 bytes,
-loaded again over itself, peaked at 499,881,747 bytes in all, with 206,938,129 of them held since the first
-load, most of it not state words. A review saw this once and a second run by hand on 2026-12-30 saw the
-same; no test holds it. Set the memory limit of the process for both programs. Where memory is short, drop
-the engine and load into a new one: the peak is then that of the load alone. The host then has no program
-if the load is refused, and to keep the state it must take a snapshot first and hold it.
 
 **What a refusal costs.** Three budgets are counted before the parse: the nodes, the elements of the
 lists in modeled properties, and the values held as plain JSON. A document past one of these three is
