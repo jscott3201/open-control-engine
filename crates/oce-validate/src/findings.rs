@@ -19,6 +19,10 @@ pub(crate) struct Findings {
     // Whether the rule being judged raised an error.
     refused: bool,
     at_fault: AtFault,
+    // The parameters of the block whose value is not known ([`Findings::doubt`]).
+    in_doubt: HashSet<Arc<str>>,
+    // Whether the rule being judged reads one of them.
+    judging_in_doubt: bool,
 }
 
 /// What the listed errors about one block's parameters were read from.
@@ -48,12 +52,16 @@ impl Findings {
     }
 
     /// Judge `rule` with `check`, and say whether it raised an error. An error that it raises was
-    /// read from every parameter of that rule, unless it names its own ([`Self::push_about`]).
+    /// read from every parameter of that rule, unless it names its own ([`Self::push_about`]). It is
+    /// dropped where one of these is in doubt ([`Self::doubt`]), and then the rule raised none.
     pub(crate) fn judge(&mut self, rule: ParamRule, check: impl FnOnce(&mut Self)) -> bool {
         self.judging = Some(rule);
+        let mut in_doubt = self.in_doubt.iter();
+        self.judging_in_doubt = in_doubt.any(|name| rule.names_parameter(name));
         self.refused = false;
         check(self);
         self.judging = None;
+        self.judging_in_doubt = false;
         self.refused
     }
 
@@ -64,19 +72,54 @@ impl Findings {
         }
     }
 
-    /// [`Self::push`] an error that was read from the parameters `names` alone.
+    /// The block has no one value for the parameters `names`: it gives them twice, or works them out
+    /// from one that it gives twice. From here on, an error that was read from one of them is dropped.
+    /// It would judge one of two values, and nobody knows which one is meant. A warning stays.
+    pub(crate) fn doubt(&mut self, names: impl IntoIterator<Item = Arc<str>>) {
+        self.in_doubt.extend(names);
+    }
+
+    /// Whether the value of the parameter `name` is in doubt ([`Self::doubt`]).
+    pub(crate) fn is_in_doubt(&self, name: &str) -> bool {
+        self.in_doubt.contains(name)
+    }
+
+    /// [`Self::push`] an error of the rule being judged that was read from the names of parameters and
+    /// from no value in doubt. It is true whichever value is meant, so it stays.
+    pub(crate) fn push_sure(&mut self, diagnostic: Diagnostic) {
+        let in_doubt = std::mem::take(&mut self.judging_in_doubt);
+        self.push(diagnostic);
+        self.judging_in_doubt = in_doubt;
+    }
+
+    /// [`Self::push`] an error that was read from the parameters `names` alone, unless the value of one
+    /// of them is in doubt ([`Self::doubt`]).
     pub(crate) fn push_about(
         &mut self,
         names: impl IntoIterator<Item = Arc<str>>,
         diagnostic: Diagnostic,
     ) {
+        let names: Vec<_> = names.into_iter().collect();
+        if names.iter().any(|name| self.is_in_doubt(name)) {
+            return;
+        }
         let judging = self.judging.take();
-        self.push(diagnostic);
+        self.push_sure(diagnostic);
         self.judging = judging;
         self.also_about(names);
     }
 
     pub(crate) fn raise(&mut self, build: impl FnOnce() -> Diagnostic) {
+        if !self.judging_in_doubt {
+            return self.list_one(build);
+        }
+        let diagnostic = build();
+        if !diagnostic.is_error() {
+            self.list_one(|| diagnostic);
+        }
+    }
+
+    fn list_one(&mut self, build: impl FnOnce() -> Diagnostic) {
         let mut raw = None;
         let mut is_error = false;
         self.list.raise(|| {
@@ -100,9 +143,11 @@ impl Findings {
         }
     }
 
-    /// Start on the parameters of another block: no error listed so far is about them.
+    /// Start on the parameters of another block: no error listed so far is about them, and no value
+    /// of them is in doubt.
     pub(crate) fn start_block(&mut self) {
         self.at_fault = AtFault::default();
+        self.in_doubt.clear();
     }
 
     /// Whether an error listed since [`Self::start_block`] was read from the parameter `name`.

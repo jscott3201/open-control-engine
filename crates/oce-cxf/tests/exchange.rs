@@ -46,6 +46,7 @@ mod guard_documents;
 // `resolve_unread_qudt_has_unit`).
 mod unit_documents;
 
+mod builtin_constant_values;
 mod canonical_enumeration_paths;
 mod conditional_guard_expressions;
 mod conditional_guard_literals;

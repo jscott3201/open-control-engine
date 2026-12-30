@@ -81,10 +81,10 @@ fn the_smallest_derivative_time_is_accepted_and_the_next_double_beyond_it_refuse
                 (
                     Some(td.next_down()),
                     None,
-                    "9.999999999999998e-13/10.0 = 9.999999999999998e-14",
+                    "9.999999999999998e-13/10 = 9.999999999999998e-14",
                     nd_default,
                 ),
-                (Some(SMALLEST), None, "1e-13/10.0 = 1e-14", nd_default),
+                (Some(SMALLEST), None, "1e-13/10 = 1e-14", nd_default),
                 (
                     None,
                     Some(nd.next_up()),
@@ -94,7 +94,7 @@ fn the_smallest_derivative_time_is_accepted_and_the_next_double_beyond_it_refuse
                 (
                     Some(td.next_down()),
                     Some(10.0),
-                    "9.999999999999998e-13/10.0 = 9.999999999999998e-14",
+                    "9.999999999999998e-13/10 = 9.999999999999998e-14",
                     "",
                 ),
                 (
@@ -103,7 +103,7 @@ fn the_smallest_derivative_time_is_accepted_and_the_next_double_beyond_it_refuse
                     "1e-13/1.0000000000000002 = 9.999999999999998e-14",
                     "",
                 ),
-                (Some(1.0), Some(1e300), "1.0/1e300 = 1e-300", ""),
+                (Some(1.0), Some(1e300), "1/1e300 = 1e-300", ""),
                 // The quotient is below the smallest double and rounds to zero.
                 (
                     Some(SMALLEST),
@@ -144,7 +144,7 @@ fn a_pair_whose_quotient_rounds_to_below_the_limit_is_refused() {
     assert_eq!(quotient.to_bits(), SMALLEST.next_down().to_bits());
     for class in CLASSES {
         let found = findings(class, values("PD", Some(1e-11), Some(100.0)));
-        let pair = "1e-11/100.0 = 9.999999999999999e-14";
+        let pair = "1e-11/100 = 9.999999999999999e-14";
         assert_eq!(texts(&found), [text(class, pair, "")]);
         let above = values("PD", Some(1e-11_f64.next_up()), Some(100.0));
         assert_eq!(findings(class, above), []);
@@ -212,7 +212,7 @@ fn an_integer_operand_is_judged_as_its_real_value() {
 #[test]
 fn a_wrong_operand_has_only_the_finding_of_its_own_rule() {
     let real = Value::Real;
-    let below = "must be >= 0.0000000000001; got";
+    let below = "must be >= 1e-13; got";
     let cases = [
         (real(SMALLEST.next_down()), below),
         (real(1e-14), below),
@@ -262,7 +262,7 @@ fn two_wrong_operands_have_a_finding_each_and_no_third() {
     for class in CLASSES {
         let found = findings(class, values("PID", Some(0.0), Some(-1.0)));
         let own = |name: &str, got: &str| {
-            format!("parameter `{name}` on block `{class}` must be >= 0.0000000000001; got {got}")
+            format!("parameter `{name}` on block `{class}` must be >= 1e-13; got {got}")
         };
         assert_eq!(texts(&found), [own("Nd", "-1"), own("Td", "0")]);
     }

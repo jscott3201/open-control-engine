@@ -365,7 +365,7 @@ fn ramp_parameter_bounds_are_pinned() {
                 rp("Td", 1e-15),
             ],
             vec![
-                "error|parameter-out-of-range|block#0|parameter `raisingSlewRate` on block `CDL.Reals.Ramp` must be >= 0.0000000000000000000000000000000000001; got 0",
+                "error|parameter-out-of-range|block#0|parameter `raisingSlewRate` on block `CDL.Reals.Ramp` must be >= 1e-37; got 0",
             ],
         ),
         (
@@ -375,7 +375,7 @@ fn ramp_parameter_bounds_are_pinned() {
                 rp("Td", 1e-15),
             ],
             vec![
-                "error|parameter-out-of-range|block#0|parameter `fallingSlewRate` on block `CDL.Reals.Ramp` must be <= -0.0000000000000000000000000000000000001; got -0.00000000000000000000000000000000000001",
+                "error|parameter-out-of-range|block#0|parameter `fallingSlewRate` on block `CDL.Reals.Ramp` must be <= -1e-37; got -1e-38",
             ],
         ),
         (
@@ -385,7 +385,7 @@ fn ramp_parameter_bounds_are_pinned() {
                 rp("Td", 0.0),
             ],
             vec![
-                "error|parameter-out-of-range|block#0|parameter `Td` on block `CDL.Reals.Ramp` must be >= 0.000000000000001; got 0",
+                "error|parameter-out-of-range|block#0|parameter `Td` on block `CDL.Reals.Ramp` must be >= 1e-15; got 0",
             ],
         ),
     ] {

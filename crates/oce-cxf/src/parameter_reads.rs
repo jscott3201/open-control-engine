@@ -39,7 +39,8 @@
 //! minted (it is the collision refusal); so an element name the value reads was bound before by
 //! another array of the same instance minting the same name, and the validator refuses the
 //! instance for that duplicate. A node listed twice on one instance is refused in every case: by
-//! `duplicate-parameter` when both listings ground, by the failed grounding otherwise. In those
+//! `duplicate-parameter` when both listings ground, by the failed grounding otherwise. The validator
+//! lists no other error about the value of a parameter that it finds twice (issue #1458). In those
 //! refused documents the reader's diagnostics may differ from grounding each read again.
 //!
 //! The document budget (`MAX_DOCUMENT_EVAL_FUEL`) covers source bytes and evaluation.

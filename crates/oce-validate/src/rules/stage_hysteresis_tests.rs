@@ -87,23 +87,33 @@ fn the_limits_of_a_large_number_of_stages_are_not_judged_by_the_product() {
 #[test]
 fn a_refusal_shows_the_value_and_the_two_limits_and_not_the_product() {
     for (n, h, limits) in [
-        (5, (0.001 / 5.0_f64).next_down(), "0.0002 <= h <= 0.1"),
+        (
+            5,
+            (0.001 / 5.0_f64).next_down(),
+            "0.0002 <= h <= 0.1; got 0.00019999999999999998",
+        ),
         (
             3,
             (0.5 / 3.0_f64).next_up(),
-            "0.0003333333333333333 <= h <= 0.16666666666666666",
+            "0.0003333333333333333 <= h <= 0.16666666666666666; got 0.16666666666666669",
         ),
-        (1, 0.6, "0.001 <= h <= 0.5"),
-        (4, 0.0, "0.00025 <= h <= 0.125"),
-        (4, -0.0, "0.00025 <= h <= 0.125"),
-        (4, 5e-324, "0.00025 <= h <= 0.125"),
-        (4, f64::MAX, "0.00025 <= h <= 0.125"),
+        (1, 0.6, "0.001 <= h <= 0.5; got 0.6"),
+        // The limits are written in the short form too.
+        (1000, 1.0, "1e-6 <= h <= 0.0005; got 1"),
+        (4, 0.0, "0.00025 <= h <= 0.125; got 0"),
+        (4, -0.0, "0.00025 <= h <= 0.125; got -0"),
+        (4, 5e-324, "0.00025 <= h <= 0.125; got 5e-324"),
+        (
+            4,
+            f64::MAX,
+            "0.00025 <= h <= 0.125; got 1.7976931348623157e308",
+        ),
     ] {
         let found = findings(n, Value::Real(h));
         let texts: Vec<_> = found.iter().map(|found| found.message.as_str()).collect();
         let expected = format!(
             "parameter `h` on block `CDL.Integers.Stage` must satisfy 0.001/n <= h <= 0.5/n, which \
-             is {limits}; got {h}"
+             is {limits}"
         );
         assert_eq!(texts, [expected]);
     }

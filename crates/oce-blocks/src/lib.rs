@@ -42,6 +42,7 @@ use oce_model::{ParamTable, Value, ValueType};
 
 mod catalog;
 mod catalog_rules;
+mod cdl_constants;
 // Host-facing authoring metadata (GitHub #440): the descriptions are `std` only, so no bare-metal
 // image carries them. The parameter typing beside them is built everywhere: the compiled-schedule
 // blob decoder refuses a parameter of the wrong kind with it (issue #734).
@@ -109,6 +110,7 @@ pub use catalog::catalog;
 pub use catalog::{
     CatalogEntry, DefaultLiteral, DefaultSource, ParamDefault, PortInfo, PortNaming,
 };
+pub use cdl_constants::SMALL;
 #[cfg(feature = "std")]
 pub use class_metadata::class_description;
 pub use class_metadata::{ClassParameter, class_parameters, parameter_value_type};
@@ -201,7 +203,8 @@ pub use routing_integer::{
 pub use settled::EventSignal;
 pub use source_pulse::{IntegerPulse, LogicalPulse, RealPulse};
 pub use source_timetable::{
-    IntegerTimeTable, LogicalTimeTable, RealTimeTable, TimeTableExtrapolation, TimeTableSmoothness,
+    IntegerTimeTable, LogicalTimeTable, MIN_TIMETABLE_PERIOD, RealTimeTable,
+    TimeTableExtrapolation, TimeTableSmoothness,
 };
 pub use utilities::{Assert, SunRiseSet};
 

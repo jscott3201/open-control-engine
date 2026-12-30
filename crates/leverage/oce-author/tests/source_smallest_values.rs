@@ -4,7 +4,7 @@
 //! name of the block, and no CXF document is written from such a file.
 
 use crate::finding_codes::pair;
-use crate::support::codes;
+use crate::support::{codes, shown};
 
 use oce_api::Engine;
 use oce_author::{
@@ -64,18 +64,15 @@ fn an_authored_file_below_the_smallest_value_is_refused() {
     let average = "CDL.Reals.MovingAverage";
     let trigger = "CDL.Logical.Sources.SampleTrigger";
     for (class, name, smallest, limit) in [
-        (average, "delta", 1e-5_f64, "0.00001"),
-        (
-            trigger,
-            "period",
-            1e-37,
-            "0.0000000000000000000000000000000000001",
-        ),
+        (average, "delta", 1e-5_f64, "1e-5"),
+        (trigger, "period", 1e-37, "1e-37"),
     ] {
         assert_accepted(class, &format!("{name} = {smallest:?}"));
         for value in [smallest.next_down(), smallest / 10.0, 5e-324] {
-            let text =
-                format!("parameter `{name}` on block `{class}` must be >= {limit}; got {value}");
+            let text = format!(
+                "parameter `{name}` on block `{class}` must be >= {limit}; got {}",
+                shown(value)
+            );
             assert_refused(class, &format!("{name} = {value:?}"), name, &text);
         }
     }
@@ -86,13 +83,17 @@ fn an_authored_file_below_the_smallest_value_is_refused() {
     for rate in [1e-12_f64.next_down(), 1e-13, 1e-37] {
         let td = rate * 0.001;
         let text = format!(
-            "parameter `Td` on block `{ramp}` must be >= 0.000000000000001; got {td}; `Td` is left \
-             out, so it is `raisingSlewRate * 0.001` with `raisingSlewRate` = {rate}"
+            "parameter `Td` on block `{ramp}` must be >= 1e-15; got {}; `Td` is left \
+             out, so it is `raisingSlewRate * 0.001` with `raisingSlewRate` = {}",
+            shown(td),
+            shown(rate)
         );
         let params = format!("raisingSlewRate = {rate:?}");
         assert_refused(ramp, &params, "raisingSlewRate", &text);
-        let text =
-            format!("parameter `Td` on block `{ramp}` must be >= 0.000000000000001; got {td}");
+        let text = format!(
+            "parameter `Td` on block `{ramp}` must be >= 1e-15; got {}",
+            shown(td)
+        );
         assert_refused(
             ramp,
             &format!("raisingSlewRate = 1.0, Td = {td:?}"),

@@ -22,6 +22,7 @@ mod left_out_parameter_model_tests;
 mod load_build_tick;
 mod matrix_reduction_block_loop;
 mod param_rule_agreement_tests;
+mod parameters_given_twice_tests;
 mod params_finite_tests;
 mod params_schedule_shape_tests;
 mod params_tests;

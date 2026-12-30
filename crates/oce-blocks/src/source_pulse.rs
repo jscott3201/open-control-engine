@@ -10,10 +10,7 @@ use oce_model::Value;
 
 use crate::math;
 use crate::pulse_lattice::pulse_high_with_probe;
-use crate::{Block, BlockKind, BlockSignature, Ctx, ParamRule, PortKind, emit_real};
-
-/// Minimum valid `period` and `width` bound for source pulses, from `CDL.Constants.small`.
-pub(crate) const MIN_SOURCE_PULSE_BOUND: f64 = 1e-37;
+use crate::{Block, BlockKind, BlockSignature, Ctx, ParamRule, PortKind, SMALL, emit_real};
 
 /// Parameter validation rules shared by Logical/Reals/Integers `Sources.Pulse`.
 pub(crate) const SOURCE_PULSE_PARAM_RULES: &[ParamRule] = &[
@@ -23,11 +20,11 @@ pub(crate) const SOURCE_PULSE_PARAM_RULES: &[ParamRule] = &[
     },
     ParamRule::RealGreaterOrEqual {
         name: "period",
-        min: MIN_SOURCE_PULSE_BOUND,
+        min: SMALL,
     },
     ParamRule::RealGreaterOrEqual {
         name: "width",
-        min: MIN_SOURCE_PULSE_BOUND,
+        min: SMALL,
     },
     ParamRule::RealLessOrEqualConstant {
         name: "width",
@@ -261,7 +258,7 @@ fn source_pulse_high_at(ctx: &Ctx<'_>, width: f64, period: f64, shift: f64) -> b
 }
 
 fn valid_pulse_period(period: f64) -> f64 {
-    if period.is_finite() && period >= MIN_SOURCE_PULSE_BOUND {
+    if period.is_finite() && period >= SMALL {
         period
     } else {
         1.0
@@ -272,7 +269,7 @@ fn valid_pulse_width(width: f64) -> f64 {
     if !width.is_finite() {
         return 0.5;
     }
-    width.clamp(MIN_SOURCE_PULSE_BOUND, 1.0)
+    width.clamp(SMALL, 1.0)
 }
 
 fn finite_shift(shift: f64) -> f64 {

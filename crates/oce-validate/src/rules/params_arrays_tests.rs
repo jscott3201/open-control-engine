@@ -281,6 +281,8 @@ fn every_spelling_a_hostile_document_may_use_meets_exactly_one_rule_or_none() {
     }
 }
 
+/// The index is in the name, so the finding is true whichever value is meant, and it stays beside
+/// `duplicate-parameter` as the one about a name that the class does not declare (issue #1458).
 #[test]
 fn a_repeated_element_past_the_length_is_reported_at_each_occurrence() {
     let class = "CDL.Reals.MultiSum";

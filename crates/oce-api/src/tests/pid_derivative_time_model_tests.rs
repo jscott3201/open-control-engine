@@ -57,7 +57,7 @@ fn a_model_below_the_smallest_derivative_time_is_refused_in_the_modes_with_a_der
             (vec![real("Td", 1e-13), real("Nd", 1.0)], None),
             (
                 vec![real("Td", below)],
-                Some("9.999999999999998e-13/10.0 = 9.999999999999998e-14"),
+                Some("9.999999999999998e-13/10 = 9.999999999999998e-14"),
             ),
             (
                 vec![real("Nd", above)],
@@ -65,7 +65,7 @@ fn a_model_below_the_smallest_derivative_time_is_refused_in_the_modes_with_a_der
             ),
             (
                 vec![real("Nd", 1e300), real("Td", 1.0)],
-                Some("1.0/1e300 = 1e-300"),
+                Some("1/1e300 = 1e-300"),
             ),
         ] {
             // P, PI, PD and PID, and the default, which is PI.

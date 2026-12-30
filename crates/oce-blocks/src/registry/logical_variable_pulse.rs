@@ -5,8 +5,8 @@ use oce_model::ParamTable;
 
 use super::real_param;
 use crate::{
-    Block, LogicalVariablePulse, ParamDefault, ParamRule, RegistryEntry,
-    logical_variable_pulse::{MAX_DELTA_U, MIN_DELTA_U, MIN_VARIABLE_PULSE_TIME},
+    Block, LogicalVariablePulse, ParamDefault, ParamRule, RegistryEntry, SMALL,
+    logical_variable_pulse::{MAX_DELTA_U, MIN_DELTA_U},
     numeric::Probe,
 };
 
@@ -39,7 +39,7 @@ pub(super) const VARIABLE_PULSE_PARAM_RULES: &[ParamRule] = &[
     },
     ParamRule::RealGreaterOrEqual {
         name: "minTruFalHol",
-        min: MIN_VARIABLE_PULSE_TIME,
+        min: SMALL,
     },
     ParamRule::RealGreaterOrEqualScaledWarning {
         left: "period",

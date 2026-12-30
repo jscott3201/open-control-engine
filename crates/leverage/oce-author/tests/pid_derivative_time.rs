@@ -45,7 +45,7 @@ fn an_authored_controller_below_the_smallest_derivative_time_is_refused() {
             (
                 format!("Td = {below:?}"),
                 "Td",
-                "9.999999999999998e-13/10.0 = 9.999999999999998e-14; choose P or PI if no \
+                "9.999999999999998e-13/10 = 9.999999999999998e-14; choose P or PI if no \
                  derivative is wanted; `Nd` is left out, so it has its default of 10",
             ),
             (
@@ -57,7 +57,7 @@ fn an_authored_controller_below_the_smallest_derivative_time_is_refused() {
             (
                 "Td = 1e-12, Nd = 20.0".to_owned(),
                 "Td",
-                "1e-12/20.0 = 5e-14; choose P or PI if no derivative is wanted",
+                "1e-12/20 = 5e-14; choose P or PI if no derivative is wanted",
             ),
         ] {
             for member in ["PD", "PID"] {
