@@ -106,3 +106,67 @@ pub(crate) enum FanoutTarget {
     BoundaryInput,
     BoundaryOutput,
 }
+
+/// A derivation-skipped synthesized source whose owner IRI carries `padding` bytes, re-anchored
+/// onto `fanout` copies of one target of `target_kind`. Returns the document and the source IRI.
+pub(crate) fn skipped_source_fanout(
+    target_kind: FanoutTarget,
+    padding: usize,
+    fanout: usize,
+) -> (Value, String) {
+    let mut document = derived_output_document(false, false);
+    let owner = format!("http://example.org#{}.con", "x".repeat(padding));
+    let parameter = format!("{owner}.k");
+    let output = format!("{owner}.y");
+    node_mut(&mut document, ".sub")["S231:containsBlock"] = json!({ "@id": owner });
+    node_mut(&mut document, ".sub.con.k")["@id"] = json!(parameter);
+    let instance = node_mut(&mut document, ".sub.con");
+    instance["@id"] = json!(owner);
+    // Listing the output twice makes the derivation refuse the instance, so its output is a
+    // node-less source no connector answers for and whose bytes no budget charges.
+    instance["S231:hasInstance"] = json!([
+        { "@id": parameter },
+        { "@id": output },
+        { "@id": output }
+    ]);
+    let target = match target_kind {
+        FanoutTarget::LeafInput => "http://example.org#derived_output.post.u",
+        FanoutTarget::BoundaryInput => {
+            node_mut(&mut document, "#derived_output")["S231:hasInput"] =
+                json!({ "@id": "http://example.org#derived_output.u" });
+            push_node(
+                &mut document,
+                json!({
+                    "@id": "http://example.org#derived_output.u",
+                    "@type": "S231:RealInput",
+                    "S231:isOfDataType": { "@id": "S231:Real" }
+                }),
+            );
+            "http://example.org#derived_output.u"
+        }
+        FanoutTarget::BoundaryOutput => {
+            node_mut(&mut document, "#derived_output")["S231:hasOutput"] =
+                json!({ "@id": "http://example.org#derived_output.y" });
+            push_node(
+                &mut document,
+                json!({
+                    "@id": "http://example.org#derived_output.y",
+                    "@type": "S231:RealOutput",
+                    "S231:isOfDataType": { "@id": "S231:Real" }
+                }),
+            );
+            "http://example.org#derived_output.y"
+        }
+    };
+    let mut targets = vec![json!({ "@id": output })];
+    targets.extend(std::iter::repeat_n(json!({ "@id": target }), fanout));
+    node_mut(&mut document, ".sub.y")["S231:isConnectedTo"] = Value::Array(targets);
+    (document, output)
+}
+
+fn push_node(document: &mut Value, node: Value) {
+    document["@graph"]
+        .as_array_mut()
+        .expect("@graph")
+        .push(node);
+}

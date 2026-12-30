@@ -4,7 +4,6 @@
 //! withheld emission. Integration-level behavior (whole-document imports, permutations, probe
 //! graduations) lives in `tests/resolve_declaration_scope.rs`.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use oce_diag::{DiagCode, Diagnostic};
@@ -12,6 +11,7 @@ use oce_expr::EvalResult;
 use oce_model::Value;
 
 use crate::dto::Node;
+use crate::node_map::NodeMap;
 use crate::resolve::ResolverDiagnostics;
 use crate::scope_chain::ScopeFrame;
 
@@ -28,7 +28,7 @@ fn node(json: serde_json::Value) -> Node {
     serde_json::from_value(json).expect("test node parses")
 }
 
-fn by_id(nodes: &[Node]) -> HashMap<&str, &Node> {
+fn by_id(nodes: &[Node]) -> NodeMap<'_> {
     nodes.iter().map(|n| (n.id.as_str(), n)).collect()
 }
 

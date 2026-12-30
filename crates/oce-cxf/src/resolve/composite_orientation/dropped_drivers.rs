@@ -361,10 +361,10 @@ impl CompositeOrientation {
 
     /// What the pruned nodes `listers`, each listing the nested boundary port `boundary` as its
     /// own output, tell about it ([`ListerSides`]); stops once everything is known.
-    fn listers_sides(&self, boundary: (NodeIx, bool), listers: &[NodeIx]) -> ListerSides {
+    fn listers_sides(&self, boundary: (NodeIx, bool), listers: &[Key<NodeIx>]) -> ListerSides {
         let mut sides = ListerSides::default();
-        for &lister in listers {
-            match self.on_driven_side(boundary, lister) {
+        for lister in listers {
+            match self.on_driven_side(boundary, *lister.value()) {
                 Ok(on_side) => sides.drove |= on_side,
                 Err(Sideless::TooDeep) => sides.too_deep = true,
                 Err(Sideless::ListedTwice) => sides.listed_twice = true,

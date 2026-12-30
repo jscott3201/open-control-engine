@@ -6,6 +6,7 @@ use std::sync::Arc;
 use serde_json::json;
 
 use super::derive_boundary_types;
+use crate::node_map::NodeMap;
 use crate::resolve::connections::SharedIri;
 
 /// `pairs` as Step 9 hands them on.
@@ -115,7 +116,7 @@ fn an_output_read_under_two_types_gives_each_pair_the_attributes_of_its_own_type
         "@id": "urn:top:y", "@type": "S231:RealOutput", "S231:min": 0, "S231:max": 4
     }))
     .expect("node");
-    let by_id: HashMap<&str, &Node> = HashMap::from([("urn:top:y", &output)]);
+    let by_id: NodeMap<'_> = [("urn:top:y", &output)].into_iter().collect();
     let types = HashMap::from([
         ("urn:top:i", Some(ValueType::Integer)),
         ("urn:top:r", Some(ValueType::Real)),
@@ -179,7 +180,7 @@ fn reference_case(id_bytes: usize, wanted: usize) -> (usize, u64) {
             .expect("node")
         })
         .collect();
-    let by_id: HashMap<&str, &Node> = outputs.iter().map(|n| (n.id.as_str(), n)).collect();
+    let by_id: NodeMap<'_> = outputs.iter().map(|n| (n.id.as_str(), n)).collect();
     let kinds = [ValueType::Real, ValueType::Integer, ValueType::Boolean];
     let inputs: Vec<String> = (0..14).map(|i| format!("urn:i{i:02}")).collect();
     let types: HashMap<&str, Option<ValueType>> = inputs

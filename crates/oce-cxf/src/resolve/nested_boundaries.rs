@@ -6,13 +6,14 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use crate::node_map::NodeMap;
 use crate::resolve::ResolverDiagnostics;
 #[cfg(test)]
 use oce_diag::DiagCode;
 use oce_diag::Diagnostic;
 use oce_model::Attrs;
 
-use crate::dto::{CxfDocument, Node};
+use crate::dto::CxfDocument;
 use crate::work;
 
 use super::attrs::{Findings, connector_attrs, untyped_terms};
@@ -23,7 +24,7 @@ use super::value_types::try_derive_value_type;
 
 pub(super) fn check(
     doc: &CxfDocument,
-    by_id: &HashMap<&str, &Node>,
+    by_id: &NodeMap<'_>,
     specialization: &Specialization,
     boundary: &CompositeOrientation,
     canonical: &CanonicalConnections<'_>,

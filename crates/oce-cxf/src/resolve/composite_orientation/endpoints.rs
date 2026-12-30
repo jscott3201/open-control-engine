@@ -16,7 +16,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use crate::dto::Node;
+use crate::node_map::NodeMap;
 use crate::work;
 
 use super::super::specialize::Specialization;
@@ -87,7 +87,7 @@ impl<'a> LoweringEndpoints<'a> {
         &mut self,
         iri: &'a str,
         orientation: &CompositeOrientation,
-        by_id: &HashMap<&str, &Node>,
+        by_id: &NodeMap<'_>,
         specialization: &Specialization,
     ) -> EndpointIx {
         work::read_text(iri);

@@ -154,9 +154,40 @@ fn many_deep_listers_of_a_disabled_output_are_each_walked_to_the_bound_once_a_pa
             let own = format!("{name}.y");
             block[0]["S231:hasOutput"] = references(&[own.as_str(), "sub.yd"]);
         });
-        // The most measured is 17.8 steps an item.
-        let (outcome, cost) = counted_import(graph, Walks::new(blocks, 3), StepsPerItem(20));
+        // The most measured is 17.8 steps an item and 75.1 reads of keys a lister.
+        let (outcome, cost) = counted_claims(
+            graph,
+            Walks::new(blocks, 3),
+            Keys::new(blocks, 85),
+            StepsPerItem(20),
+        );
         assert_eq!(outcome, yd_too_deep_and_y_undriven());
+        cost
+    }));
+}
+
+/// 15,000 distinct pruned blocks, under 201 pruned composites inside `sub`, each list the active
+/// `sub.y` as their own output: an active port keeps its composite's claim, so each lister is only
+/// walked, once in each of the two passes that read the listers, and read there. Every walk stops
+/// at its bound, and `sub.y` is refused once.
+#[test]
+fn many_deep_listers_of_an_active_output_are_each_walked_to_the_bound_once_a_pass() {
+    assert_linear([3_750, 15_000].map(|blocks| {
+        let graph = disabled_output_beside_many_deep_blocks(blocks, false, |name, block| {
+            let own = format!("{name}.y");
+            block[0]["S231:hasOutput"] = references(&[own.as_str(), "sub.y"]);
+        });
+        // The most measured is 11.8 steps an item and 2 reads of keys a lister.
+        let (outcome, cost) = counted_claims(
+            graph,
+            Walks::new(blocks, 2),
+            Keys::new(blocks, 3),
+            StepsPerItem(14),
+        );
+        assert_eq!(
+            outcome,
+            refused_and_y_undriven(error(DiagCode::MalformedDocument, TOO_DEEP, "sub.y"))
+        );
         cost
     }));
 }
@@ -189,8 +220,13 @@ fn many_deep_blocks_that_both_list_and_read_a_disabled_output_are_each_walked_on
             block[0]["S231:hasOutput"] = references(&[own.as_str(), "sub.yd"]);
             block[2]["S231:isConnectedTo"] = references(&["sub.yd"]);
         });
-        // The most measured is 25.1 steps an item.
-        let (outcome, cost) = counted_import(graph, Walks::new(blocks, 4), StepsPerItem(28));
+        // The most measured is 25.1 steps an item and 75.1 reads of keys a lister.
+        let (outcome, cost) = counted_claims(
+            graph,
+            Walks::new(blocks, 4),
+            Keys::new(blocks, 85),
+            StepsPerItem(28),
+        );
         assert_eq!(outcome, yd_too_deep_and_y_undriven());
         cost
     }));
@@ -240,8 +276,13 @@ fn many_deep_drivers_readers_and_listers_of_a_disabled_input_are_each_walked_onc
             block[2]["S231:isConnectedTo"] = references(&["sub.ud"]);
             block[3]["S231:isConnectedTo"] = references(&["sub.ud"]);
         });
-        // The most measured is 26.3 steps an item.
-        let (outcome, cost) = counted_import(graph, Walks::new(blocks, 4), StepsPerItem(30));
+        // The most measured is 26.3 steps an item and 74.1 reads of keys a lister.
+        let (outcome, cost) = counted_claims(
+            graph,
+            Walks::new(blocks, 4),
+            Keys::new(blocks, 85),
+            StepsPerItem(30),
+        );
         assert_eq!(
             outcome,
             Outcome::Refused(vec![
@@ -277,8 +318,13 @@ fn many_claimants_of_one_port_refuse_the_nested_port_it_meets_once() {
             graph.extend(claimant);
         }
         graph.push(real_out("y", &[], false));
-        // The most measured is 4.1 steps an item.
-        let (outcome, cost) = counted_import(graph, Walks::new(count + 1, 2), StepsPerItem(5));
+        // The most measured is 4.1 steps an item and 8.1 reads of keys a claimant.
+        let (outcome, cost) = counted_claims(
+            graph,
+            Walks::new(count + 1, 2),
+            Keys::new(count + 1, 10),
+            StepsPerItem(5),
+        );
         assert_eq!(
             outcome,
             Outcome::Refused(vec![
@@ -318,8 +364,13 @@ fn many_claimants_of_a_port_in_many_relations_are_resolved_once() {
             graph.extend(claimant);
         }
         graph.push(real_out("y", &[], false));
-        // The most measured is 3.8 steps an item.
-        let (outcome, cost) = counted_import(graph, Walks::new(count + 1, 2), StepsPerItem(5));
+        // The most measured is 3.8 steps an item and 8.1 reads of keys a claimant.
+        let (outcome, cost) = counted_claims(
+            graph,
+            Walks::new(count + 1, 2),
+            Keys::new(count + 1, 10),
+            StepsPerItem(5),
+        );
         let Outcome::Refused(diagnostics) = outcome else {
             panic!("expected a refusal");
         };
@@ -333,13 +384,14 @@ fn many_claimants_of_a_port_in_many_relations_are_resolved_once() {
     }));
 }
 
-/// A chain of 64 pruned composites inside `sub` whose bottom block `deep` lists 2,000 outputs
-/// `deep.p0`, `deep.p1`, …, every composite of the chain listing all of them too: 130,000
+/// A chain of 64 pruned composites inside `sub` whose bottom block `deep` lists 1,500 outputs
+/// `deep.p0`, `deep.p1`, …, every composite of the chain listing all of them too: 97,500
 /// claims, each resolved with at most two walks of at most 65 hops. The claimants nest, so the
 /// ports have a side, and `deep.p0 → sub.ud` loads with `y` warned.
 #[test]
 fn many_nested_claimants_of_many_ports_are_each_walked_at_most_twice() {
-    assert_linear([500, 2_000].map(|count| {
+    // The document grows twelvefold, so that a pass reading one key for each pair of ports shows.
+    assert_linear([125, 1_500].map(|count| {
         let ports: Vec<String> = (0..count).map(|index| format!("deep.p{index}")).collect();
         let port_refs: Vec<&str> = ports.iter().map(String::as_str).collect();
         let mut graph = root(&["sub"], &[], &["y"]);
@@ -365,8 +417,13 @@ fn many_nested_claimants_of_many_ports_are_each_walked_at_most_twice() {
             graph.push(real_out(port, to, false));
         }
         graph.push(real_out("y", &[], false));
-        // The most measured is 34.8 steps an item.
-        let (outcome, cost) = counted_import(graph, Walks::new(65 * count, 2), StepsPerItem(40));
+        // The most measured is 34.8 steps an item and 144.5 reads of keys a claim.
+        let (outcome, cost) = counted_claims(
+            graph,
+            Walks::new(65 * count, 2),
+            Keys::new(65 * count, 165),
+            StepsPerItem(40),
+        );
         assert_eq!(
             outcome,
             Outcome::Loaded {
@@ -416,8 +473,13 @@ fn many_claimants_nesting_in_one_chain_past_the_bound_are_each_walked_at_most_tw
         }
         graph.extend(constant("leaf", &["sub.ud"], false));
         graph.push(real_out("y", &[], false));
-        // The most measured is 11.0 steps an item.
-        let (outcome, cost) = counted_import(graph, Walks::new(count + 1, 2), StepsPerItem(13));
+        // The most measured is 11.0 steps an item and 310.1 reads of keys a claimant.
+        let (outcome, cost) = counted_claims(
+            graph,
+            Walks::new(count + 1, 2),
+            Keys::new(count + 1, 350),
+            StepsPerItem(13),
+        );
         assert_eq!(
             outcome,
             Outcome::Refused(vec![
@@ -446,8 +508,9 @@ fn port_one_node_lists_many_times_is_claimed_once_per_node() {
         second[0]["S231:hasOutput"] = references(&listed);
         graph.extend(second);
         graph.push(real_out("y", &[], false));
-        // The most measured is 0.51 steps an item.
-        let (outcome, cost) = counted_import(graph, Walks::FIXED, StepsPerItem(1));
+        // The most measured is 0.51 steps an item and 2.1 reads of keys a copy.
+        let (outcome, cost) =
+            counted_claims(graph, Walks::FIXED, Keys::new(copies, 3), StepsPerItem(1));
         assert_eq!(
             outcome,
             Outcome::Refused(vec![
@@ -455,6 +518,9 @@ fn port_one_node_lists_many_times_is_claimed_once_per_node() {
                 warning(DiagCode::UndrivenBoundaryOutput, UNDRIVEN_OUTPUT, "y"),
             ])
         );
+        // Two of the 8 texts read an item are lookups of a node by its `@id`, the most of any test
+        // here: without their count it is 6.
+        assert!(cost.counts.lookups >= 7 * cost.items, "{cost:?}");
         cost
     }));
 }

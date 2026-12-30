@@ -2,11 +2,17 @@
 //!
 //! The resolver and the `@context` reader count here what grows with a hostile document: each
 //! time they read a text to look it up or to copy it, with its length; each endpoint, edge, claim
-//! or hop they visit; and each walk they start through containers. The counts are what the cost
+//! or hop they visit; each walk they start through containers; and each time a [`crate::key::Key`]
+//! of theirs is compared, hashed or looked at. The counts are what the cost
 //! tests hold to a bound linear in the document, instead of timing the import. They are taken
 //! where the passes reach their data (the endpoint tables, the walks, the lookups by text), so a
 //! pass that asks again is counted again; work that reaches its data another way is not seen.
-//! Outside test builds the three functions do nothing.
+//! Outside test builds the four functions do nothing.
+//!
+//! The counts are the same on every run, because no counted container has a random seed in a test
+//! build: a hashed set of keys is a [`crate::key::KeySet`], whose hasher is fixed there, and the
+//! others are ordered or count each lookup alone. Between architectures the reads of a hashed set
+//! may differ, since the standard library probes it in groups of another width.
 
 /// What an import did, as counted on one thread.
 #[cfg(test)]
@@ -20,6 +26,9 @@ pub(crate) struct Counts {
     pub(crate) steps: usize,
     /// The walks started up through containers.
     pub(crate) walks: usize,
+    /// The reads of keys: one for each comparison of two, each hash of one and each look at the
+    /// value one holds.
+    pub(crate) keys: usize,
 }
 
 #[cfg(test)]
@@ -30,6 +39,7 @@ impl Counts {
         bytes: usize::MAX,
         steps: usize::MAX,
         walks: usize::MAX,
+        keys: usize::MAX,
     };
 
     /// Whether every count is within `budget`'s.
@@ -38,6 +48,7 @@ impl Counts {
             && self.bytes <= budget.bytes
             && self.steps <= budget.steps
             && self.walks <= budget.walks
+            && self.keys <= budget.keys
     }
 }
 
@@ -45,7 +56,7 @@ impl Counts {
 std::thread_local! {
     /// The work counted on this thread.
     static COUNTS: std::cell::Cell<Counts> = const { std::cell::Cell::new(Counts {
-        lookups: 0, bytes: 0, steps: 0, walks: 0,
+        lookups: 0, bytes: 0, steps: 0, walks: 0, keys: 0,
     }) };
     /// The counts past which this thread panics: a test arms them at its bounds, so work of
     /// another complexity class fails at once instead of running for minutes.
@@ -87,6 +98,16 @@ pub(crate) fn walk() {
     });
 }
 
+/// Count one read of a key: a comparison with another, a hash, or a look at its value.
+#[inline]
+pub(crate) fn read_key() {
+    #[cfg(test)]
+    add(Counts {
+        keys: 1,
+        ..Counts::default()
+    });
+}
+
 #[cfg(test)]
 fn add(work: Counts) {
     let held = COUNTS.get();
@@ -95,6 +116,7 @@ fn add(work: Counts) {
         bytes: held.bytes.saturating_add(work.bytes),
         steps: held.steps.saturating_add(work.steps),
         walks: held.walks.saturating_add(work.walks),
+        keys: held.keys.saturating_add(work.keys),
     };
     COUNTS.set(total);
     let budget = BUDGET.get();
@@ -105,8 +127,8 @@ fn add(work: Counts) {
 }
 
 /// Run `run` with the counts at zero and the budget at `budget`: its result and what it counted
-/// on this thread, the same on every run and every host. Panics as soon as a count passes the
-/// budget.
+/// on this thread, the same on every run (the module documentation says why). Panics as soon as a
+/// count passes the budget.
 #[cfg(test)]
 pub(crate) fn counted_within<R>(budget: Counts, run: impl FnOnce() -> R) -> (R, Counts) {
     COUNTS.set(Counts::default());

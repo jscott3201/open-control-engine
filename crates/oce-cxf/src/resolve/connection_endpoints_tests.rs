@@ -6,6 +6,7 @@ use std::sync::Arc;
 use oce_model::{ConnectorId, Dir, ValueType};
 
 use super::{EndpointId, EndpointLookups, EndpointTable};
+use crate::node_map::NodeMap;
 use crate::resolve::ResolverDiagnostics;
 use crate::resolve::specialize::Specialization;
 
@@ -15,7 +16,7 @@ struct Fixture<'a> {
     boundary_out: HashSet<&'a str>,
     conn_of_iri: HashMap<&'a str, ConnectorId>,
     connector_dirs: Vec<Dir>,
-    by_id: HashMap<&'a str, &'a crate::dto::Node>,
+    by_id: NodeMap<'a>,
     boundary_types: HashMap<&'a str, Option<ValueType>>,
     inactive_dirs: HashMap<&'a str, Option<Dir>>,
     erased_boundaries: HashSet<&'a str>,
@@ -29,7 +30,7 @@ impl<'a> Fixture<'a> {
             boundary_out: HashSet::from(["urn:top:y"]),
             conn_of_iri: HashMap::from([("urn:child:u", ConnectorId(0))]),
             connector_dirs: vec![Dir::In],
-            by_id: HashMap::new(),
+            by_id: NodeMap::default(),
             boundary_types: HashMap::from([
                 ("urn:top:u", Some(ValueType::Real)),
                 ("urn:top:y", None),

@@ -60,6 +60,7 @@ use oce_model::{EnumClassId, Value, enum_class_id, enum_member_ordinal};
 
 use crate::document_groundings::DocumentGroundings;
 use crate::dto::{CxfValue, Node};
+use crate::node_map::NodeMap;
 use crate::resolve::ResolverDiagnostics;
 use crate::scope_chain::{IndexedEntries, ScopeFrame};
 
@@ -258,7 +259,7 @@ pub(super) fn evaluate_declarations<'a>(
     node: &'a Node,
     appended: &[&'a str],
     enclosing: &Arc<ScopeFrame>,
-    by_id: &HashMap<&str, &'a Node>,
+    by_id: &NodeMap<'a>,
     groundings: &mut DocumentGroundings,
     mut pass: Pass<'_>,
 ) -> Evaluation<'a> {

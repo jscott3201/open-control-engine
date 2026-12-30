@@ -18,7 +18,7 @@ use std::sync::Arc;
 use oce_diag::{DiagCode, Diagnostic};
 
 use crate::document_groundings::DocumentGroundings;
-use crate::dto::Node;
+use crate::node_map::NodeMap;
 use crate::resolve::ResolverDiagnostics;
 use crate::scope_chain::ScopeFrame;
 
@@ -36,7 +36,7 @@ pub(in crate::resolve) const MAX_COMPOSITE_NESTING_DEPTH: usize = 64;
 
 /// The mutable state of one document's containment walk.
 pub(super) struct Containment<'a, 'd> {
-    by_id: &'a HashMap<&'a str, &'a Node>,
+    by_id: &'a NodeMap<'a>,
     specialization: &'a Specialization,
     diags: &'d mut ResolverDiagnostics,
     /// The parameter nodes already shape-checked in this resolve (issue #559).
@@ -60,7 +60,7 @@ pub(super) struct Containment<'a, 'd> {
 impl<'a, 'd> Containment<'a, 'd> {
     /// A fresh walk over `by_id` under the completed `specialization`.
     pub(super) fn new(
-        by_id: &'a HashMap<&'a str, &'a Node>,
+        by_id: &'a NodeMap<'a>,
         specialization: &'a Specialization,
         diags: &'d mut ResolverDiagnostics,
         checked: &'d mut CheckedParameters,

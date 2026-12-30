@@ -43,6 +43,7 @@ use oce_model::{BlockId, BlockInstance, Connector, ConnectorId, Dir, ModelGraph,
 
 use crate::dto::{CxfDocument, Node};
 use crate::instance_path_budget::InstancePathBudget;
+use crate::node_map::NodeMap;
 use crate::{CxfError, bridge};
 mod diagnostic_list;
 pub(crate) use diagnostic_list::ResolverDiagnostics;
@@ -286,7 +287,7 @@ fn resolve_expanded(
             "CXF @graph is empty — nothing to resolve",
         )]));
     }
-    let mut by_id: HashMap<&str, (usize, &Node)> = HashMap::with_capacity(doc.graph.len());
+    let mut positioned: HashMap<&str, (usize, &Node)> = HashMap::with_capacity(doc.graph.len());
     for (index, node) in doc.graph.iter().enumerate() {
         if node.id.is_empty() {
             let subject = format!("connector at @graph[{index}]");
@@ -299,7 +300,7 @@ fn resolve_expanded(
             );
             continue;
         }
-        if let Some((first_index, _)) = by_id.insert(node.id.as_str(), (index, node)) {
+        if let Some((first_index, _)) = positioned.insert(node.id.as_str(), (index, node)) {
             diags.push(
                 Diagnostic::error(
                     DiagCode::DuplicateId,
@@ -312,18 +313,16 @@ fn resolve_expanded(
             );
         }
     }
+    let positioned = NodeMap::of(positioned);
     reference_keys::refuse(doc, &mut diags);
     if !has_errors(&diags) {
-        vocabulary_roles::check(doc, &by_id, &mut diags);
+        vocabulary_roles::check(doc, &positioned, &mut diags);
     }
     if has_errors(&diags) {
         return Err(refused(finalize_diags(diags, &HashMap::new())));
     }
 
-    let by_id: HashMap<&str, &Node> = by_id
-        .into_iter()
-        .map(|(id, (_, node))| (id, node))
-        .collect();
+    let by_id: NodeMap<'_> = positioned.map(|(_, node)| node);
     let (specialization, withheld) = specialize(doc, &by_id, &mut diags);
     // --- Step 1b: an active extension block refuses the document before lowering reads its
     // structure (see `extension_blocks`); the withheld findings are released on this path too.
