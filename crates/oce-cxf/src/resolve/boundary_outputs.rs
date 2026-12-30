@@ -7,6 +7,7 @@ use oce_diag::{DiagCode, Diagnostic};
 use oce_model::{Attrs, BoundaryOutput, ConnectorId, NoAttrs, ValueType};
 
 use crate::dto::{CxfDocument, Node};
+use crate::node_map::NodeMap;
 use crate::resolve::ResolverDiagnostics;
 
 use super::attrs::connector_attrs;
@@ -62,7 +63,7 @@ pub(super) struct DeclaredOutputs<'s, 'a> {
     /// Instance-port connector ids by IRI.
     pub(super) conn_of_iri: &'s HashMap<&'a str, ConnectorId>,
     /// The lowered `@graph` index.
-    pub(super) by_id: &'s HashMap<&'a str, &'a Node>,
+    pub(super) by_id: &'s NodeMap<'a>,
     /// Step 9's distinct drivers per declared output.
     pub(super) drivers: &'s HashMap<String, HashSet<OutputDriver>>,
     /// The declared outputs whose every connection Step 9 dropped for an inactive end.
@@ -203,7 +204,7 @@ fn refuse_multiply_driven(
 fn warn_undriven(
     top: &Node,
     boundary_out: &HashSet<&str>,
-    by_id: &HashMap<&str, &Node>,
+    by_id: &NodeMap<'_>,
     drivers: &HashMap<String, HashSet<OutputDriver>>,
     refused: &HashSet<&str>,
     diags: &mut ResolverDiagnostics,

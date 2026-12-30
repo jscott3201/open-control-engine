@@ -1,12 +1,11 @@
 //! The directions [`declared_dirs`] gives inactive ports.
 
-use std::collections::HashMap;
-
 use oce_model::Dir;
 use serde_json::json;
 
 use super::declared_dirs;
-use crate::dto::{CxfDocument, Node};
+use crate::dto::CxfDocument;
+use crate::node_map::NodeMap;
 use crate::resolve::ResolverDiagnostics;
 use crate::resolve::specialize::specialize;
 
@@ -60,7 +59,7 @@ fn document() -> CxfDocument {
 #[test]
 fn every_inactive_port_takes_the_direction_its_declaration_gives_it() {
     let doc = document();
-    let by_id: HashMap<&str, &Node> = doc
+    let by_id: NodeMap<'_> = doc
         .graph
         .iter()
         .map(|node| (node.id.as_str(), node))

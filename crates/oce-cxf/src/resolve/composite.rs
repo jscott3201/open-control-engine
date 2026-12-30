@@ -6,6 +6,7 @@ use std::sync::Arc;
 use crate::bridge;
 use crate::document_groundings::DocumentGroundings;
 use crate::dto::{CxfDocument, Node};
+use crate::node_map::NodeMap;
 use crate::resolve::ResolverDiagnostics;
 use crate::work;
 use oce_diag::{DiagCode, Diagnostic};
@@ -135,7 +136,7 @@ impl<'a> LoweredCxf<'a> {
 /// reconciliation) — including on the no-root early return, where no chain is evaluated.
 pub(super) fn lower<'a>(
     doc: &'a CxfDocument,
-    by_id: &HashMap<&str, &Node>,
+    by_id: &NodeMap<'_>,
     specialization: &Specialization,
     withheld: WithheldFindings<'_>,
     checked: &mut CheckedParameters,
@@ -260,7 +261,7 @@ fn authored_targets(node: &Node) -> Vec<Arc<str>> {
 
 fn root_composite<'a>(
     doc: &'a CxfDocument,
-    by_id: &HashMap<&str, &Node>,
+    by_id: &NodeMap<'_>,
     diags: &mut ResolverDiagnostics,
 ) -> Option<&'a str> {
     let composites: Vec<&str> = doc
@@ -642,7 +643,7 @@ mod tests {
 
     #[test]
     fn ordinary_direct_target_does_not_consume_boundary_budget() {
-        let by_id = HashMap::new();
+        let by_id = NodeMap::default();
         let specialization = Specialization::default();
         let boundary = CompositeOrientation::default();
         let mut endpoints = super::super::composite_orientation::LoweringEndpoints::default();

@@ -1,6 +1,8 @@
 //! Synthesized connector orientation, ordering, and resource bounds.
 
-use crate::derived_output_documents::{FanoutTarget, derived_output_document};
+use crate::derived_output_documents::{
+    FanoutTarget, derived_output_document, skipped_source_fanout,
+};
 
 use super::*;
 
@@ -261,52 +263,7 @@ fn synthesized_output_relation_bytes_are_aggregated() {
 }
 
 fn assert_skipped_synthesized_fanout(target_kind: FanoutTarget, expected_message: &str) {
-    let mut document = derived_output_document(false, false);
-    let owner = format!("http://example.org#{}.con", "x".repeat(65_536));
-    let parameter = format!("{owner}.k");
-    let output = format!("{owner}.y");
-    node_mut(&mut document, ".sub")["S231:containsBlock"] = json!({ "@id": owner });
-    node_mut(&mut document, ".sub.con.k")["@id"] = json!(parameter);
-    let instance = node_mut(&mut document, ".sub.con");
-    instance["@id"] = json!(owner);
-    instance["S231:hasInstance"] = json!([
-        { "@id": parameter },
-        { "@id": output },
-        { "@id": output }
-    ]);
-    let target = match target_kind {
-        FanoutTarget::LeafInput => "http://example.org#derived_output.post.u",
-        FanoutTarget::BoundaryInput => {
-            node_mut(&mut document, "#derived_output")["S231:hasInput"] =
-                json!({ "@id": "http://example.org#derived_output.u" });
-            document["@graph"]
-                .as_array_mut()
-                .expect("@graph")
-                .push(json!({
-                    "@id": "http://example.org#derived_output.u",
-                    "@type": "S231:RealInput",
-                    "S231:isOfDataType": { "@id": "S231:Real" }
-                }));
-            "http://example.org#derived_output.u"
-        }
-        FanoutTarget::BoundaryOutput => {
-            node_mut(&mut document, "#derived_output")["S231:hasOutput"] =
-                json!({ "@id": "http://example.org#derived_output.y" });
-            document["@graph"]
-                .as_array_mut()
-                .expect("@graph")
-                .push(json!({
-                    "@id": "http://example.org#derived_output.y",
-                    "@type": "S231:RealOutput",
-                    "S231:isOfDataType": { "@id": "S231:Real" }
-                }));
-            "http://example.org#derived_output.y"
-        }
-    };
-    let mut targets = vec![json!({ "@id": output })];
-    targets.extend(std::iter::repeat_n(json!({ "@id": target }), 65_535));
-    node_mut(&mut document, ".sub.y")["S231:isConnectedTo"] = Value::Array(targets);
-
+    let (document, output) = skipped_source_fanout(target_kind, 65_536, 65_535);
     let diagnostics = import(&document).expect_err("skipped synthesized source must reject");
     let missing_sources = diagnostics
         .iter()

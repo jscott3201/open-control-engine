@@ -6,13 +6,12 @@
 //! other each listing a node of its own named so that the ids sort in leaf order; their
 //! diagnostics are compared whole once the separate ids are renamed to the shared one.
 
-use std::collections::HashMap;
-
 use oce_model::Value;
 
 use super::tests::{leaves, node, read_counted, separate, shared, tables};
 use super::{DocumentGroundings, Retained};
-use crate::dto::{CxfDocument, CxfValue, Node};
+use crate::dto::{CxfDocument, CxfValue};
+use crate::node_map::NodeMap;
 use crate::scope_chain::ParamScope;
 use crate::{CxfError, MAX_DOCUMENT_EVAL_FUEL, ResolveOptions, import_cxf, parse_document};
 
@@ -196,7 +195,7 @@ fn fuel_of(text: &str) -> u64 {
 fn source_bytes_are_paid_only_on_parse_even_for_a_failed_lookup() {
     for (text, reads_name) in [("\"Δ\"", false), ("missing + 0", true)] {
         let doc = owned(2, &serde_json::to_string(text).unwrap());
-        let by_id: HashMap<&str, &Node> = doc.graph.iter().map(|n| (n.id.as_str(), n)).collect();
+        let by_id: NodeMap<'_> = doc.graph.iter().map(|n| (n.id.as_str(), n)).collect();
         let node = by_id["urn:q"];
         let value = node.value.as_deref().unwrap();
         let mut cache = DocumentGroundings::of(&doc.graph, &by_id);
@@ -231,7 +230,7 @@ fn source_bytes_are_paid_only_on_parse_even_for_a_failed_lookup() {
 #[test]
 fn cached_dependencies_survive_exhaustion_but_unpaid_parses_are_never_cached() {
     let doc = owned(2, "\"later + 1\"");
-    let by_id: HashMap<&str, &Node> = doc.graph.iter().map(|n| (n.id.as_str(), n)).collect();
+    let by_id: NodeMap<'_> = doc.graph.iter().map(|n| (n.id.as_str(), n)).collect();
     let node = by_id["urn:q"];
     let value = node.value.as_deref().unwrap();
     let CxfValue::Expr(text) = value else {
@@ -379,7 +378,7 @@ fn an_array_evaluation_is_kept_only_at_the_count_the_element_budget_charged() {
     // owner's, refused by its shape, and nothing is kept, so a node the document declares at one
     // element cannot keep a million. Read at the count it builds, it is kept once.
     let doc = owned(2, "\"fill(1.0, 1000000)\"");
-    let by_id: HashMap<&str, &Node> = doc.graph.iter().map(|n| (n.id.as_str(), n)).collect();
+    let by_id: NodeMap<'_> = doc.graph.iter().map(|n| (n.id.as_str(), n)).collect();
     let (node, value) = (
         by_id["urn:q"],
         doc.graph[2].value.as_deref().expect("a value"),
@@ -405,7 +404,7 @@ fn an_array_evaluation_is_kept_only_at_the_count_the_element_budget_charged() {
     );
     // An array that reads a name, or fails, is not kept either.
     let doc = owned(2, "\"fill(k, 2)\"");
-    let by_id: HashMap<&str, &Node> = doc.graph.iter().map(|n| (n.id.as_str(), n)).collect();
+    let by_id: NodeMap<'_> = doc.graph.iter().map(|n| (n.id.as_str(), n)).collect();
     let (node, value) = (
         by_id["urn:q"],
         doc.graph[2].value.as_deref().expect("a value"),
@@ -428,7 +427,7 @@ fn a_kept_string_is_the_literal_and_a_kept_error_quotes_at_most_its_text() {
     // literal, shared with every table, and an error is bounded by the text it quotes.
     let text = "y".repeat(60_000);
     let doc = owned(2, &format!("\"\\\"{text}\\\"\""));
-    let by_id: HashMap<&str, &Node> = doc.graph.iter().map(|n| (n.id.as_str(), n)).collect();
+    let by_id: NodeMap<'_> = doc.graph.iter().map(|n| (n.id.as_str(), n)).collect();
     let (node, value) = (
         by_id["urn:q"],
         doc.graph[2].value.as_deref().expect("a value"),
@@ -453,7 +452,7 @@ fn a_kept_string_is_the_literal_and_a_kept_error_quotes_at_most_its_text() {
             "{{ \"@value\": \"{lexical}\", \"@type\": \"http://www.w3.org/2001/XMLSchema#double\" }}"
         ),
     );
-    let by_id: HashMap<&str, &Node> = doc.graph.iter().map(|n| (n.id.as_str(), n)).collect();
+    let by_id: NodeMap<'_> = doc.graph.iter().map(|n| (n.id.as_str(), n)).collect();
     let (node, value) = (
         by_id["urn:q"],
         doc.graph[2].value.as_deref().expect("a value"),
@@ -467,7 +466,7 @@ fn a_kept_string_is_the_literal_and_a_kept_error_quotes_at_most_its_text() {
     assert_eq!(groundings.retained().scalars, 1);
     // A node no second owner lists keeps nothing at all.
     let doc = owned(1, &format!("\"\\\"{text}\\\"\""));
-    let by_id: HashMap<&str, &Node> = doc.graph.iter().map(|n| (n.id.as_str(), n)).collect();
+    let by_id: NodeMap<'_> = doc.graph.iter().map(|n| (n.id.as_str(), n)).collect();
     let (node, value) = (
         by_id["urn:q"],
         doc.graph[1].value.as_deref().expect("a value"),

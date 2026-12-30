@@ -323,14 +323,26 @@ fn terms_that_differ_only_in_case_or_normalization_are_two_terms() {
 
 /// The most one `@context` list may cost: two map operations for each binding, one to find what the
 /// term is bound to and one to record the outcome, and two more for each term, for what it was
-/// first bound to; and no refusal built that the list has no room for, but the one that finds it
-/// full.
-fn context_budget(bindings: usize, terms: usize) -> Counts {
+/// first bound to; no refusal built that the list has no room for, but the one that finds it full;
+/// and `keys_each` reads of the terms the maps hold for each binding, which each test states from
+/// what it measures, rounded up to less than twice. A map reads a few terms for each doubling of
+/// its size to find one, a list half of them.
+fn context_budget(bindings: usize, terms: usize, keys_each: usize) -> Counts {
     Counts {
         lookups: 2 * bindings + 2 * terms,
         steps: terms,
+        keys: keys_each * bindings,
         ..Counts::UNLIMITED
     }
+}
+
+/// Assert that the terms were read at least half as often as `budget` allows, as a bound under
+/// twice what is measured allows: a lost count would hold any bound.
+fn assert_terms_counted(counts: Counts, budget: Counts) {
+    assert!(
+        counts.keys * 2 >= budget.keys,
+        "reads of keys are missing from {counts:?} of {budget:?}"
+    );
 }
 
 /// `maps` maps of `terms` terms each, every term bound to a new IRI in every map.
@@ -355,15 +367,16 @@ fn maps_rebinding_every_term(maps: usize, terms: usize) -> Context {
 #[test]
 fn many_maps_of_many_rebound_terms_cost_two_lookups_a_binding() {
     // Up to 64 maps of 4,096 terms each: 262,144 bindings, and 4,096 refusals, one per term, each
-    // naming entries 0 and 1. The counts show how many times the maps are asked for a term, at most
-    // twice a binding and twice more a term. They do not show what one answer costs, so they would
-    // not see a map read as a list.
+    // naming entries 0 and 1. The lookups show how many times the maps are asked for a term, at
+    // most twice a binding and twice more a term; the reads of keys show what the answers cost. The
+    // most measured is 21.3 reads a binding.
     let terms = 4_096;
     for maps in [16, 64] {
         let context = maps_rebinding_every_term(maps, terms);
-        let budget = context_budget(maps * terms, terms);
+        let budget = context_budget(maps * terms, terms, 25);
         let ((_, diags), counts) = counted_within(budget, || read(&context));
         assert!(counts.lookups >= maps * terms, "{maps} maps: {counts:?}");
+        assert_terms_counted(counts, budget);
         assert_eq!(counts.steps, terms, "{maps} maps: one refusal a term");
         assert_eq!(diags.len(), terms);
         assert_eq!(diags[0], rebound("t00000", 0, 1));
@@ -406,8 +419,10 @@ fn assert_listed_until_full(diags: &[Diagnostic], terms: usize) -> usize {
 fn refusals_a_full_list_has_no_room_for_are_counted_and_never_built() {
     let terms = 40_000;
     let context = list(&[long_terms(terms, MAX), long_terms(terms, MIN)]);
-    let budget = context_budget(2 * terms, terms);
+    // The most measured is 66.6 reads of keys a binding.
+    let budget = context_budget(2 * terms, terms, 75);
     let ((_, diags), counts) = counted_within(budget, || read(&context));
+    assert_terms_counted(counts, budget);
     let listed = assert_listed_until_full(&diags, terms);
     assert!((listed..=listed + 1).contains(&counts.steps), "{counts:?}");
 }
@@ -424,7 +439,8 @@ fn a_hostile_list_of_rebound_terms_is_refused_within_the_refusal_list_budget() {
             .expect("the fixture is JSON");
     document["@context"] = json!([first, long_terms(terms, MIN)]);
     let bytes = serde_json::to_vec(&document).expect("serialize");
-    let budget = context_budget(2 * terms + 1, terms + 1);
+    // The most measured is 65.8 reads of keys a binding.
+    let budget = context_budget(2 * terms + 1, terms + 1, 75);
     let (result, counts) =
         counted_within(budget, || import_cxf(&bytes, &ResolveOptions::default()));
     let Err(CxfError::Validation { diagnostics, .. }) = result else {
@@ -432,5 +448,6 @@ fn a_hostile_list_of_rebound_terms_is_refused_within_the_refusal_list_budget() {
     };
     let listed = assert_listed_until_full(&diagnostics, terms);
     assert!(counts.lookups >= 2 * terms, "{counts:?}");
+    assert_terms_counted(counts, budget);
     assert!((listed..=listed + 1).contains(&counts.steps), "{counts:?}");
 }

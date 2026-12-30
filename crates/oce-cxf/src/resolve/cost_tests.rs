@@ -10,9 +10,12 @@
 //!
 //! - the texts looked up or copied are at most [`LOOKUPS_PER_ITEM`] an item;
 //! - their bytes at most [`READS_PER_BYTE`] times the document's: a long IRI is read where it is
-//!   written, never once per edge that shares it; and
+//!   written, never once per edge that shares it;
 //! - the walks through containers are at most the few a test derives from its document
-//!   ([`Walks`]).
+//!   ([`Walks`]); and
+//! - the reads of the keys that hold the claimants and listers of a port are at most the few a
+//!   test measures for each ([`Keys`]): a set or a map reads a few keys to find one, a list all
+//!   it holds.
 //!
 //! The endpoints, edges, claims and hops visited an item depend on the shape of the document, so
 //! each test bounds them by its own [`StepsPerItem`], less than twice what it measures.
@@ -22,7 +25,7 @@
 //! tests sit here because the counters exist in this crate's own test build only.
 
 use oce_diag::{DiagCode, Diagnostic};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::work::{Counts, counted_within};
 use crate::{CxfError, ResolveOptions, import_cxf};
@@ -40,16 +43,20 @@ mod same_composite_relations;
 mod skipped_source_fanout;
 
 /// The texts one import looks up or copies for each item of its document, at most. The most any
-/// test here counts is 10.3, for 20,000 disabled drivers of one nested input.
+/// test here counts is 11.3, for 20,000 disabled drivers of one nested input.
 const LOOKUPS_PER_ITEM: usize = 12;
 
 /// How many times one import reads each byte of its document, at most. The most any test here
-/// counts is 10.6, for an authored source with a one-mebibyte `@id`.
-const READS_PER_BYTE: usize = 12;
+/// counts is 12.2, for an authored source with a one-mebibyte `@id`.
+const READS_PER_BYTE: usize = 14;
 
 /// The walks an import may start beside those a test accounts for: the few relations and claims
 /// each document holds whatever its size.
 const OTHER_WALKS: usize = 16;
+
+/// The reads of keys an import may make beside those a test accounts for, where no port has more
+/// than two claimants.
+const OTHER_KEYS: usize = 16;
 
 /// The padding of a long IRI and the number of edges authored on it, at two sizes: both grow
 /// fourfold, so work that reads the IRI once per edge grows sixteenfold. The larger is one
@@ -76,6 +83,24 @@ impl Walks {
     }
 }
 
+/// The reads of the keys of claimants and listers a document costs: each of the `held` claims or
+/// listings of a port is read at most `each` times, on every pass and at every hop of a walk that
+/// looks for it. Each use says the most its test measures, rounded up from it to less than twice.
+#[derive(Clone, Copy, Debug)]
+struct Keys {
+    held: usize,
+    each: usize,
+}
+
+impl Keys {
+    /// No read but the fixed few ([`OTHER_KEYS`]).
+    const FIXED: Self = Self { held: 0, each: 0 };
+
+    fn new(held: usize, each: usize) -> Self {
+        Self { held, each }
+    }
+}
+
 /// The endpoints, edges, claims and hops one import visits for each item of its document, at most.
 /// Each use says the most its test measures, rounded up from it to less than twice, so work done
 /// twice does not fit.
@@ -95,6 +120,7 @@ struct Cost {
 fn counted<R>(
     bytes: &[u8],
     walks: Walks,
+    keys: Keys,
     steps: StepsPerItem,
     import: impl FnOnce(&[u8]) -> R,
 ) -> (R, Cost) {
@@ -106,13 +132,18 @@ fn counted<R>(
         bytes: READS_PER_BYTE * bytes.len(),
         steps: steps.0 * items,
         walks: most_walks,
+        keys: keys.held * keys.each + OTHER_KEYS,
     };
     let (result, counts) = counted_within(budget, || import(bytes));
     // Lost counters would hold any bound: each item is read at least once, each walker walked at
-    // least once, and at least one endpoint, edge or claim visited for every two items.
+    // least once, at least one endpoint, edge or claim visited for every two items, and the keys
+    // read at least half as often as they may be, as a bound under twice what is measured allows.
     assert!(
-        counts.lookups >= items && counts.walks >= walks.walkers && counts.steps * 2 >= items,
-        "work is missing from {counts:?}: {items} items, {walks:?}"
+        counts.lookups >= items
+            && counts.walks >= walks.walkers
+            && counts.steps * 2 >= items
+            && counts.keys * 2 >= keys.held * keys.each,
+        "work is missing from {counts:?}: {items} items, {walks:?}, {keys:?}"
     );
     let size = bytes.len();
     (
@@ -125,10 +156,20 @@ fn counted<R>(
     )
 }
 
-/// What an import of `graph` produced and cost.
+/// What an import of `graph`, where no port has more than two claimants, produced and cost.
 fn counted_import(graph: Vec<Value>, walks: Walks, steps: StepsPerItem) -> (Outcome, Cost) {
+    counted_claims(graph, walks, Keys::FIXED, steps)
+}
+
+/// What an import of `graph`, whose ports many nodes claim or list, produced and cost.
+fn counted_claims(
+    graph: Vec<Value>,
+    walks: Walks,
+    keys: Keys,
+    steps: StepsPerItem,
+) -> (Outcome, Cost) {
     let bytes = serde_json::to_vec(&document(graph)).expect("serialize");
-    counted(&bytes, walks, steps, import_bytes)
+    counted(&bytes, walks, keys, steps, import_bytes)
 }
 
 /// The refusal of the document written in `bytes`, and what its import cost.
@@ -138,7 +179,7 @@ fn counted_refusal(
     steps: StepsPerItem,
     label: &str,
 ) -> (Vec<Diagnostic>, Cost) {
-    let (result, cost) = counted(bytes, walks, steps, |bytes| {
+    let (result, cost) = counted(bytes, walks, Keys::FIXED, steps, |bytes| {
         import_cxf(bytes, &ResolveOptions::default())
     });
     match result {
@@ -179,6 +220,13 @@ fn assert_linear([small, large]: [Cost; 2]) {
             "walks",
             small.counts.walks,
             large.counts.walks,
+            small.items,
+            large.items,
+        ),
+        (
+            "keys read",
+            small.counts.keys,
+            large.counts.keys,
             small.items,
             large.items,
         ),

@@ -51,6 +51,7 @@ use oce_diag::{DiagCode, Diagnostic};
 use oce_model::{BlockId, Dir, ValueType};
 
 use crate::dto::{CxfDocument, Node};
+use crate::node_map::NodeMap;
 use crate::resolve::ResolverDiagnostics;
 
 use super::composite::is_runtime_composite;
@@ -236,7 +237,7 @@ impl InstanceDerivation {
 pub(super) fn derive(
     authored: &CxfDocument,
     instances: &[(BlockId, &Node, &str)],
-    by_id: &HashMap<&str, &Node>,
+    by_id: &NodeMap<'_>,
     graph_pos: &HashMap<&str, usize>,
     specialization: &Specialization,
     lists: &crate::array_lists::ArrayLists,
@@ -369,7 +370,7 @@ fn derive_one(
     block: BlockId,
     node: &Node,
     class_path: &str,
-    by_id: &HashMap<&str, &Node>,
+    by_id: &NodeMap<'_>,
     graph_pos: &HashMap<&str, usize>,
     specialization: &Specialization,
     authored_referents: &HashSet<&str>,
@@ -676,7 +677,7 @@ fn derive_one(
 fn compare_declared_interfaces(
     node: &Node,
     class_path: &str,
-    by_id: &HashMap<&str, &Node>,
+    by_id: &NodeMap<'_>,
     lists: &crate::array_lists::ArrayLists,
     diags: &mut ResolverDiagnostics,
 ) {

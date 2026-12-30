@@ -37,6 +37,7 @@ use crate::arrays::{ArrayElementBudget, expand_array_param};
 use crate::document_groundings::DocumentGroundings;
 use crate::dto::Node;
 use crate::instance_path_budget::{InstancePath::Parameter, InstancePathBudget};
+use crate::node_map::NodeMap;
 use crate::parameter_reads::{InstanceReads, StringParameterBudget};
 use crate::resolve::ResolverDiagnostics;
 use crate::scope_chain::{ParamScope, ScopeFrame};
@@ -89,7 +90,7 @@ fn listings<'a>(
 pub(super) fn ground_instance_params(
     insts: &[Inst<'_>],
     derivation: &InstanceDerivation,
-    by_id: &HashMap<&str, &Node>,
+    by_id: &NodeMap<'_>,
     lists: &mut crate::array_lists::ArrayLists,
     blocks: &mut [BlockInstance],
     checked: &mut CheckedParameters,
