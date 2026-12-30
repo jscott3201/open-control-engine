@@ -675,7 +675,8 @@ dropped frame breaks the flag, although no reading was missed for longer than th
 below. The advice above to take the frames' own tracker into the flag stays only for a rule that needs
 every scheduled frame; the clock-check allowance and the seeding of a new tracker apply here too. The
 library's design note says
-[which rules state a gap and how it is worked out](https://github.com/jscott3201/open-control-library/blob/development/docs/design/event-counters-v2.md#the-longest-gap).
+[which rules get a gap and how it is worked out](https://github.com/jscott3201/open-control-library/blob/v0.4.1/docs/design/event-counters-v2.md#the-longest-gap).
+No card of library 0.4.1 states a gap yet.
 
 For every input, polled or not:
 
@@ -693,7 +694,9 @@ For an input that the host polls:
   only when the reading is new.** A value polled for the frame carries the frame's own time.
 - **Do not report a lost poll as `MissedPoll`.** Run the frame on the last value, never on a default:
   the gap measures the loss. A report makes the next frame read false, which can reset the rule at
-  every lost poll. This is the exception to [duty 4](#the-causes-and-the-hosts-duties).
+  every lost poll. This is the exception to [duty 4](#the-causes-and-the-hosts-duties). The rustdoc of
+  `Break::MissedPoll` in 0.14.0 says to report before every such frame and does not mention the
+  exception; for these rules, follow this recipe.
 - **No tracker of the frames, where every input of the rule is polled.** While the frames stall no
   frame uses a reading, so there is no sighting, and the next one shows the gap.
 - **Choose both periods from the declared gap, with some margin.** Where polls and frames run on
@@ -1126,10 +1129,12 @@ prints and logs nothing, so nobody sees a warning in a report that the host drop
 | `export_cxf` | `ExportReport` | `warnings` |
 | `export_cxf_with_receipt` | `ExportReceipt` | `report().warnings`, and `diagnostics()` with the stage of each |
 | `inspect_blob` | `BlobSummary` | `decode_refusal`: `Some` when this build does not accept the blob |
+| `oce_validate::validate`, `validate_block_parameters`, `unify_attributes` and `unify_and_validate` | a list of `Diagnostic` | warnings |
 | `oce_author::validate_text`, `validate_text_author_side` | a list of `Finding` | errors and warnings |
+| `oce_author::emit_validated` | `Validated` | `findings`: errors and warnings |
 
-The list of the last row can hold an error. **`Ok` with an error in it is not a success**, so read the
-severity of each finding there.
+The lists of the last two rows can hold an error. **`Ok` with an error in it is not a success**, so read
+the severity of each finding there.
 
 The compiler does not warn about a report that is not used. Take it and read it:
 
@@ -1175,8 +1180,11 @@ for finding in error.all_diagnostics() {
 
 **Do not add the causes from `source()`.** The message of an `OcError` already holds the text of each
 one, so the log would say the same thing two or three times. What the message can leave out is in the
-error itself: the findings (`Validate` gives only their number). `load_cxf_with_receipt` returns an
-`OperationFailure`: there the findings are in `error.error().all_diagnostics()`.
+error itself: the findings (`Validate` gives only their number).
+
+`load_cxf_with_receipt` returns an `OperationFailure`. There, log `error.diagnostics().records()`, each
+with its `key().code()` and `message()`. Do not use `error.error().all_diagnostics()` for this: it
+leaves out the findings about a loop of blocks, such as `algebraic-loop`.
 
 ## Lifecycle names are not equipment controls
 
@@ -1274,7 +1282,8 @@ lose a captured endpoint fails with `io-identity-loss` and supplies no partial d
 
 The engine accepts the wrong values below without a message. They break limits that the Modelica
 classes behind these blocks declare. Engine 0.15.0 is planned to refuse them, at load and at a parameter
-change. Until then, check them yourself before you load a model and before each `set_param`:
+change. Until then, check them yourself before you load a model and before each `set_param`. The last
+row is about a parameter change only, because a load already refuses such a table:
 
 | Class | Require | What the engine does with another value |
 | --- | --- | --- |
@@ -1285,6 +1294,7 @@ change. Until then, check them yourself before you load a model and before each 
 | `CDL.Reals.PID` and `PIDWithReset`, with `controllerType` PD or PID | `Td/Nd >= 1e-13` s, where `Nd` is 10 if it is left out | It divides by the smaller time, and the source goes on with `1e-13` s. With `k` = 1, `r` = 1, `Td` = `5e-13` and the default `Nd`, the derivative part moves by 10 times a step of the control error, and not by 5 times ([#1401](https://github.com/jscott3201/open-control-engine/issues/1401)). |
 | `CDL.Reals.MovingAverage` | `delta >= 1e-5` s | It runs a shorter one above 0 as `1e-5` s ([#1346](https://github.com/jscott3201/open-control-engine/issues/1346)). |
 | `CDL.Reals.Ramp` | `raisingSlewRate >= 1e-12` where `Td` is left out | `Td` is then a thousandth of `raisingSlewRate`, and its smallest value is `1e-15` s. It runs a smaller one as `1e-15` s ([#1346](https://github.com/jscott3201/open-control-engine/issues/1346)). |
+| `CDL.Reals.Sources.TimeTable`, `CDL.Integers.Sources.TimeTable` and `CDL.Logical.Sources.TimeTable`, at a parameter change | In the table as it stands after the change, times that never decrease. In an Integer or Logical table also a first time of 0, and a last time that stays below `period` after it is multiplied by `timeScale`. In a periodic Real table also a last time after the first | A load refuses any other table with `parameter-out-of-range`. `set_param` and `resume` accept it, and the frames run on it without a message. With the times 0, 10 and 20 and the second one changed to 30, an Integer table never gives the value of its second row ([#1345](https://github.com/jscott3201/open-control-engine/issues/1345)). |
 
 A value that a site enters needs the same check as one in the document.
 

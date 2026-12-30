@@ -87,9 +87,8 @@ request has a table, `host.provided`, for an input that the host computes
 ([inputs with no building point](../crates/leverage/oce-bind/README.md#an-input-with-no-building-point)).
 
 Content IDs and the profile label `HostTick-v1` did not move. Version 0.14 still accepts some wrong
-parameter values: for the rates of `LimitSlewRate`, the period of `VariablePulse` and the
-hysteresis of the comparison blocks
-([known limits](host-responsibilities.md#parameter-values-the-engine-does-not-check-yet)).
+parameter values. The table of the
+[known limits](host-responsibilities.md#parameter-values-the-engine-does-not-check-yet) lists the known ones.
 
 See the [0.14.0 changes](../CHANGELOG.md#0140---2026-12-26) and the
 [upgrade checklist](#move-from-0130-to-0140).
@@ -499,9 +498,9 @@ and error variants. A CXF document that 0.13.0 loads still loads, and its conten
      start-up wait.
    - In Reference execution a NaN into `LimitSlewRate` stays to the end of the run. Keep
      Checked execution, which refuses the frame.
-   - Check the rates of `LimitSlewRate`, the period of `VariablePulse` and the hysteresis `h` of
-     the comparison blocks yourself
-     ([known limits](host-responsibilities.md#parameter-values-the-engine-does-not-check-yet)).
+   - Check every value in the table of the
+     [known limits](host-responsibilities.md#parameter-values-the-engine-does-not-check-yet)
+     yourself.
 7. **Recapture replay records.** A 0.13.0 compatibility descriptor or replay record differs
    first in its version, so `check_compatible` reports `Build`. The label stays `HostTick-v1`.
 8. **Rerun verification.** Run `oce verify` on each vector set, replace the receipts and stamp
