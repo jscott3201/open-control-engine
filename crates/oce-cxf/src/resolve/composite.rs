@@ -7,6 +7,7 @@ use crate::bridge;
 use crate::document_groundings::DocumentGroundings;
 use crate::dto::{CxfDocument, Node};
 use crate::resolve::ResolverDiagnostics;
+use crate::work;
 use oce_diag::{DiagCode, Diagnostic};
 
 use super::composite_orientation::{
@@ -250,7 +251,10 @@ pub(super) fn lower<'a>(
 fn authored_targets(node: &Node) -> Vec<Arc<str>> {
     node.is_connected_to
         .iter()
-        .map(|target| Arc::from(target.id.as_str()))
+        .map(|target| {
+            work::read_text(&target.id);
+            Arc::from(target.id.as_str())
+        })
         .collect()
 }
 

@@ -9,10 +9,9 @@
 //! port's side cannot be derived and the existing refusals apply.
 
 use crate::resolve_inactive_edges::listed_twice::LISTED_TWICE;
-use crate::resolve_inactive_edges::nested_bounds::{TOO_DEEP, pruned_chain};
 
 use super::scope_controls::y_undriven_only;
-use super::shared_claims::{NOT_OUTPUT_TO_INPUT, SHARED_PORT};
+use super::shared_claims::NOT_OUTPUT_TO_INPUT;
 use super::*;
 
 /// `sub`, holding `children`, with `sub.u → sub.y → y` and the disabled input `sub.ud`, wired to

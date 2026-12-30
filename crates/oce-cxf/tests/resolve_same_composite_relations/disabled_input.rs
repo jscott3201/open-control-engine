@@ -9,10 +9,8 @@
 //! surviving edges and boundary IO.
 
 use crate::resolve_inactive_edges::listed_twice::LISTED_TWICE;
-use crate::resolve_inactive_edges::nested_bounds::{TOO_DEEP, pruned_chain};
 
 use super::scope_controls::{second_parent_of_dis, y_undriven_only};
-use super::shared_claims::SHARED_PORT;
 use super::*;
 
 /// `sub`, holding `children`, with `sub.u → sub.y → y` and the disabled input `sub.ud`, wired to

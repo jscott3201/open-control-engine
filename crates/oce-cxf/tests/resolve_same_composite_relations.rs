@@ -13,17 +13,13 @@ use oce_cxf::{ResolveOptions, import_cxf};
 use oce_diag::{DiagCode, Diagnostic};
 use serde_json::{Value, json};
 
-use crate::resolve_inactive_edges::{
-    Outcome, UNDRIVEN, clean_load, composite, constant, document, edge, error, gain, generic_port,
-    guard, id, import, real_in, real_out, reference, references, root, warning,
-};
+use crate::inactive_documents::*;
+use crate::resolve_inactive_edges::{UNDRIVEN, clean_load, edge, import};
 
 #[path = "resolve_same_composite_relations/claimant_containment.rs"]
 mod claimant_containment;
 #[path = "resolve_same_composite_relations/claimant_order.rs"]
 mod claimant_order;
-#[path = "resolve_same_composite_relations/cost.rs"]
-mod cost;
 #[path = "resolve_same_composite_relations/disabled_input.rs"]
 mod disabled_input;
 #[path = "resolve_same_composite_relations/disabled_output.rs"]
@@ -37,44 +33,9 @@ mod shared_claims;
 #[path = "resolve_same_composite_relations/underivable_side.rs"]
 mod underivable_side;
 
-const UNREADABLE: &str = "connection between an input and an output of one nested composite \
-                          cannot be read: it is a pass-through inside the composite or feedback \
-                          outside it, and the composite's other connections do not decide which";
-const UNDRIVEN_OUTPUT: &str = "declared boundary output has no internal driver";
 const UNREAD: &str = "declared boundary input is read by no connection";
 const ONLY_DROPPED: &str = "declared boundary output is driven only by inactive conditional nodes";
-const NESTED_INPUT_ONLY_DROPPED: &str =
-    "nested composite input is driven only by inactive conditional nodes";
 const CONTRADICTORY: &str = "boundary connection has contradictory endpoint directions";
-
-/// `sub`, holding `children`, with input `sub.u` passed to `sub.y → y` and the relation between
-/// `sub.u` and `other` (an output of `sub`) authored on `other` or on `sub.u`.
-fn sub_relating(
-    children: &[&str],
-    outputs: &[&str],
-    other: &str,
-    other_guarded: bool,
-    authored_on_other: bool,
-) -> Vec<Value> {
-    let mut nodes = composite("sub", children, &["sub.u"], outputs);
-    if authored_on_other {
-        nodes.push(real_in("sub.u", &["sub.y"], false));
-        nodes.push(real_out(other, &["sub.u"], other_guarded));
-    } else {
-        nodes.push(real_in("sub.u", &["sub.y", other], false));
-        nodes.push(real_out(other, &[], other_guarded));
-    }
-    nodes.push(real_out("sub.y", &["y"], false));
-    nodes
-}
-
-/// The refusal of the relation at `sub.u`, beside the undriven warning of `y`.
-fn refused_at_u_and_y_undriven() -> Outcome {
-    Outcome::Refused(vec![
-        error(DiagCode::DirectionMismatch, UNREADABLE, "sub.u"),
-        warning(DiagCode::UndrivenBoundaryOutput, UNDRIVEN_OUTPUT, "y"),
-    ])
-}
 
 /// Probe F1: exterior feedback `sub.yd → sub.u`, every node active, `sub.yd` driven from inside
 /// by `sub.src`. Read as a pass-through `sub.yd` had two drivers and `sub.u` none, and the

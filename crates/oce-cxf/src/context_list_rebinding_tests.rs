@@ -3,8 +3,6 @@
 //! same IRI is accepted; every shape another rule owns keeps that rule's refusal alone; and the work
 //! and the refusal list stay bounded on hostile input.
 
-use std::time::{Duration, Instant};
-
 use crate::authored_diagnostics::AuthoredDiagnostics;
 use oce_diag::{DiagCode, Diagnostic, MAX_DIAGNOSTIC_TEXT_BYTES};
 use serde_json::{Value, json};
@@ -14,6 +12,8 @@ use super::rebound_refusal;
 use crate::JsonText;
 use crate::dto::Context;
 use crate::expand::token_expansion::PrefixTable;
+use crate::work::{Counts, counted_within};
+use crate::{CxfError, ResolveOptions, import_cxf};
 
 const MAX: &str = "http://data.ashrae.org/S231#max";
 const MIN: &str = "http://data.ashrae.org/S231#min";
@@ -321,12 +321,21 @@ fn terms_that_differ_only_in_case_or_normalization_are_two_terms() {
     }
 }
 
-#[test]
-fn many_maps_of_many_rebound_terms_cost_one_lookup_a_binding_and_a_bounded_list() {
-    // 64 maps of 4,096 terms each, every term bound to a new IRI in every map: 262,144 bindings,
-    // 4,096 refusals, one per term, each naming entries 0 and 1.
-    let terms = 4_096;
-    let entries: Vec<Value> = (0..64)
+/// The most one `@context` list may cost: two map operations for each binding, one to find what the
+/// term is bound to and one to record the outcome, and two more for each term, for what it was
+/// first bound to; and no refusal built that the list has no room for, but the one that finds it
+/// full.
+fn context_budget(bindings: usize, terms: usize) -> Counts {
+    Counts {
+        lookups: 2 * bindings + 2 * terms,
+        steps: terms,
+        ..Counts::UNLIMITED
+    }
+}
+
+/// `maps` maps of `terms` terms each, every term bound to a new IRI in every map.
+fn maps_rebinding_every_term(maps: usize, terms: usize) -> Context {
+    let entries: Vec<Value> = (0..maps)
         .map(|entry| {
             Value::Object(
                 (0..terms)
@@ -340,52 +349,88 @@ fn many_maps_of_many_rebound_terms_cost_one_lookup_a_binding_and_a_bounded_list(
             )
         })
         .collect();
-    let context = list(&entries);
-    let started = Instant::now();
-    let (_, diags) = read(&context);
-    assert!(
-        started.elapsed() < Duration::from_secs(30),
-        "{:?}",
-        started.elapsed()
-    );
-    assert_eq!(diags.len(), terms);
-    assert_eq!(diags[0], rebound("t00000", 0, 1));
-    assert_eq!(
-        diags[terms - 1],
-        rebound(&format!("t{:05}", terms - 1), 0, 1)
-    );
-    // 40,000 rebound terms of 64 bytes and more: what the list has no room for is counted, and the
-    // list ends with the one closing error.
-    let terms = 40_000;
+    list(&entries)
+}
+
+#[test]
+fn many_maps_of_many_rebound_terms_cost_two_lookups_a_binding() {
+    // Up to 64 maps of 4,096 terms each: 262,144 bindings, and 4,096 refusals, one per term, each
+    // naming entries 0 and 1. The counts show how many times the maps are asked for a term, at most
+    // twice a binding and twice more a term. They do not show what one answer costs, so they would
+    // not see a map read as a list.
+    let terms = 4_096;
+    for maps in [16, 64] {
+        let context = maps_rebinding_every_term(maps, terms);
+        let budget = context_budget(maps * terms, terms);
+        let ((_, diags), counts) = counted_within(budget, || read(&context));
+        assert!(counts.lookups >= maps * terms, "{maps} maps: {counts:?}");
+        assert_eq!(counts.steps, terms, "{maps} maps: one refusal a term");
+        assert_eq!(diags.len(), terms);
+        assert_eq!(diags[0], rebound("t00000", 0, 1));
+        assert_eq!(
+            diags[terms - 1],
+            rebound(&format!("t{:05}", terms - 1), 0, 1)
+        );
+    }
+}
+
+/// `terms` terms of 200 bytes and more, all bound to `iri`.
+fn long_terms(terms: usize, iri: &str) -> Value {
     let pad = "p".repeat(200);
-    let entries: Vec<Value> = [MAX, MIN]
-        .iter()
-        .map(|iri| {
-            Value::Object(
-                (0..terms)
-                    .map(|term| (format!("{pad}{term:06}"), json!(iri)))
-                    .collect(),
-            )
-        })
-        .collect();
-    let started = Instant::now();
-    let (_, diags) = read(&list(&entries));
-    assert!(
-        started.elapsed() < Duration::from_secs(30),
-        "{:?}",
-        started.elapsed()
-    );
+    Value::Object(
+        (0..terms)
+            .map(|term| (format!("{pad}{term:05}"), json!(iri)))
+            .collect(),
+    )
+}
+
+/// Assert that `diags` lists the refusals of the first terms of [`long_terms`], in at most the
+/// text a list holds, and ends with the one closing error: how many it lists.
+fn assert_listed_until_full(diags: &[Diagnostic], terms: usize) -> usize {
     let (closing, listed) = diags.split_last().expect("a list");
-    assert_eq!(closing.code, DiagCode::ResourceLimitExceeded);
+    assert_eq!(closing.code, DiagCode::ResourceLimitExceeded, "{closing:?}");
     assert!(listed.len() < terms, "{}", listed.len());
     let text: usize = listed
         .iter()
         .map(|d| d.message.len() + d.subject.as_deref().map_or(0, str::len))
         .sum();
     assert!(text <= MAX_DIAGNOSTIC_TEXT_BYTES, "{text}");
-    assert!(
-        listed
-            .iter()
-            .all(|d| d.code == DiagCode::NonSubsetConstruct && d.message.len() < 512)
-    );
+    let pad = "p".repeat(200);
+    for (term, diagnostic) in listed.iter().enumerate() {
+        assert_eq!(*diagnostic, rebound(&format!("{pad}{term:05}"), 0, 1));
+    }
+    listed.len()
+}
+
+#[test]
+fn refusals_a_full_list_has_no_room_for_are_counted_and_never_built() {
+    let terms = 40_000;
+    let context = list(&[long_terms(terms, MAX), long_terms(terms, MIN)]);
+    let budget = context_budget(2 * terms, terms);
+    let ((_, diags), counts) = counted_within(budget, || read(&context));
+    let listed = assert_listed_until_full(&diags, terms);
+    assert!((listed..=listed + 1).contains(&counts.steps), "{counts:?}");
+}
+
+#[test]
+fn a_hostile_list_of_rebound_terms_is_refused_within_the_refusal_list_budget() {
+    // A whole document through the import: two maps of 30,000 long terms, each bound to another
+    // IRI in the second, are 60,000 `@context` values, within the document's budget of 65,536.
+    let terms = 30_000;
+    let mut first = long_terms(terms, MAX);
+    first["S231"] = json!("http://data.ashrae.org/S231#");
+    let mut document: Value =
+        serde_json::from_str(include_str!("../tests/fixtures/connector_attrs.jsonld"))
+            .expect("the fixture is JSON");
+    document["@context"] = json!([first, long_terms(terms, MIN)]);
+    let bytes = serde_json::to_vec(&document).expect("serialize");
+    let budget = context_budget(2 * terms + 1, terms + 1);
+    let (result, counts) =
+        counted_within(budget, || import_cxf(&bytes, &ResolveOptions::default()));
+    let Err(CxfError::Validation { diagnostics, .. }) = result else {
+        panic!("a refusal, got {result:?}");
+    };
+    let listed = assert_listed_until_full(&diagnostics, terms);
+    assert!(counts.lookups >= 2 * terms, "{counts:?}");
+    assert!((listed..=listed + 1).contains(&counts.steps), "{counts:?}");
 }

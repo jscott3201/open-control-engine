@@ -7,7 +7,6 @@
 //! missing direction matters only if the pair's decision depends on whether this end drives it.
 
 use crate::resolve_inactive_edges::listed_twice::LISTED_TWICE;
-use crate::resolve_inactive_edges::nested_bounds::{TOO_DEEP, pruned_chain};
 
 use super::scope_controls::{second_parent_of_dis, y_undriven_only};
 use super::*;

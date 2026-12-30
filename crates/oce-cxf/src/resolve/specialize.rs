@@ -11,6 +11,7 @@ use crate::document_groundings::DocumentGroundings;
 use crate::dto::{IriRef, Node};
 use crate::resolve::ResolverDiagnostics;
 use crate::scope_chain::ScopeFrame;
+use crate::work;
 
 use super::composite::is_runtime_composite;
 use super::declaration_scope::{Pass, WithheldFindings, evaluate_declarations};
@@ -28,6 +29,7 @@ pub(super) struct Specialization {
 impl Specialization {
     /// Whether a source node was pruned by a false conditional guard.
     pub(super) fn is_inactive(&self, iri: &str) -> bool {
+        work::read_text(iri);
         self.inactive.contains(iri)
     }
 }
@@ -217,6 +219,7 @@ fn mark_inactive(node: &Node, by_id: &HashMap<&str, &Node>, inactive: &mut HashS
     let mut work = vec![node];
     let mut visited = HashSet::new();
     while let Some(node) = work.pop() {
+        work::read_text(&node.id);
         if !visited.insert(node.id.clone()) {
             continue;
         }
@@ -228,9 +231,11 @@ fn mark_inactive(node: &Node, by_id: &HashMap<&str, &Node>, inactive: &mut HashS
             .chain(node.has_parameter.iter())
             .chain(node.has_constant.iter())
         {
+            work::read_text(&child.id);
             inactive.insert(child.id.clone());
         }
         for child in node.contains_block.iter().map(|r| r.id.as_str()) {
+            work::read_text(child);
             inactive.insert(child.to_owned());
             if let Some(child_node) = by_id.get(child).copied() {
                 work.push(child_node);

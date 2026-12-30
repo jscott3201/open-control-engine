@@ -6,12 +6,9 @@ use oce_model::ModelGraph;
 use serde_json::{Value, json};
 
 use crate::bless;
+use crate::derived_output_documents::node_mut;
 #[path = "resolve_composite_orientation/diagnostics.rs"]
 mod diagnostics;
-#[path = "resolve_composite_orientation/fanout_cpu.rs"]
-mod fanout_cpu;
-#[path = "resolve_composite_orientation/lowering_cpu.rs"]
-mod lowering_cpu;
 use crate::render;
 
 #[path = "resolve_composite_orientation/multiplicity.rs"]
@@ -30,19 +27,6 @@ fn document() -> Value {
 
 fn iri(suffix: &str) -> String {
     format!("{BASE}{suffix}")
-}
-
-fn node_mut<'a>(document: &'a mut Value, suffix: &str) -> &'a mut Value {
-    document["@graph"]
-        .as_array_mut()
-        .expect("@graph")
-        .iter_mut()
-        .find(|node| {
-            node["@id"]
-                .as_str()
-                .is_some_and(|candidate| candidate.ends_with(suffix))
-        })
-        .unwrap_or_else(|| panic!("missing node ending in {suffix}"))
 }
 
 fn set_targets(document: &mut Value, suffix: &str, targets: &[&str]) {

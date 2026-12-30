@@ -59,6 +59,8 @@ mod composite_rules_tests;
 mod connection_endpoints;
 mod connection_orientation;
 mod connections;
+#[cfg(test)]
+mod cost_tests;
 mod declaration_scope;
 pub(crate) use declaration_scope::identifier_heads;
 #[cfg(test)]

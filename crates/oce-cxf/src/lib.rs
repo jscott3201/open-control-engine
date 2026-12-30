@@ -19,6 +19,11 @@
 
 use oce_model::ModelGraph;
 
+// The in-crate tests that count what an import costs read integration-test support files in place,
+// which name this crate `oce_cxf`.
+#[cfg(test)]
+extern crate self as oce_cxf;
+
 mod array_lists;
 mod arrays;
 mod authored_diagnostics;
@@ -74,6 +79,7 @@ mod sibling_bindings;
 mod tests;
 mod translation_software;
 mod unit_iri;
+mod work;
 
 pub use document_budget::{
     MAX_DOCUMENT_JSON_VALUES, MAX_DOCUMENT_LIST_ELEMENTS, MAX_DOCUMENT_NODES,

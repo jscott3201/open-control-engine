@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use crate::work;
 use oce_diag::{DiagCode, Diagnostic, DiagnosticList};
 use oce_model::{Connector, ConnectorId};
 
@@ -59,6 +60,7 @@ pub(super) fn sort_findings(
             .as_ref()
             .map(|s| source(s, sources).as_ref())
             .and_then(|s| {
+                work::read_text(s);
                 conn_of_iri.get(s).map(|c| c.0).or_else(|| {
                     s.strip_prefix("connector#")
                         .and_then(|n| n.parse::<u32>().ok())

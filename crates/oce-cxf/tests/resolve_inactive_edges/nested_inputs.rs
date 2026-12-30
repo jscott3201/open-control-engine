@@ -10,11 +10,6 @@
 
 use super::*;
 
-const NESTED_INPUT_ONLY_DROPPED: &str =
-    "nested composite input is driven only by inactive conditional nodes";
-const NESTED_OUTPUT_ONLY_DROPPED: &str =
-    "nested composite output is driven only by inactive conditional nodes";
-const UNDRIVEN_OUTPUT: &str = "declared boundary output has no internal driver";
 const UNREAD: &str = "declared boundary input is read by no connection";
 const NOT_OUTPUT_TO_INPUT: &str = "connection to an inactive conditional node is not output→input";
 

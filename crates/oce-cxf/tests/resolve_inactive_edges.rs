@@ -6,10 +6,10 @@
 //! that loads, the surviving edges and boundary IO. Disabled blocks are guarded by a root
 //! parameter `have = false`; a nested composite `sub` carries its own.
 
-use oce_cxf::{CxfError, ResolveOptions, import_cxf};
 use oce_diag::{DiagCode, Diagnostic};
-use oce_model::ModelGraph;
 use serde_json::{Value, json};
+
+use crate::inactive_documents::*;
 
 #[path = "resolve_inactive_edges/boundaries.rs"]
 mod boundaries;
@@ -22,108 +22,11 @@ mod nested_drivers;
 #[path = "resolve_inactive_edges/nested_inputs.rs"]
 mod nested_inputs;
 
-const M: &str = "http://example.org#p";
-const CONSTANT: &str = "http://example.org#Buildings.Controls.OBC.CDL.Reals.Sources.Constant";
-const GAIN: &str = "http://example.org#Buildings.Controls.OBC.CDL.Reals.MultiplyByParameter";
 pub(crate) const UNDRIVEN: &str = "input is undriven (in-degree 0)";
 
-pub(crate) fn id(local: &str) -> String {
-    format!("{M}.{local}")
-}
-
-pub(crate) fn reference(local: &str) -> Value {
-    json!({ "@id": id(local) })
-}
-
-pub(crate) fn references(locals: &[&str]) -> Value {
-    Value::Array(locals.iter().map(|local| reference(local)).collect())
-}
-
-pub(crate) fn guard(node: &mut Value) {
-    node["S231:isConditionalComponent"] = json!(true);
-    node["S231:conditionalExpression"] = json!("have");
-}
-
-/// A Real port node wired to `to`, guarded when `guarded`.
-fn port(kind: &str, name: &str, to: &[&str], guarded: bool) -> Value {
-    let mut node = json!({ "@id": id(name), "@type": kind,
-        "S231:isOfDataType": { "@id": "S231:Real" } });
-    if !to.is_empty() {
-        node["S231:isConnectedTo"] = references(to);
-    }
-    if guarded {
-        guard(&mut node);
-    }
-    node
-}
-
-pub(crate) fn real_in(name: &str, to: &[&str], guarded: bool) -> Value {
-    port("S231:RealInput", name, to, guarded)
-}
-
-pub(crate) fn real_out(name: &str, to: &[&str], guarded: bool) -> Value {
-    port("S231:RealOutput", name, to, guarded)
-}
-
-/// Keep the explicit Real datatype but leave direction to the conflicting
-/// owners so these probes reach the wiring rule rather than a type refusal.
-pub(crate) fn generic_port(graph: &mut [Value], name: &str) {
-    let iri = id(name);
-    let node = graph.iter_mut().find(|node| node["@id"] == iri).unwrap();
-    assert_eq!(node["S231:isOfDataType"]["@id"], "S231:Real");
-    node["@type"] = json!("S231:Connector");
-}
-
-/// A `Constant` block `name` whose output drives `to`, disabled when `guarded`.
-pub(crate) fn constant(name: &str, to: &[&str], guarded: bool) -> Vec<Value> {
-    let mut block = json!({ "@id": id(name), "@type": CONSTANT,
-        "S231:hasParameter": reference(&format!("{name}.k")),
-        "S231:hasOutput": reference(&format!("{name}.y")) });
-    if guarded {
-        guard(&mut block);
-    }
-    vec![
-        block,
-        json!({ "@id": id(&format!("{name}.k")), "@type": "S231:Parameter", "S231:value": 1 }),
-        real_out(&format!("{name}.y"), to, false),
-    ]
-}
-
-/// A `MultiplyByParameter` block `name` whose output drives `to`, disabled when `guarded`.
-pub(crate) fn gain(name: &str, to: &[&str], guarded: bool) -> Vec<Value> {
-    let mut block = json!({ "@id": id(name), "@type": GAIN,
-        "S231:hasParameter": reference(&format!("{name}.k")),
-        "S231:hasInput": reference(&format!("{name}.u")),
-        "S231:hasOutput": reference(&format!("{name}.y")) });
-    if guarded {
-        guard(&mut block);
-    }
-    vec![
-        block,
-        json!({ "@id": id(&format!("{name}.k")), "@type": "S231:Parameter", "S231:value": 1 }),
-        real_in(&format!("{name}.u"), &[], false),
-        real_out(&format!("{name}.y"), to, false),
-    ]
-}
-
-/// The guard parameter `have = false` declared under `owner`.
-fn have(owner: &str) -> Value {
-    json!({ "@id": format!("{owner}.have"), "@type": "S231:Parameter",
-        "S231:isOfDataType": { "@id": "S231:Boolean" }, "S231:value": false })
-}
-
-/// The root composite with its children and declared boundary ports, and its guard parameter.
-pub(crate) fn root(children: &[&str], inputs: &[&str], outputs: &[&str]) -> Vec<Value> {
-    let mut node = json!({ "@id": M, "@type": "S231:Block",
-        "S231:containsBlock": references(children),
-        "S231:hasParameter": { "@id": format!("{M}.have") } });
-    if !inputs.is_empty() {
-        node["S231:hasInput"] = references(inputs);
-    }
-    if !outputs.is_empty() {
-        node["S231:hasOutput"] = references(outputs);
-    }
-    vec![node, have(M)]
+/// What an import of `document` produced.
+pub(crate) fn import(document: &Value) -> Outcome {
+    import_bytes(&serde_json::to_vec(document).expect("serialize"))
 }
 
 /// The nested composite `sub`: `sub.u → sub.gain.u` and `sub.gain.y → sub.y`, its boundary
@@ -142,107 +45,10 @@ fn sub(u_guarded: bool, y_guarded: bool, y_to: &[&str]) -> Vec<Value> {
     nodes
 }
 
-/// A composite `name` holding `children`, with its own guard parameter `have = false`.
-pub(crate) fn composite(
-    name: &str,
-    children: &[&str],
-    inputs: &[&str],
-    outputs: &[&str],
-) -> Vec<Value> {
-    let mut node = json!({ "@id": id(name), "@type": "S231:Block",
-        "S231:containsBlock": references(children),
-        "S231:hasParameter": { "@id": format!("{}.have", id(name)) } });
-    if !inputs.is_empty() {
-        node["S231:hasInput"] = references(inputs);
-    }
-    if !outputs.is_empty() {
-        node["S231:hasOutput"] = references(outputs);
-    }
-    vec![node, have(&id(name))]
-}
-
 /// `node` with `S231:isConnectedTo` set to `to`.
 pub(crate) fn wired(mut node: Value, to: &[&str]) -> Value {
     node["S231:isConnectedTo"] = references(to);
     node
-}
-
-pub(crate) fn document(graph: Vec<Value>) -> Value {
-    json!({ "@context": { "S231": "http://data.ashrae.org/S231#" }, "@graph": graph })
-}
-
-/// What one import produced. A loaded model is rendered by authored IRI: each connection as
-/// `(source, target)`, each external input as `(owning block, boundary input)`, each boundary
-/// output as `(output, driving connector)`.
-#[derive(Debug, PartialEq)]
-pub(crate) enum Outcome {
-    Loaded {
-        connections: Vec<(String, String)>,
-        external_inputs: Vec<(String, String)>,
-        boundary_inputs: Vec<String>,
-        boundary_outputs: Vec<(String, String)>,
-        diagnostics: Vec<Diagnostic>,
-    },
-    Refused(Vec<Diagnostic>),
-}
-
-fn connector_iri(graph: &ModelGraph, id: oce_model::ConnectorId) -> String {
-    graph.connectors[id.0 as usize]
-        .iri
-        .as_deref()
-        .expect("connector IRI")
-        .to_owned()
-}
-
-pub(crate) fn import(document: &Value) -> Outcome {
-    let bytes = serde_json::to_vec(document).expect("serialize");
-    match import_cxf(&bytes, &ResolveOptions::default()) {
-        Ok((graph, report)) => Outcome::Loaded {
-            connections: graph
-                .connections
-                .iter()
-                .map(|edge| {
-                    (
-                        connector_iri(&graph, edge.from),
-                        connector_iri(&graph, edge.to),
-                    )
-                })
-                .collect(),
-            external_inputs: graph
-                .external_inputs
-                .iter()
-                .map(|input| {
-                    let block = graph.connectors[input.0 as usize].block;
-                    let owner = graph.blocks[block.0 as usize].instance_iri.as_deref();
-                    (
-                        owner.expect("instance IRI").to_owned(),
-                        connector_iri(&graph, *input),
-                    )
-                })
-                .collect(),
-            boundary_inputs: graph
-                .boundary_inputs
-                .iter()
-                .map(|input| input.iri.to_string())
-                .collect(),
-            boundary_outputs: graph
-                .boundary_outputs
-                .iter()
-                .map(|output| (output.iri.to_string(), connector_iri(&graph, output.source)))
-                .collect(),
-            diagnostics: report.diagnostics,
-        },
-        Err(CxfError::Validation { diagnostics, .. }) => Outcome::Refused(diagnostics),
-        Err(error) => panic!("unexpected import error: {error:?}"),
-    }
-}
-
-pub(crate) fn error(code: DiagCode, message: &str, subject: &str) -> Diagnostic {
-    Diagnostic::error(code, message).with_subject(id(subject))
-}
-
-pub(crate) fn warning(code: DiagCode, message: &str, subject: &str) -> Diagnostic {
-    Diagnostic::warning(code, message).with_subject(id(subject))
 }
 
 pub(crate) fn edge(source: &str, target: &str) -> (String, String) {

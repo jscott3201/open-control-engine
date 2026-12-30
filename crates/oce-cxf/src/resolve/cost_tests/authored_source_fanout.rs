@@ -1,4 +1,4 @@
-//! CPU bounds on long authored connection sources in composite lowering (GitHub issue #480).
+//! The work of a long authored connection source in composite lowering (GitHub issue #480).
 //!
 //! Lowering once classified both ends of every authored `isConnectedTo` edge by string content,
 //! so one long authored source shared by a whole fan-out cost fan-out × source length: a leaf
@@ -6,31 +6,19 @@
 //! minutes of release CPU before any diagnostic. A leaf input wired 65,535 times to a top boundary
 //! input is re-anchored (swapped) onto the input, so the lowered list also copied the 1 MiB IRI
 //! once per edge — 64 GiB. Lowering now interns each distinct endpoint once and shares one
-//! allocation per lowered IRI, so these documents import in time and memory linear in their size.
-//!
-//! The 30 s wall-clock bound per import is deliberately generous — it guards the complexity
-//! class, not a speed. With the fix one 10 MB import takes about a second in debug and under
-//! 0.1 s in release on a developer machine; the bound is a hedge for the Windows debug cell under
-//! parallel load. Before the fix the same import took more than 180 s in release (244 s of CPU)
-//! and about half an hour in debug, so 30 s still separates the two complexity classes by more
-//! than 5×, and nextest's 120 s slow-timeout kill still holds. Documents are generated straight to bytes, and each test builds at most
-//! three 10 MB documents, so each stays under 10 s in debug.
-
-use std::time::{Duration, Instant};
+//! allocation per lowered IRI, so these documents import in work linear in their size, which the
+//! bounds of [`super`] hold it to. Documents are generated straight to bytes.
 
 use super::*;
 
 /// The reader's budget of diagnostic text, restated so this test fails if it moves unreviewed.
 const DIAGNOSTIC_TEXT_BUDGET: usize = 8 * 1024 * 1024;
 
-/// One mebibyte of `@id` padding.
-const MIB: usize = 1024 * 1024;
-
 /// Edges authored on the long source: one below the boundary walk's examined-target limit.
 const FANOUT: usize = 65_535;
 
-/// Generous bound on one import; see the module docs.
-const IMPORT_BOUND: Duration = Duration::from_secs(30);
+/// The steps of a fan-out of any shape and any padding. The most measured is 31.0 an item.
+const FANOUT_STEPS: StepsPerItem = StepsPerItem(35);
 
 const MODEL: &str = "http://example.org#fan";
 
@@ -88,18 +76,6 @@ fn flat_fanout(shape: Shape, padding: usize, fanout: usize) -> (Vec<u8>, String)
     }
     out.push_str("]}]}");
     (out.into_bytes(), format!("{leaf}.{source}"))
-}
-
-/// Import `bytes`, returning its refusal and how long the import took.
-fn timed_refusal(bytes: &[u8], label: &str) -> (Vec<Diagnostic>, Duration) {
-    let started = Instant::now();
-    let result = import_cxf(bytes, &ResolveOptions::default());
-    let elapsed = started.elapsed();
-    match result {
-        Err(CxfError::Validation { diagnostics, .. }) => (diagnostics, elapsed),
-        Ok(_) => panic!("{label}: the document must be refused"),
-        Err(error) => panic!("{label}: unexpected import error: {error:?}"),
-    }
 }
 
 /// Assert the shape's ordinary verdict over the long source, and that no resource bound fired.
@@ -193,31 +169,36 @@ fn assert_verdict(shape: Shape, source: &str, fanout: usize, diagnostics: &[Diag
     );
 }
 
-/// A 1 MiB authored source fanned out 65,535 times lowers and resolves to its ordinary verdict
-/// within the bound, for every shape: seven verdicts listed and the others counted where each
-/// edge has one, since every verdict carries the 1 MiB source. Before the fix each import took
-/// minutes in release.
+/// A 1 MiB authored source fanned out 65,535 times lowers and resolves to its ordinary verdict in
+/// work linear in the document, for every shape: the verdicts that fit the diagnostic list are
+/// listed and the others counted. No edge needs a walk, since the leaf sits at the top.
 #[test]
-fn mebibyte_authored_source_fanout_lowers_within_the_cpu_bound() {
+fn mebibyte_authored_source_fanout_lowers_in_linear_work() {
     for shape in SHAPES {
-        let (bytes, source) = flat_fanout(shape, MIB, FANOUT);
-        let (diagnostics, elapsed) = timed_refusal(&bytes, &format!("{shape:?}"));
-        assert_verdict(shape, &source, FANOUT, &diagnostics);
-        assert!(
-            elapsed < IMPORT_BOUND,
-            "{shape:?}: import took {elapsed:?}, bound {IMPORT_BOUND:?}"
-        );
+        assert_linear(LONG_FANOUTS.map(|(padding, fanout)| {
+            let (bytes, source) = flat_fanout(shape, padding, fanout);
+            let (diagnostics, cost) =
+                counted_refusal(&bytes, Walks::FIXED, FANOUT_STEPS, &format!("{shape:?}"));
+            assert_verdict(shape, &source, fanout, &diagnostics);
+            cost
+        }));
     }
 }
 
-/// A one-byte-padded source keeps the verdict the 1 MiB one gets, for every shape.
+/// A one-byte-padded source keeps the verdict the 1 MiB one gets, for every shape, and one padded
+/// with 4 KiB, longer than any excerpt of it, visits exactly what it does: the length of an IRI
+/// adds bytes to the work and no step.
 #[test]
-fn short_authored_source_keeps_the_same_verdict() {
+fn short_authored_source_keeps_the_same_verdict_and_visits_what_a_long_one_does() {
     for shape in SHAPES {
-        let (bytes, source) = flat_fanout(shape, 1, FANOUT);
-        let (diagnostics, elapsed) = timed_refusal(&bytes, &format!("{shape:?}"));
-        assert_verdict(shape, &source, FANOUT, &diagnostics);
-        assert!(elapsed < IMPORT_BOUND, "{shape:?}: {elapsed:?}");
+        let [short, long] = [1, 4096].map(|padding| {
+            let (bytes, source) = flat_fanout(shape, padding, FANOUT);
+            let (diagnostics, cost) =
+                counted_refusal(&bytes, Walks::FIXED, FANOUT_STEPS, &format!("{shape:?}"));
+            assert_verdict(shape, &source, FANOUT, &diagnostics);
+            cost.counts
+        });
+        assert_eq!((short.steps, short.walks), (long.steps, long.walks));
     }
 }
 
@@ -227,8 +208,16 @@ fn short_authored_source_keeps_the_same_verdict() {
 fn repeated_lowering_import_reports_identical_diagnostics() {
     for shape in SHAPES {
         let (bytes, source) = flat_fanout(shape, 64, 16);
-        let (first, _) = timed_refusal(&bytes, &format!("{shape:?}"));
-        let (second, _) = timed_refusal(&bytes, &format!("{shape:?}"));
+        // The most measured is 14.8 steps an item.
+        let [first, second] = [(); 2].map(|()| {
+            counted_refusal(
+                &bytes,
+                Walks::FIXED,
+                StepsPerItem(17),
+                &format!("{shape:?}"),
+            )
+            .0
+        });
         assert_verdict(shape, &source, 16, &first);
         assert_eq!(
             first, second,

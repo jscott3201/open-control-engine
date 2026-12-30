@@ -17,6 +17,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::dto::Node;
+use crate::work;
 
 use super::super::specialize::Specialization;
 use super::inactive::PrunedClaim;
@@ -89,6 +90,7 @@ impl<'a> LoweringEndpoints<'a> {
         by_id: &HashMap<&str, &Node>,
         specialization: &Specialization,
     ) -> EndpointIx {
+        work::read_text(iri);
         if let Some(&id) = self.ids.get(iri) {
             return id;
         }
@@ -136,11 +138,13 @@ impl<'a> LoweringEndpoints<'a> {
 
     /// The id of an IRI some authored edge names, if any does.
     pub(in crate::resolve) fn lookup(&self, iri: &str) -> Option<EndpointIx> {
+        work::read_text(iri);
         self.ids.get(iri).copied()
     }
 
     /// The classification of an interned endpoint.
     pub(in crate::resolve) fn get(&self, id: EndpointIx) -> &Endpoint<'a> {
+        work::steps(1);
         &self.endpoints[id.0]
     }
 
@@ -201,6 +205,7 @@ impl<'a> CanonicalConnections<'a> {
 
     /// The canonical targets of `source`, in canonical order; empty when it drives nothing.
     pub(in crate::resolve) fn targets(&self, source: EndpointIx) -> &[EndpointIx] {
+        work::steps(1);
         self.adjacency.get(source.0).map_or(&[], Vec::as_slice)
     }
 
@@ -211,6 +216,7 @@ impl<'a> CanonicalConnections<'a> {
 
     /// The authored edges, in authored order.
     pub(in crate::resolve) fn authored(&self) -> &[(EndpointIx, EndpointIx)] {
+        work::steps(self.authored.len());
         &self.authored
     }
 
@@ -253,7 +259,11 @@ impl<'e, 'a> SharedIris<'e, 'a> {
     /// The shared allocation of `id`'s IRI.
     pub(in crate::resolve) fn get(&mut self, id: EndpointIx) -> Arc<str> {
         let endpoints = self.endpoints;
-        Arc::clone(self.shared[id.0].get_or_insert_with(|| Arc::from(endpoints.get(id).iri)))
+        Arc::clone(self.shared[id.0].get_or_insert_with(|| {
+            let iri = endpoints.get(id).iri;
+            work::read_text(iri);
+            Arc::from(iri)
+        }))
     }
 }
 

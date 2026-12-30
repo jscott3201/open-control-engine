@@ -10,6 +10,7 @@ use oce_model::{
 
 use crate::dto::{CxfDocument, Node};
 use crate::resolve::ResolverDiagnostics;
+use crate::work;
 
 use super::attrs::{FindingCount, connector_attrs};
 use super::connections::SharedIri;
@@ -30,6 +31,7 @@ pub(super) fn derive_boundary_types<'a, 'e>(
 ) -> HashMap<&'a str, Option<ValueType>> {
     let mut pass_endpoints: HashSet<&str> = HashSet::new();
     for (source, targets) in edge_groups {
+        work::read_text(source);
         let source_in = boundary_in.contains(source);
         let source_out = boundary_out.contains(source);
         if !source_in && !source_out {
@@ -41,6 +43,7 @@ pub(super) fn derive_boundary_types<'a, 'e>(
                 continue;
             }
             previous = Some(target);
+            work::read_text(target);
             if (source_in && boundary_out.contains(&**target))
                 || (source_out && boundary_in.contains(&**target))
             {

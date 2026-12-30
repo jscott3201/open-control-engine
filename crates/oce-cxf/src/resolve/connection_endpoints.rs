@@ -28,6 +28,7 @@ use crate::resolve::ResolverDiagnostics;
 use oce_model::{ConnectorId, Dir, ValueType};
 
 use crate::dto::Node;
+use crate::work;
 
 use super::specialize::Specialization;
 use super::value_types::try_derive_value_type;
@@ -148,6 +149,7 @@ impl<'a> EndpointTable<'a> {
 
     /// Intern an endpoint IRI, classifying it on first sight.
     pub(super) fn intern(&mut self, iri: &'a str) -> EndpointId {
+        work::read_text(iri);
         if let Some(&id) = self.ids.get(iri) {
             return id;
         }
@@ -161,6 +163,7 @@ impl<'a> EndpointTable<'a> {
 
     /// The classification of an interned endpoint.
     pub(super) fn get(&self, id: EndpointId) -> &Endpoint<'a> {
+        work::steps(1);
         &self.endpoints[id.0]
     }
 
@@ -168,7 +171,10 @@ impl<'a> EndpointTable<'a> {
     /// that names this endpoint.
     pub(super) fn subject(&self, id: EndpointId) -> Arc<str> {
         let endpoint = &self.endpoints[id.0];
-        Arc::clone(endpoint.subject.get_or_init(|| Arc::from(endpoint.iri)))
+        Arc::clone(endpoint.subject.get_or_init(|| {
+            work::read_text(endpoint.iri);
+            Arc::from(endpoint.iri)
+        }))
     }
 
     /// Mark `id` an end of an edge that survived the inactivity screen.
