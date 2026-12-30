@@ -326,7 +326,8 @@ fn terms_that_differ_only_in_case_or_normalization_are_two_terms() {
 /// first bound to; no refusal built that the list has no room for, but the one that finds it full;
 /// and `keys_each` reads of the terms the maps hold for each binding, which each test states from
 /// what it measures, rounded up to less than twice. A map reads a few terms for each doubling of
-/// its size to find one, a list half of them.
+/// its size to find one, a list half of them. What the table of the prefixes itself costs to read
+/// is not counted: its keys are plain texts.
 fn context_budget(bindings: usize, terms: usize, keys_each: usize) -> Counts {
     Counts {
         lookups: 2 * bindings + 2 * terms,

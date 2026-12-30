@@ -2,8 +2,8 @@
 //!
 //! Each test imports one document at two sizes and checks its verdict, that the work
 //! ([`crate::work`]) stays within a bound linear in the document, and that it grows no faster than
-//! the document does. The counts are the same on every run and every host, so a busy machine
-//! cannot fail them.
+//! the document does. The counts are the same on every run and every host, but for a few reads of
+//! keys that each bound has room for, so a busy machine cannot fail them.
 //!
 //! The size of a document is its items (the nodes and references it writes: every `@id` member)
 //! and its bytes. The resolver reads each item in a fixed number of passes, so:
