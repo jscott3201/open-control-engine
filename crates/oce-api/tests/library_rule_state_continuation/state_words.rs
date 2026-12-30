@@ -7,16 +7,15 @@
 //! word needs a restart point where that is noticed: the restore refuses the capture, or an output
 //! or a warning differs from Run A. A difference in the state bytes alone does not count.
 //!
-//! A word whose loss no run can show is in [`INERT_WHEN_LOST`] with the reason, and is corrupted to
-//! 1 instead, which has to be noticed. The list is exact: a word on it whose loss is noticed fails
-//! the test too.
+//! No word is excused, but for the slots of a checkpoint ring that no run fills. Those are 0 in
+//! every capture, and the same slots of a smaller ring are walked ([`Regions::rests_at_zero`]).
 
 use super::*;
 use crate::state_old_layout::snapshot_bytes::{TRAILER_BYTES, reseal};
 use oce_api::{RunSeed, inspect_blob};
 
 /// What each word of a region holds, in the order of the block's state contract.
-const CLASSES: [(&str, &[&str]); 6] = [
+const CLASSES: [(&str, &[&str]); 7] = [
     (
         "CDL.Discrete.Sampler",
         &["held sample", "grid origin", "sample index", "initialized"],
@@ -40,6 +39,10 @@ const CLASSES: [(&str, &[&str]); 6] = [
         "CDL.Logical.TrueDelay",
         &["elapsed time", "previous u", "held output"],
     ),
+    (
+        "CDL.Logical.Sources.SampleTrigger",
+        &["sample index", "started and warned flags"],
+    ),
     // Then the ring: the checkpoint times, and as many checkpoint integrals.
     (
         MOVING_AVERAGE,
@@ -55,23 +58,7 @@ const CLASSES: [(&str, &[&str]); 6] = [
 ];
 
 const MOVING_AVERAGE: &str = "CDL.Reals.MovingAverage";
-
-/// The words whose loss cannot change what a host sees, and why.
-const INERT_WHEN_LOST: [(&str, &str, &str); 2] = [
-    (
-        "CDL.Integers.OnCounter",
-        "previous reset",
-        "while a reset level is held the count is y_start, and a reset that seems to rise again sets \
-         it to y_start. (A reset that falls with a sample and rises within the same instant, \
-         Not(SampleTrigger), can leave another count; that goes with event iteration, issue #1166.)",
-    ),
-    (
-        "CDL.Logical.TrueDelay",
-        "held output",
-        "while the output is held the elapsed time rests at delayTime, and gives the same output. \
-         The next frame's state bytes do differ.",
-    ),
-];
+const CHECKPOINT_INTEGRAL: &str = "checkpoint integral";
 
 /// The runs whose captures are damaged. Each has its own restart test, or is a part of a sweep.
 fn runs() -> Vec<Run> {
@@ -83,6 +70,8 @@ fn runs() -> Vec<Run> {
         sampled_window::late_start(),
         sampled_window::changes_between_samples(),
         level_counter::starts_of_a_held_status(),
+        level_counter::starts_at_a_sample(),
+        delay_expiry::expired_within_the_tolerance(),
         moving_average_window::late_start(),
         moving_average_window::wrapped_ring(),
     ]);
@@ -100,20 +89,37 @@ struct Subject {
     words: usize,
 }
 
-/// Every block of one class with one region length, as `(subject, first word)`.
+/// One stateful block of a subject.
+struct Place {
+    subject: usize,
+    /// Its first word among the state words of the program.
+    first: usize,
+    /// Its instance path, by which a refusal names it.
+    path: String,
+}
+
+/// Every block of one class with one region length.
 struct Regions {
     class: String,
     len: usize,
-    at: Vec<(usize, usize)>,
+    at: Vec<Place>,
 }
 
-/// The program's stateful blocks as `(class, words)`, in the order of the state words.
-fn stateful_blocks(engine: &Engine) -> Vec<(String, usize)> {
+/// The program's stateful blocks as `(class, words, instance path)`, in the order of the state
+/// words.
+fn stateful_blocks(engine: &Engine) -> Vec<(String, usize, String)> {
     let summary = inspect_blob(&engine.compile_blob().unwrap().bytes).unwrap();
-    let class = |index: u32| summary.classes[index as usize].class_path.clone();
-    let stateful = summary.instances.iter().filter(|block| block.stateful);
-    stateful
-        .map(|block| (class(block.class), block.state_words as usize))
+    let named = engine.topology().blocks;
+    assert_eq!(summary.instances.len(), named.len());
+    let blocks = summary.instances.iter().zip(&named);
+    blocks
+        .map(|(block, named)| {
+            let class = summary.classes[block.class as usize].class_path.clone();
+            assert_eq!(class, *named.class_iri);
+            (block, class, named.instance_path.to_string())
+        })
+        .filter(|(block, ..)| block.stateful)
+        .map(|(block, class, path)| (class, block.state_words as usize, path))
         .collect()
 }
 
@@ -123,13 +129,15 @@ fn subjects_and_regions(runs: Vec<Run>) -> (Vec<Subject>, Vec<Regions>) {
     for run in runs {
         let engine = load(&run.rule);
         let mut words = 0;
-        for (class, len) in stateful_blocks(&engine) {
-            let place = (subjects.len(), words);
+        for (class, len, path) in stateful_blocks(&engine) {
+            let place = Place {
+                subject: subjects.len(),
+                first: words,
+                path,
+            };
             words += len;
-            match regions
-                .iter_mut()
-                .find(|r| r.class == class && r.len == len)
-            {
+            let same = |region: &&mut Regions| region.class == class && region.len == len;
+            match regions.iter_mut().find(same) {
                 Some(region) => region.at.push(place),
                 None => regions.push(Regions {
                     class,
@@ -161,37 +169,45 @@ impl Subject {
         first + 8 * word
     }
 
-    /// Restart after `point` from a capture that holds `value` in `word`.
-    fn restart_with(&self, point: u64, word: usize, value: u64) -> Seen {
+    /// Restart after `point` from a capture that lost `word` of the block at `place`.
+    fn restart_without(&self, point: u64, place: &Place, word: usize) -> Seen {
         let capture = self.capture(point);
-        let at = self.offset(capture, word);
-        let held = read(capture, at);
+        let at = self.offset(capture, place.first + word);
         // A negative zero that loses its sign has lost no number.
-        if held == value || (value == 0 && held == (-0.0f64).to_bits()) {
+        if [0, (-0.0f64).to_bits()].contains(&read(capture, at)) {
             return Seen::SameCapture;
         }
         let mut damaged = capture.to_vec();
-        damaged[at..at + 8].copy_from_slice(&value.to_le_bytes());
+        damaged[at..at + 8].fill(0);
         reseal(&mut damaged);
         let snapshot = EngineStateSnapshot::from_bytes(&damaged).unwrap();
         let mut engine = self.seed.fresh_engine().unwrap();
-        if let Err(error) = engine.restore_state(&snapshot) {
-            return Seen::Notice(format!("refused: {error}"));
+        match engine.restore_state(&snapshot) {
+            Ok(()) => {}
+            Err(OcError::State {
+                source: EngineStateError::InvalidBlockState { block, detail, .. },
+                ..
+            }) if block == place.path => return Seen::Refused(detail),
+            Err(other) => panic!("{} word {word}: not its contract: {other:?}", place.path),
         }
         let left = departure(&mut engine, &self.run.scenario, &self.a, point + 1);
-        left.outputs.map_or(Seen::Nothing, |(_, row)| {
-            Seen::Notice(format!("differs at {} s", row.time))
-        })
+        match left.outputs {
+            Some(_) => Seen::Differs,
+            None => Seen::Nothing,
+        }
     }
 }
 
-/// What a host sees of a restart from a damaged capture.
+/// What a host sees of a restart from a capture that lost a word.
+#[derive(Debug, PartialEq)]
 enum Seen {
-    /// The capture held the value already, so it is not damaged.
+    /// The word was 0 already, so nothing is lost.
     SameCapture,
     Nothing,
-    /// The refusal, or when an output or a warning first differs.
-    Notice(String),
+    /// The state contract of the word's own block refuses the capture, with this detail.
+    Refused(String),
+    /// An output or a warning.
+    Differs,
 }
 
 fn read(bytes: &[u8], at: usize) -> u64 {
@@ -199,41 +215,48 @@ fn read(bytes: &[u8], at: usize) -> u64 {
 }
 
 impl Regions {
-    /// What `word` holds, and the ring slot when it is a checkpoint's.
-    fn holds(&self, word: usize) -> (&'static str, Option<usize>) {
+    /// What the words hold, those of a checkpoint ring left out. Panics when the engine reports a
+    /// region of another length than [`CLASSES`] has names for.
+    fn names(&self) -> &'static [&'static str] {
+        let (class, len) = (&self.class, self.len);
         let (_, names) = CLASSES
             .iter()
-            .find(|(class, _)| *class == self.class)
-            .unwrap_or_else(|| panic!("{} has no entry in CLASSES", self.class));
+            .find(|(named, _)| named == class)
+            .unwrap_or_else(|| panic!("{class} has no entry in CLASSES"));
+        if class == MOVING_AVERAGE {
+            let ring = len.checked_sub(names.len()).unwrap();
+            assert!(ring > 0 && ring.is_multiple_of(2), "{class}: {len} words");
+        } else {
+            assert_eq!(len, names.len(), "{class}: the words of a region");
+        }
+        names
+    }
+
+    /// What `word` holds, and the ring slot when it is a checkpoint's.
+    fn holds(&self, word: usize) -> (&'static str, Option<usize>) {
+        let names = self.names();
         if let Some(name) = names.get(word) {
             return (name, None);
         }
-        assert_eq!(self.class, MOVING_AVERAGE, "word {word} has no name");
         let (slot, capacity) = (word - names.len(), (self.len - names.len()) / 2);
         if slot < capacity {
             ("checkpoint time", Some(slot))
         } else {
-            ("checkpoint integral", Some(slot - capacity))
+            (CHECKPOINT_INTEGRAL, Some(slot - capacity))
         }
     }
 
-    /// Restart with `value` in `word` at every point of every block here, up to the first restart
-    /// that notices.
-    fn sweep(&self, subjects: &[Subject], word: usize, value: u64) -> Seen {
+    /// Restart without `word` at every point of every block here, up to the first restart that
+    /// notices.
+    fn sweep(&self, subjects: &[Subject], word: usize) -> Seen {
         let mut seen = Seen::SameCapture;
-        for (subject, first) in &self.at {
-            let subject = &subjects[*subject];
+        for place in &self.at {
+            let subject = &subjects[place.subject];
             for point in &subject.run.points {
-                match subject.restart_with(*point, first + word, value) {
+                match subject.restart_without(*point, place, word) {
                     Seen::SameCapture => {}
                     Seen::Nothing => seen = Seen::Nothing,
-                    Seen::Notice(what) => {
-                        let (rule, name) = (subject.run.rule.id, &subject.run.scenario.name);
-                        let time = subject.a[*point as usize].time;
-                        return Seen::Notice(format!(
-                            "{rule} / {name} / restart after {time} s: {what}"
-                        ));
-                    }
+                    noticed => return noticed,
                 }
             }
         }
@@ -245,41 +268,31 @@ impl Regions {
     /// starts at 0. The ring of a declared period is full, and has none.
     fn rests_at_zero(&self, subjects: &[Subject], holds: &str, slot: usize) -> bool {
         // A capture after tick `n` of a run holds at most `n + 1` checkpoints.
-        let last = |at: &(usize, usize)| subjects[at.0].run.points.iter().max().copied();
+        let last = |at: &Place| subjects[at.subject].run.points.iter().max().copied();
         let reached = self.at.iter().filter_map(last).max().unwrap() as usize + 1;
-        let first_integral = slot == 0 && holds == "checkpoint integral";
+        let first_integral = slot == 0 && holds == CHECKPOINT_INTEGRAL;
         2 * reached < self.len && (slot >= reached || first_integral)
     }
 }
 
-/// The words of `runs` that a capture can lose, or have corrupted, without a restart noticing, and
-/// the words that are noticed though [`INERT_WHEN_LOST`] or [`Regions::rests_at_zero`] says not.
+/// The words of `runs` that a capture can lose without a restart noticing, and those that hold
+/// something though [`Regions::rests_at_zero`] says not.
 fn unnoticed(runs: Vec<Run>) -> Vec<String> {
     let (subjects, regions) = subjects_and_regions(runs);
     for (class, _) in CLASSES {
-        assert!(
-            regions.iter().any(|region| region.class == class),
-            "{class}"
-        );
+        let held = regions.iter().any(|region| region.class == class);
+        assert!(held, "no run holds a {class}");
     }
     let mut findings = Vec::new();
     for region in &regions {
         for word in 0..region.len {
             let (holds, slot) = region.holds(word);
             let resting = slot.is_some_and(|slot| region.rests_at_zero(&subjects, holds, slot));
-            let inert = INERT_WHEN_LOST
-                .iter()
-                .any(|(class, name, _)| *class == region.class && *name == holds);
-            let finding = match region.sweep(&subjects, word, 0) {
-                Seen::Notice(what) if inert || resting => format!("is not inert: {what}"),
-                Seen::Notice(_) => continue,
-                Seen::SameCapture if resting => continue,
-                _ if inert => match region.sweep(&subjects, word, 1) {
-                    Seen::Notice(_) => continue,
-                    _ => "can be corrupted to 1 unnoticed".to_owned(),
-                },
-                Seen::SameCapture => "holds 0 at every restart point".to_owned(),
-                Seen::Nothing => "can be lost unnoticed".to_owned(),
+            let finding = match (region.sweep(&subjects, word), resting) {
+                (Seen::SameCapture, true) | (Seen::Refused(_) | Seen::Differs, false) => continue,
+                (_, true) => "does not rest at 0",
+                (Seen::SameCapture, false) => "holds 0 at every restart point",
+                (Seen::Nothing, false) => "can be lost unnoticed",
             };
             let slot = slot.map_or(String::new(), |slot| format!(", slot {slot}"));
             let (class, len) = (&region.class, region.len);
@@ -295,4 +308,28 @@ fn unnoticed(runs: Vec<Run>) -> Vec<String> {
 fn every_state_word_lost_from_a_capture_is_noticed_by_a_restart() {
     let findings = unnoticed(runs());
     assert!(findings.is_empty(), "{}", findings.join("\n"));
+}
+
+/// The refusals that the walk takes for noticed on a window, each for its own reason. One error
+/// variant carries them all, so the detail tells them apart.
+#[test]
+fn a_window_without_its_start_its_first_checkpoint_or_its_ring_length_is_refused_as_such() {
+    for run in [
+        moving_average_window::late_start(),
+        moving_average_window::wrapped_ring(),
+    ] {
+        let (subjects, regions) = subjects_and_regions(vec![run]);
+        let window = regions.iter().find(|r| r.class == MOVING_AVERAGE).unwrap();
+        for (word, reason) in [
+            (1, "no longer covers the window start"),
+            (3, "ring head/length"),
+            (6, "precedes the start time"),
+        ] {
+            let seen = subjects[0].restart_without(0, &window.at[0], word);
+            let Seen::Refused(detail) = &seen else {
+                panic!("word {word}: {seen:?}");
+            };
+            assert!(detail.contains(reason), "word {word}: {detail}");
+        }
+    }
 }

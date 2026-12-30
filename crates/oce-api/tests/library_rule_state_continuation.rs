@@ -22,9 +22,10 @@
 //! interval, while the alarm delay runs, and across an outage.
 //!
 //! `state_words` then asks whether these restarts would notice a lost state word: it zeroes each
-//! word of each stateful class in a capture and continues. `level_counter` and the late and declared
-//! windows of `moving_average_window` are the runs that the Library's schedules lack for that: in
-//! those, some words hold 0 from the first frame to the last.
+//! word of each stateful class in a capture and continues. `level_counter`, `delay_expiry` and
+//! the late and declared windows of `moving_average_window` are the runs that the Library's
+//! schedules lack for that: in those, some words hold 0 from the first frame to the last, or hold
+//! what another word tells as well.
 
 /// `$check(name)` as one test for each scenario of AHU-0004, named after it, so that nextest runs
 /// them side by side: every restart loads the rule again, about 950 loads for the thirteen
@@ -64,6 +65,7 @@ macro_rules! for_each_counting_scenario {
     };
 }
 
+mod delay_expiry;
 mod level_counter;
 mod moving_average_window;
 mod restarted_run;
@@ -408,12 +410,15 @@ fn assert_identical(rule: &Rule, scenario: &Scenario, label: &str, a: &[Row], b:
     for (tick, (left, right)) in a.iter().zip(b).enumerate() {
         assert!(
             same_outputs(left, right) && left.state.is_some() && left.state == right.state,
-            "{} / {} / {label}: run B diverged at row {tick} (t = {} s)\nA: {:?}\nB: {:?}",
+            "{} / {} / {label}: run B diverged at row {tick} (t = {} s)\n\
+             A: {:?} {:?}\nB: {:?} {:?}",
             rule.id,
             scenario.name,
             left.time,
             left.connectors,
-            right.connectors
+            left.warnings,
+            right.connectors,
+            right.warnings
         );
     }
 }
