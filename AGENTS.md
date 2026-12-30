@@ -108,8 +108,9 @@ or `scripts/ci/install-wasmtime.sh`, still owes the `full` row on the PR itself;
 it. A change to `release-gate.yml`, or to anything
 else only `full` or the nightly run executes, also dispatches that workflow on the branch
 (`gh workflow run release-gate.yml --ref <branch>`) and waits for it to finish green before
-merging;** no local run stands in for it. That run posts `Release OK` on the head, not `CI OK`:
-the merge decision still reads `CI OK` from the `pr-gate` run on the head SHA.
+merging;** no local run stands in for it. That run posts `Release OK` on the commit, not `CI OK`,
+and the pull request does not list it: the merge decision still reads `CI OK` from the `pr-gate` run
+on the head SHA.
 No row runs every crate's suite, and the PR owes the changed crates' suites itself
 (`cargo nextest run -p <crate> --locked --profile ci --no-tests=fail`). An update of the branch
 from `development` **with no conflicts** needs `CI OK` reported on the new head, not a local
@@ -254,7 +255,7 @@ The Linear team document "How agents work in Open Control" has the full conventi
   PRs, so cite PRs merged on GitHub as `(GitHub #N)` outside fragments.)
 - **CI is GitHub Actions** in `.github/workflows/`, on Linux runners plus two platform observation
   cells: the macOS arm64 portable snapshot in `pr-gate.yml` and the Windows std build and nextest
-  in `merge-gate.yml` and `release-gate.yml`. Each branch has one required status: `CI OK` from
+  in `merge-gate.yml` and `release-gate.yml`. `development` and `main` each have one required status: `CI OK` from
   `pr-gate.yml` into `development`, `Release OK` from `release-gate.yml` into `main`. `pr-gate.yml` runs once
   per change, on the PR. A merge into `development` then runs `merge-gate.yml` on the merge
   commit — the Windows cell alone, not a required
