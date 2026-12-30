@@ -586,6 +586,16 @@ fn a_refusal_tells_which_parameters_its_errors_were_read_from() {
         ["Td"],
         "a limit of one parameter says nothing of the others"
     );
+    let sum = [
+        ("nin", Value::Integer(2)),
+        ("k_1", real(2.0)),
+        ("k_2", Value::Integer(1)),
+    ];
+    assert_eq!(
+        at_fault("CDL.Integers.MultiSum", &sum),
+        ["k_1"],
+        "the kind of one element says nothing of the others or of the length"
+    );
 }
 
 /// An error about a table was read from the cells it names and from what they are compared with,

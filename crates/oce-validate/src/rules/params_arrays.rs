@@ -17,7 +17,7 @@
 //! name the class does not declare is GitHub #467's other half, not this check.
 //!
 //! A length that is given twice is in doubt ([`Findings::doubt`]), so no element is refused as past
-//! it. Each element is then judged for its kind, wherever its index is.
+//! it. The elements from index 1 to [`MAX_RESOLVED_PORT_WIDTH`] are then judged for their kind.
 //!
 //! Cost: one pass over the block's parameters per rule, then one ordered lookup per index the
 //! rule judges, with no string built per index. The pass replaced a lookup that scanned every
@@ -54,7 +54,8 @@ type Elements<'a> = BTreeMap<usize, (&'a str, &'a Value)>;
 /// The resolved length of a vector whose length parameter is `len`: the block's value, else the
 /// class's literal Integer default. `None` when the value is not a non-negative Integer, or the
 /// default is required or derived: another rule refuses the length parameter itself, and no
-/// element can be judged against an unknown length. Every index is inside a length in doubt.
+/// element can be judged against an unknown length. Every index from 1 on is inside a length in
+/// doubt.
 fn resolved_length(blk: &BlockInstance, diags: &Findings, len: &str) -> Option<usize> {
     if diags.is_in_doubt(len) {
         return Some(usize::MAX);
@@ -163,7 +164,8 @@ pub(super) fn check_integer_array_elements_in_range(
     diags: &mut Findings,
     rule: IntegerArrayRangeRule,
 ) {
-    // Every number is inside a limit in doubt, and every index inside a length in doubt.
+    // Every number is inside a limit in doubt, and every index from 1 on inside a length in
+    // doubt.
     let sure = |name, default| {
         if diags.is_in_doubt(name) {
             return Some(i64::MAX);

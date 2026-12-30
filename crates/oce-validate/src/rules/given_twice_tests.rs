@@ -20,6 +20,8 @@ const TABLE: &str = "CDL.Integers.Sources.TimeTable";
 const PID: &str = "CDL.Reals.PID";
 
 type Given<'a> = (&'a str, Value);
+/// A class, the values beside a parameter given twice, its two values, and the codes expected.
+type Case<'a> = (&'a str, &'a [Given<'a>], [Given<'a>; 2], &'a [&'a str]);
 
 fn real(name: &str, number: f64) -> Given<'_> {
     (name, Value::Real(number))
@@ -273,6 +275,80 @@ fn an_element_given_twice_leaves_the_errors_about_the_others() {
             .collect();
         let pair = [integer(name, one), integer(name, other)];
         assert_eq!(codes_in_both_orders(mask, &rest, pair), [TWICE], "{name}");
+    }
+}
+
+/// Each error of an array or a table rests on what it was read from: an element of another kind on that
+/// element, a selector on the number of inputs too, and a missing cell or an index on no value.
+#[test]
+fn an_error_of_an_array_rests_on_the_values_it_was_read_from() {
+    let boolean = |name| (name, Value::Boolean(true));
+    let table = "CDL.Reals.Sources.TimeTable";
+    let cells = [
+        real("table_1_1", 0.0),
+        real("table_1_2", 1.0),
+        real("table_2_1", 1.0),
+        real("table_2_2", 1.0),
+    ];
+    let times = [cells[0].clone(), cells[2].clone()];
+    let mask = [integer("nin", 2), integer("nout", 1)];
+    let selector = "CDL.Routing.RealExtractSignal";
+    let cases: [Case<'_>; 7] = [
+        (
+            "CDL.Reals.MatrixGain",
+            &[],
+            [boolean("K_1_1"), real("K_1_1", 1.0)],
+            &[TWICE],
+        ),
+        (
+            table,
+            &cells,
+            [boolean("offset_1"), real("offset_1", 1.0)],
+            &[TWICE],
+        ),
+        // The table has one output, so each of the two is past the offsets.
+        (
+            table,
+            &cells,
+            [real("offset_2", 2.0), real("offset_2", 1.0)],
+            &[TWICE, RANGE, RANGE],
+        ),
+        // `table_2_2` is missing.
+        (
+            table,
+            &times,
+            [real("table_1_2", 2.0), real("table_1_2", 1.0)],
+            &[TWICE, RANGE],
+        ),
+        (
+            "CDL.Routing.RealVectorFilter",
+            &mask,
+            [real("msk_1", 1.0), boolean("msk_1")],
+            &[TWICE],
+        ),
+        // A selector of 0 is too small for every `nin`, and its error goes with those that rest on
+        // `nin`. Open question to the planning project (review of #1505): does an error stay that is
+        // true for every value of the parameter given twice? If so, this row gets `RANGE`.
+        (
+            selector,
+            &[integer("nout", 1), integer("extract_1", 0)],
+            [integer("nin", 2), integer("nin", 3)],
+            &[TWICE],
+        ),
+        (
+            selector,
+            &[integer("nout", 1), boolean("extract_1")],
+            [integer("nin", 2), boolean("nin")],
+            &[TWICE, RANGE],
+        ),
+    ];
+    for (class, beside, pair, expected) in cases {
+        let label = format!("{class} {pair:?}");
+        assert_eq!(
+            codes_in_both_orders(class, beside, pair),
+            expected,
+            "{label}"
+        );
     }
 }
 

@@ -26,7 +26,8 @@ pub(crate) struct Blocks {
 /// longer).
 const NAMESPACE_BYTES: usize = 115;
 
-/// A hold time with which a stage block has a long warning: accepted, and `y` never stages.
+/// A hold time with which a stage block has a long warning: accepted, though `y` can latch
+/// for good.
 pub(crate) const ZERO_HOLD: f64 = 0.0;
 
 /// Stage blocks with a hold time to change, one second as loaded.
