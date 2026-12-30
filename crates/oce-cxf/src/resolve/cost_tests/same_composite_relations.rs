@@ -1,7 +1,8 @@
-//! The cost of the rule for relations of one nested composite on hostile fan-out: many relations, one long IRI authored many times,
-//! many distinct listers and readers of one disabled output and many distinct drivers, readers
-//! and listers of one disabled input, each walked to the bound, and many claimants of one port:
-//! unrelated, nested in one chain past the bound, or one node listing it many times.
+//! The cost of the rule for relations of one nested composite on hostile fan-out: many relations,
+//! one long IRI authored many times, many distinct listers and readers of one disabled output and
+//! many distinct drivers, readers and listers of one disabled input, each walked to the bound, and
+//! many claimants of one port: unrelated, nested in one chain past the bound, or one node listing
+//! it many times.
 
 use super::*;
 
