@@ -1,11 +1,12 @@
-//! The cost of the rule on hostile fan-out: many relations, one long IRI authored many times,
+//! The cost of the rule for relations of one nested composite on hostile fan-out: many relations, one long IRI authored many times,
 //! many distinct listers and readers of one disabled output and many distinct drivers, readers
 //! and listers of one disabled input, each walked to the bound, and many claimants of one port:
 //! unrelated, nested in one chain past the bound, or one node listing it many times.
 
 use super::*;
 
-/// 5,000 nested composites, each holding F1's feedback: each refused once, in one pass.
+/// 5,000 nested composites, each holding F1's feedback, are each refused once. The relation of the
+/// driver inside each is oriented by four passes, each with at most one walk.
 #[test]
 fn many_exterior_feedbacks_are_each_refused_once() {
     assert_linear([1_250, 5_000].map(|count| {
@@ -25,7 +26,7 @@ fn many_exterior_feedbacks_are_each_refused_once() {
             graph.push(real_out(&yd, &[u.as_str()], false));
             graph.push(real_out(&y, &[], false));
         }
-        let (outcome, cost) = counted_import(graph, 0);
+        let (outcome, cost) = counted_import(graph, Walks::new(count, 4));
         let Outcome::Refused(diagnostics) = outcome else {
             panic!("expected a refusal");
         };
@@ -40,7 +41,8 @@ fn many_exterior_feedbacks_are_each_refused_once() {
 }
 
 /// F1's feedback authored 65,535 times on a `sub.yd` with a one-mebibyte `@id`: each copy is
-/// classified once, in time linear in the document, and `sub.u` is refused once.
+/// classified in work linear in the document, with no walk of its own, and `sub.u` is refused
+/// once.
 #[test]
 fn long_feedback_output_authored_many_times_is_refused_once() {
     assert_linear(LONG_FANOUTS.map(|(padding, fanout)| {
@@ -59,7 +61,7 @@ fn long_feedback_output_authored_many_times_is_refused_once() {
         graph.push(output);
         graph.push(real_out("sub.y", &["y"], false));
         graph.push(real_out("y", &[], false));
-        let (outcome, cost) = counted_import(graph, 0);
+        let (outcome, cost) = counted_import(graph, Walks::FIXED);
         assert_eq!(outcome, refused_at_u_and_y_undriven());
         cost
     }));
@@ -67,8 +69,8 @@ fn long_feedback_output_authored_many_times_is_refused_once() {
 
 /// A disabled driver with a one-mebibyte `@id` at the bottom of 200 pruned composites inside
 /// `sub`, authored to 65,535 copies of the disabled `sub.yd`, which is related to `sub.u`: the
-/// relation is walked once, the walk stops at its bound, and `sub.yd` is refused once for the
-/// driver's side (issue #866).
+/// relation is walked once whatever its copies, the walk stops at its bound, and `sub.yd` is
+/// refused once for the driver's side (issue #866).
 #[test]
 fn long_deep_driver_of_a_disabled_output_authored_many_times_is_refused_once() {
     assert_linear(LONG_FANOUTS.map(|(padding, fanout)| {
@@ -86,7 +88,7 @@ fn long_deep_driver_of_a_disabled_output_authored_many_times_is_refused_once() {
         driver[2]["S231:isConnectedTo"] = Value::Array(vec![reference("sub.yd"); fanout]);
         graph.extend(driver);
         graph.push(real_out("y", &[], false));
-        let (outcome, cost) = counted_import(graph, 0);
+        let (outcome, cost) = counted_import(graph, Walks::FIXED);
         assert_eq!(outcome, yd_too_deep_and_y_undriven());
         cost
     }));
@@ -138,16 +140,17 @@ fn disabled_output_beside_many_deep_blocks(
 }
 
 /// 15,000 distinct pruned blocks, under 201 pruned composites inside `sub`, each list the
-/// disabled `sub.yd`, which is related to `sub.u`, as their own output: each lister's walk stops
-/// at its bound, and `sub.yd` is refused once (issue #866).
+/// disabled `sub.yd`, which is related to `sub.u`, as their own output: each lister is walked once
+/// for its claim and once in each of the two passes that read the listers, every walk stops at its
+/// bound, and `sub.yd` is refused once (issue #866).
 #[test]
-fn many_deep_listers_of_a_disabled_output_are_each_walked_to_the_bound_once() {
+fn many_deep_listers_of_a_disabled_output_are_each_walked_to_the_bound_once_a_pass() {
     assert_linear([3_750, 15_000].map(|blocks| {
         let graph = disabled_output_beside_many_deep_blocks(blocks, true, |name, block| {
             let own = format!("{name}.y");
             block[0]["S231:hasOutput"] = references(&[own.as_str(), "sub.yd"]);
         });
-        let (outcome, cost) = counted_import(graph, 0);
+        let (outcome, cost) = counted_import(graph, Walks::new(blocks, 3));
         assert_eq!(outcome, yd_too_deep_and_y_undriven());
         cost
     }));
@@ -162,25 +165,25 @@ fn many_deep_readers_of_a_disabled_output_are_each_walked_to_the_bound_once() {
         let graph = disabled_output_beside_many_deep_blocks(blocks, false, |_, block| {
             block[2]["S231:isConnectedTo"] = references(&["sub.yd"]);
         });
-        let (outcome, cost) = counted_import(graph, 0);
+        let (outcome, cost) = counted_import(graph, Walks::new(blocks, 1));
         assert_eq!(outcome, yd_too_deep_and_y_undriven());
         cost
     }));
 }
 
 /// 15,000 distinct pruned blocks, under 201 pruned composites inside `sub`, each both list the
-/// disabled `sub.yd`, related to `sub.u`, as their own output and read it: every lister and
-/// every reader is walked to the bound once, so the cost is their sum, never their product, and
-/// `sub.yd` is refused once (issue #866).
+/// disabled `sub.yd`, related to `sub.u`, as their own output and read it: three walks as a lister
+/// and one as a reader, so the cost is their sum, never their product, and `sub.yd` is refused
+/// once (issue #866).
 #[test]
-fn many_deep_blocks_that_both_list_and_read_a_disabled_output_are_each_walked_once() {
+fn many_deep_blocks_that_both_list_and_read_a_disabled_output_are_each_walked_once_a_pass() {
     assert_linear([3_750, 15_000].map(|blocks| {
         let graph = disabled_output_beside_many_deep_blocks(blocks, true, |name, block| {
             let own = format!("{name}.y");
             block[0]["S231:hasOutput"] = references(&[own.as_str(), "sub.yd"]);
             block[2]["S231:isConnectedTo"] = references(&["sub.yd"]);
         });
-        let (outcome, cost) = counted_import(graph, 0);
+        let (outcome, cost) = counted_import(graph, Walks::new(blocks, 4));
         assert_eq!(outcome, yd_too_deep_and_y_undriven());
         cost
     }));
@@ -218,11 +221,11 @@ fn disabled_input_beside_many_deep_blocks(
 }
 
 /// 15,000 distinct pruned blocks, under 201 pruned composites inside `sub`, each drive the
-/// disabled input `sub.ud`, read it, and list it as their own output: every driver, reader and
-/// lister is walked to the bound once, so the cost is their sum, and `sub.ud` is refused once
-/// (issue #907).
+/// disabled input `sub.ud`, read it, and list it as their own output: one walk as a driver, one as
+/// a reader, and two as a lister, for its claim and for its side. The cost is their sum, and
+/// `sub.ud` is refused once (issue #907).
 #[test]
-fn many_deep_drivers_readers_and_listers_of_a_disabled_input_are_each_walked_once() {
+fn many_deep_drivers_readers_and_listers_of_a_disabled_input_are_each_walked_once_a_pass() {
     assert_linear([3_750, 15_000].map(|blocks| {
         let graph = disabled_input_beside_many_deep_blocks(blocks, |name, block| {
             let own = format!("{name}.y");
@@ -230,7 +233,7 @@ fn many_deep_drivers_readers_and_listers_of_a_disabled_input_are_each_walked_onc
             block[2]["S231:isConnectedTo"] = references(&["sub.ud"]);
             block[3]["S231:isConnectedTo"] = references(&["sub.ud"]);
         });
-        let (outcome, cost) = counted_import(graph, 0);
+        let (outcome, cost) = counted_import(graph, Walks::new(blocks, 4));
         assert_eq!(
             outcome,
             Outcome::Refused(vec![
@@ -244,7 +247,8 @@ fn many_deep_drivers_readers_and_listers_of_a_disabled_input_are_each_walked_onc
 
 /// 20,000 distinct pruned blocks at the root each list `d1.y` as their own output beside `d1`,
 /// inside `sub`, and `d1.y` drives `sub.u`, written 20,000 times: the claims are merged once
-/// each, with no walk, and `sub.u` is refused once (issue #907).
+/// each, with at most two walks a claimant and none an edge, and `sub.u` is refused once (issue
+/// #907).
 #[test]
 fn many_claimants_of_one_port_refuse_the_nested_port_it_meets_once() {
     assert_linear([5_000, 20_000].map(|count| {
@@ -265,7 +269,7 @@ fn many_claimants_of_one_port_refuse_the_nested_port_it_meets_once() {
             graph.extend(claimant);
         }
         graph.push(real_out("y", &[], false));
-        let (outcome, cost) = counted_import(graph, 0);
+        let (outcome, cost) = counted_import(graph, Walks::new(count + 1, 2));
         assert_eq!(
             outcome,
             Outcome::Refused(vec![
@@ -305,7 +309,7 @@ fn many_claimants_of_a_port_in_many_relations_are_resolved_once() {
             graph.extend(claimant);
         }
         graph.push(real_out("y", &[], false));
-        let (outcome, cost) = counted_import(graph, 0);
+        let (outcome, cost) = counted_import(graph, Walks::new(count + 1, 2));
         let Outcome::Refused(diagnostics) = outcome else {
             panic!("expected a refusal");
         };
@@ -351,7 +355,7 @@ fn many_nested_claimants_of_many_ports_are_each_walked_at_most_twice() {
             graph.push(real_out(port, to, false));
         }
         graph.push(real_out("y", &[], false));
-        let (outcome, cost) = counted_import(graph, 0);
+        let (outcome, cost) = counted_import(graph, Walks::new(65 * count, 2));
         assert_eq!(
             outcome,
             Outcome::Loaded {
@@ -401,7 +405,7 @@ fn many_claimants_nesting_in_one_chain_past_the_bound_are_each_walked_at_most_tw
         }
         graph.extend(constant("leaf", &["sub.ud"], false));
         graph.push(real_out("y", &[], false));
-        let (outcome, cost) = counted_import(graph, 0);
+        let (outcome, cost) = counted_import(graph, Walks::new(count + 1, 2));
         assert_eq!(
             outcome,
             Outcome::Refused(vec![
@@ -430,7 +434,7 @@ fn port_one_node_lists_many_times_is_claimed_once_per_node() {
         second[0]["S231:hasOutput"] = references(&listed);
         graph.extend(second);
         graph.push(real_out("y", &[], false));
-        let (outcome, cost) = counted_import(graph, 0);
+        let (outcome, cost) = counted_import(graph, Walks::FIXED);
         assert_eq!(
             outcome,
             Outcome::Refused(vec![

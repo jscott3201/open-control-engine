@@ -1,6 +1,31 @@
-//! What an import costs on hostile documents.
+//! What an import costs on hostile documents, in counted work and never in time (issue #1456).
+//!
+//! Each test imports one document at two sizes and checks its verdict, that the work
+//! ([`crate::work`]) stays within a bound linear in the document, and that it grows no faster than
+//! the document does. The counts are the same on every run and every host, so a busy machine
+//! cannot fail them.
+//!
+//! The size of a document is its items (the nodes and references it writes: every `@id` member)
+//! and its bytes. The resolver reads each item in a fixed number of passes, so:
+//!
+//! - the texts looked up or copied are at most [`LOOKUPS_PER_ITEM`] an item, and
+//! - their bytes at most [`READS_PER_BYTE`] times the document's: a long IRI is read where it is
+//!   written, never once per edge that shares it;
+//! - the walks through containers are at most the few a test derives from its document
+//!   ([`Walks`]); and
+//! - the endpoints, edges and claims visited are at most [`STEPS_PER_ITEM`] an item, beside the
+//!   hops of those walks, each at most [`MAX_HOPS`].
+//!
+//! The documents are the ones of the integration tests `resolve_inactive_edges`,
+//! `resolve_same_composite_relations` and `resolve_composite_orientation`, at a hostile size. The
+//! tests sit here because the counters exist in this crate's own test build only.
 
+use oce_diag::{DiagCode, Diagnostic};
+use serde_json::{Value, json};
+
+use super::composite::MAX_COMPOSITE_NESTING_DEPTH;
 use crate::work::{Counts, counted_within};
+use crate::{CxfError, ResolveOptions, import_cxf};
 
 #[path = "../../tests/derived_output_documents.rs"]
 mod derived_output_documents;
@@ -8,15 +33,55 @@ mod derived_output_documents;
 mod inactive_documents;
 
 use inactive_documents::*;
-use oce_diag::DiagCode;
-use serde_json::{Value, json};
 
 mod authored_source_fanout;
 mod inactive_fanout;
 mod same_composite_relations;
 mod skipped_source_fanout;
 
+/// The texts one import looks up or copies for each item of its document, at most. The most any
+/// test here counts is 10.3, for 20,000 disabled drivers of one nested input.
+const LOOKUPS_PER_ITEM: usize = 12;
+
+/// How many times one import reads each byte of its document, at most. The most any test here
+/// counts is 10.6, for an authored source with a one-mebibyte `@id`.
+const READS_PER_BYTE: usize = 12;
+
+/// The endpoints, edges and claims one import visits for each item of its document, at most,
+/// beside the hops of its walks. The most any test here counts is 31, for an authored fan-out.
+const STEPS_PER_ITEM: usize = 40;
+
+/// The hops of one walk through containers, at most.
+const MAX_HOPS: usize = MAX_COMPOSITE_NESTING_DEPTH + 1;
+
+/// The walks an import may start beside those a test accounts for: the few relations and claims
+/// each document holds whatever its size.
+const OTHER_WALKS: usize = 16;
+
+/// The padding of a long IRI and the number of edges authored on it, at two sizes: both grow
+/// fourfold, so work that reads the IRI once per edge grows sixteenfold. The larger is one
+/// mebibyte on 65,535 edges, one below the boundary walk's limit of examined targets.
 const LONG_FANOUTS: [(usize, usize); 2] = [(1 << 18, 16_383), (1 << 20, 65_535)];
+
+/// The walks through containers a document costs: each of `walkers` nodes or relations is walked
+/// at least once and at most `each` times.
+#[derive(Clone, Copy, Debug)]
+struct Walks {
+    walkers: usize,
+    each: usize,
+}
+
+impl Walks {
+    /// No walk but the fixed few ([`OTHER_WALKS`]).
+    const FIXED: Self = Self {
+        walkers: 0,
+        each: 0,
+    };
+
+    fn new(walkers: usize, each: usize) -> Self {
+        Self { walkers, each }
+    }
+}
 
 /// What one import cost, with the size of its document.
 #[derive(Clone, Copy, Debug)]
@@ -26,55 +91,92 @@ struct Cost {
     counts: Counts,
 }
 
-fn counted<R>(bytes: &[u8], walks: usize, import: impl FnOnce(&[u8]) -> R) -> (R, Cost) {
-    let items = std::str::from_utf8(bytes)
-        .expect("text")
-        .matches("\"@id\":")
-        .count();
-    let _ = walks;
-    let (result, counts) = counted_within(Counts::UNLIMITED, || import(bytes));
-    let cost = Cost {
-        items,
-        size: bytes.len(),
-        counts,
+/// Run `import` on the document written in `bytes`, its work held to the bounds of the module
+/// documentation: it panics as soon as a count passes one.
+fn counted<R>(bytes: &[u8], walks: Walks, import: impl FnOnce(&[u8]) -> R) -> (R, Cost) {
+    let text = std::str::from_utf8(bytes).expect("a JSON document is text");
+    let items = text.matches("\"@id\":").count();
+    let most_walks = walks.walkers * walks.each + OTHER_WALKS;
+    let budget = Counts {
+        lookups: LOOKUPS_PER_ITEM * items,
+        bytes: READS_PER_BYTE * bytes.len(),
+        steps: STEPS_PER_ITEM * items + MAX_HOPS * most_walks,
+        walks: most_walks,
     };
-    println!(
-        "COST {} items {} bytes {} | lookups {} ({:.3}/item) bytes {} ({:.3}/byte) steps {} ({:.3}/item) walks {}",
-        std::thread::current()
-            .name()
-            .unwrap_or("")
-            .rsplit("::")
-            .next()
-            .unwrap_or(""),
-        items,
-        bytes.len(),
-        counts.lookups,
-        counts.lookups as f64 / items as f64,
-        counts.bytes,
-        counts.bytes as f64 / bytes.len() as f64,
-        counts.steps,
-        counts.steps as f64 / items as f64,
-        counts.walks
+    let (result, counts) = counted_within(budget, || import(bytes));
+    // A counter that lost its place would hold any bound: each item is read at least once.
+    assert!(
+        counts.lookups >= items && counts.walks >= walks.walkers,
+        "work is missing from {counts:?}: {items} items, {walks:?}"
     );
-    (result, cost)
+    let size = bytes.len();
+    (
+        result,
+        Cost {
+            items,
+            size,
+            counts,
+        },
+    )
 }
 
-fn counted_import(graph: Vec<Value>, walks: usize) -> (Outcome, Cost) {
+/// What an import of `graph` produced and cost.
+fn counted_import(graph: Vec<Value>, walks: Walks) -> (Outcome, Cost) {
     let bytes = serde_json::to_vec(&document(graph)).expect("serialize");
     counted(&bytes, walks, import_bytes)
 }
 
-fn assert_linear(costs: [Cost; 2]) {
-    let _ = costs;
-}
-
-fn counted_refusal_of(bytes: &[u8], label: &str) -> (Vec<oce_diag::Diagnostic>, Cost) {
-    let (result, cost) = counted(bytes, 0, |bytes| {
-        crate::import_cxf(bytes, &crate::ResolveOptions::default())
+/// The refusal of the document written in `bytes`, and what its import cost.
+fn counted_refusal(bytes: &[u8], walks: Walks, label: &str) -> (Vec<Diagnostic>, Cost) {
+    let (result, cost) = counted(bytes, walks, |bytes| {
+        import_cxf(bytes, &ResolveOptions::default())
     });
     match result {
-        Err(crate::CxfError::Validation { diagnostics, .. }) => (diagnostics, cost),
+        Err(CxfError::Validation { diagnostics, .. }) => (diagnostics, cost),
         Ok(_) => panic!("{label}: the document must be refused"),
         Err(error) => panic!("{label}: unexpected import error: {error:?}"),
+    }
+}
+
+/// Assert that the work grew no faster than the document from the first import to the second, to
+/// within a tenth: a document four times the size costs at most 4.4 times the work, where work
+/// quadratic in it would cost sixteen times.
+fn assert_linear([small, large]: [Cost; 2]) {
+    assert!(small.items < large.items && small.size < large.size);
+    for (what, small_work, large_work, small_size, large_size) in [
+        (
+            "texts read",
+            small.counts.lookups,
+            large.counts.lookups,
+            small.items,
+            large.items,
+        ),
+        (
+            "bytes read",
+            small.counts.bytes,
+            large.counts.bytes,
+            small.size,
+            large.size,
+        ),
+        (
+            "steps",
+            small.counts.steps,
+            large.counts.steps,
+            small.items,
+            large.items,
+        ),
+        (
+            "walks",
+            small.counts.walks,
+            large.counts.walks,
+            small.items,
+            large.items,
+        ),
+    ] {
+        assert!(
+            large_work * small_size * 10 <= small_work * large_size * 11,
+            "{what} grew from {small_work} to {large_work} on a document that grew from \
+             {small_size} to {large_size}"
+        );
     }
 }

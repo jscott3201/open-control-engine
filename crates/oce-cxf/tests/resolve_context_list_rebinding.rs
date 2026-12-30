@@ -4,15 +4,13 @@
 //! won, as JSON-LD 1.1 merges a list: `[{"lo": "…#max"}, {"lo": "…#min"}]` read a port's
 //! `"lo": 5.0` as its `min`.
 //!
-//! The rule's own cases are unit tests beside it (`context_list_rebinding_tests.rs`); these read
-//! whole documents: what the refusal stops, the authored spellings of one IRI, and the cost of a
-//! hostile list through the import's budgets.
-
-use std::time::{Duration, Instant};
+//! The rule's own cases are unit tests beside it (`context_list_rebinding_tests.rs`), with the cost
+//! of a hostile list; these read whole documents: what the refusal stops and the authored spellings
+//! of one IRI.
 
 use oce_cxf::{CxfError, ResolveOptions, import_cxf};
-use oce_diag::{DiagCode, Diagnostic, MAX_DIAGNOSTIC_TEXT_BYTES};
-use serde_json::{Map, Value as Json, json};
+use oce_diag::{DiagCode, Diagnostic};
+use serde_json::{Value as Json, json};
 
 const CONNECTOR_ATTRS: &str = include_str!("fixtures/connector_attrs.jsonld");
 const S231_NS: &str = "http://data.ashrae.org/S231#";
@@ -149,41 +147,4 @@ fn the_same_iri_through_a_bound_prefix_is_refused_as_a_nested_compact_iri() {
         "{}",
         diags[0].message
     );
-}
-
-#[test]
-fn a_hostile_list_of_rebound_terms_is_refused_within_the_refusal_list_budget() {
-    // Two maps of 30,000 terms of 200 bytes and more, each bound to another IRI in the second:
-    // 60,000 `@context` values, within the document's budget of 65,536. Each refusal costs one
-    // lookup; the list holds what fits in 8 MiB and counts the rest.
-    let terms = 30_000;
-    let pad = "p".repeat(200);
-    let map = |iri: &str| {
-        Json::Object(
-            (0..terms)
-                .map(|term| (format!("{pad}{term:05}"), json!(iri)))
-                .collect::<Map<_, _>>(),
-        )
-    };
-    let mut first = map(MAX);
-    first["S231"] = json!(S231_NS);
-    let doc = bytes(&with_context(json!([first, map(MIN)])));
-    let started = Instant::now();
-    let diags = import(&doc).expect_err("refused");
-    assert!(
-        started.elapsed() < Duration::from_secs(30),
-        "{:?}",
-        started.elapsed()
-    );
-    let (closing, listed) = diags.split_last().expect("a list");
-    assert_eq!(closing.code, DiagCode::ResourceLimitExceeded, "{closing:?}");
-    let text: usize = listed
-        .iter()
-        .map(|d| d.message.len() + d.subject.as_deref().map_or(0, str::len))
-        .sum();
-    assert!(text <= MAX_DIAGNOSTIC_TEXT_BYTES, "{text}");
-    assert!(listed.len() < terms, "{}", listed.len());
-    for (i, diagnostic) in listed.iter().enumerate() {
-        assert_eq!(*diagnostic, rebound(&format!("{pad}{i:05}"), 0, 1));
-    }
 }

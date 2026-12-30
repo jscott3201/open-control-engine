@@ -1,25 +1,13 @@
-//! CPU bounds on long connection sources fanned out to many targets (GitHub issue #479).
+//! The work of a long connection source fanned out to many targets (GitHub issue #479).
 //!
 //! Resolve Step 9 once classified both ends of every edge by string content, so one long source
 //! shared by a whole fan-out cost fan-out × source length: a 1 MiB derivation-skipped synthesized
-//! source fanned out to 65,535 targets took about a minute of release CPU (and about ten minutes
-//! in debug) before it was refused with ordinary diagnostics. Step 9 now interns each distinct
-//! endpoint once, so these documents resolve in time linear in their size.
-//!
-//! The 30 s wall-clock bound per import is deliberately generous — it guards the complexity class,
-//! not a speed. With the fix a 1 MiB × 65,535 import takes about 1 s in debug (about 0.08 s in
-//! release) on a developer machine; allowing roughly 3× for a Windows cell or a loaded CI runner
-//! still leaves about 10× headroom. Before the fix the same import took about 71 s in release and
-//! about ten minutes in debug, so the pre-fix code fails the bound in either profile. Each test
-//! builds at most three 10 MB documents so it stays well under 10 s in debug.
-
-use oce_diag::Diagnostic;
+//! source fanned out to 65,535 targets read 64 GiB, about a minute of release CPU, before it was
+//! refused with ordinary diagnostics. Step 9 now interns each distinct endpoint once, so these
+//! documents resolve in work linear in their size, which the bounds of [`super`] hold it to.
 
 use super::derived_output_documents::{FanoutTarget, derived_output_document, node_mut};
 use super::*;
-
-/// One mebibyte of source-IRI padding.
-const MIB: usize = 1024 * 1024;
 
 /// The examined-target limit of the composite boundary traversal.
 const TARGET_LIMIT: usize = 65_536;
@@ -89,9 +77,9 @@ fn push_node(document: &mut Value, node: Value) {
 }
 
 /// The refusal of `document`, and what its import cost.
-fn counted_refusal(document: &Value, label: &str) -> (Vec<Diagnostic>, Cost) {
+fn refusal(document: &Value, walks: Walks, label: &str) -> (Vec<Diagnostic>, Cost) {
     let bytes = serde_json::to_vec(document).expect("serialize");
-    counted_refusal_of(&bytes, label)
+    counted_refusal(&bytes, walks, label)
 }
 
 fn missing_message(target_kind: FanoutTarget) -> &'static str {
@@ -141,13 +129,15 @@ fn assert_reported_once(target_kind: FanoutTarget, source: &str, diagnostics: &[
 }
 
 /// A 1 MiB skipped source fanned out to the examined-target limit resolves to its ordinary
-/// diagnostics, for every target role, in work linear in the document.
+/// diagnostics in work linear in the document, for every target role. Its place is asked for
+/// twice an edge, once to orient the edge and once to lower it.
 #[test]
 fn mebibyte_skipped_source_at_the_target_limit_resolves_in_linear_work() {
     for target_kind in ROLES {
         assert_linear(LONG_FANOUTS.map(|(padding, fanout)| {
             let (document, source) = skipped_source_fanout(target_kind, padding, fanout);
-            let (diagnostics, cost) = counted_refusal(&document, kind_name(target_kind));
+            let walks = Walks::new(fanout, 2);
+            let (diagnostics, cost) = refusal(&document, walks, kind_name(target_kind));
             assert_reported_once(target_kind, &source, &diagnostics);
             cost
         }));
@@ -170,41 +160,41 @@ fn over_limit() -> Diagnostic {
     )
 }
 
-/// Assert that a fan-out one past the examined-target limit is refused by the target-count bound
-/// within the CPU bound.
-fn assert_refused_past_the_limit(target_kind: FanoutTarget, padding: usize) -> Cost {
-    let label = format!("{} padding={padding}", kind_name(target_kind));
-    let (document, _) = skipped_source_fanout(target_kind, padding, TARGET_LIMIT);
-    let (diagnostics, cost) = counted_refusal(&document, &label);
-    assert!(
-        diagnostics.contains(&over_limit()),
-        "{label}: {} diagnostics, none the target-count refusal",
-        diagnostics.len()
-    );
-    cost
-}
-
 /// A 1 MiB skipped source fanned out one past the examined-target limit is refused by the
-/// target-count bound, for every target role, within the CPU bound. The source bytes are never
-/// charged, so the verdict is the one a short source gets.
+/// target-count bound, for every target role, in work linear in the document: the edges are
+/// oriented and the lowering stops at the limit. The source bytes are never charged, so the
+/// verdict is the one a short source gets.
 #[test]
-fn mebibyte_skipped_source_past_the_target_limit_is_refused_within_the_cpu_bound() {
+fn mebibyte_skipped_source_past_the_target_limit_is_refused_in_linear_work() {
     for target_kind in ROLES {
-        assert_refused_past_the_limit(target_kind, MIB);
+        let label = kind_name(target_kind);
+        let (document, _) = skipped_source_fanout(target_kind, 1 << 20, TARGET_LIMIT);
+        let (diagnostics, _) = refusal(&document, Walks::new(TARGET_LIMIT, 1), label);
+        assert!(
+            diagnostics.contains(&over_limit()),
+            "{label}: {} diagnostics, none the target-count refusal",
+            diagnostics.len()
+        );
     }
 }
 
-/// A one-byte-padded skipped source at the examined-target limit keeps the same ordinary verdict
-/// as the 1 MiB one. (Past the limit only the 1 MiB source is swept: the over-limit refusal comes
-/// from the lowering target budget, which never charges the source, and each extra
-/// 65,536-target document costs about a second in debug.)
+/// A one-byte-padded skipped source at the examined-target limit keeps the ordinary verdict of the
+/// 1 MiB one, and one padded with 4 KiB, longer than any excerpt of it, visits exactly what it
+/// does: the length of an IRI adds bytes to the work and no step. (Past the limit only the 1 MiB
+/// source is swept: the over-limit refusal comes from the lowering target budget, which never
+/// charges the source.)
 #[test]
-fn short_skipped_source_keeps_the_at_limit_verdict() {
+fn short_skipped_source_keeps_the_at_limit_verdict_and_visits_what_a_long_one_does() {
     for target_kind in ROLES {
-        let label = kind_name(target_kind);
-        let (document, source) = skipped_source_fanout(target_kind, 1, TARGET_LIMIT - 1);
-        let (diagnostics, cost) = counted_refusal(&document, label);
-        assert_reported_once(target_kind, &source, &diagnostics);
+        let fanout = TARGET_LIMIT - 1;
+        let [short, long] = [1, 4096].map(|padding| {
+            let (document, source) = skipped_source_fanout(target_kind, padding, fanout);
+            let walks = Walks::new(fanout, 2);
+            let (diagnostics, cost) = refusal(&document, walks, kind_name(target_kind));
+            assert_reported_once(target_kind, &source, &diagnostics);
+            cost.counts
+        });
+        assert_eq!((short.steps, short.walks), (long.steps, long.walks));
     }
 }
 
@@ -215,8 +205,7 @@ fn repeated_fanout_import_reports_identical_diagnostics() {
     for target_kind in ROLES {
         let label = kind_name(target_kind);
         let (document, _) = skipped_source_fanout(target_kind, 64, 16);
-        let (first, _) = counted_refusal(&document, label);
-        let (second, _) = counted_refusal(&document, label);
+        let [first, second] = [(); 2].map(|()| refusal(&document, Walks::new(16, 2), label).0);
         assert!(!first.is_empty(), "{label}");
         assert_eq!(
             first, second,
