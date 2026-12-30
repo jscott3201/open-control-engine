@@ -8,8 +8,9 @@ design notes and crate READMEs linked below hold the detail.
 
 ## How work is planned
 
-Work is planned as GitHub milestones and cut into issues. Each milestone has a tracking issue that
-lists the order, the hard dependencies and the gate that closes it. A release is a `v0.x` git tag
+Work is planned in Linear and cut into issues, and
+[GitHub Issues](https://github.com/jscott3201/open-control-engine/issues) is the public mirror of
+them. In Linear, a milestone gathers the issues of one release. A release is a `v0.x` git tag
 cut from `main`. Larger releases and milestone close-outs get a GitHub Release, with the tagged
 changelog as the notes. The v0.3.0 to v0.7.0 pages were backfilled with a summary and a link to
 the section ([cutting a release](ci-and-the-gate.md#cutting-a-release)).
@@ -36,8 +37,8 @@ at its own risk. They are outside the 1.0 API freeze, except `oce-cadence`, and
 | **M8** Semantics | Semantic records, physical and trend metadata, connector agreement and offline Brick binding | Released as v0.12.0 ([below](#v0120-semantics-and-site-binding-m8)) |
 | **0.13.0** Host helpers | The frame driver's step, content IDs that leave out state layout, frame cadence and continuity helpers, the time of the last accepted frame and the bind request contract | Released as v0.13.0 ([below](#v0130-host-helpers-december-2026)) |
 | **0.14.0** Held inputs | Continuous blocks answer the input that a frame holds exactly, at any frame period; smaller snapshots, a declared frame period, verification in Checked execution and bind inputs that the host provides | Released as v0.14.0 ([below](#v0140-held-inputs-december-2026)) |
-| **M5** Python | `oce-py` wheels over `oce-api`; replay and receipts from a notebook | Paused until after the 0.19.0 facade pass |
-| **M4** WebAssembly | `oce-wasm` over `oce-api`, a TypeScript package and browser demo | Paused until after the 0.19.0 facade pass |
+| **M5** Python | `oce-py` wheels over `oce-api`; replay and receipts from a notebook | Paused until after the 0.20.0 facade pass |
+| **M4** WebAssembly | `oce-wasm` over `oce-api`, a TypeScript package and browser demo | Paused until after the 0.20.0 facade pass |
 | **1.0** API freeze | Settle the facade including semantic records and inventory; establish a `cargo public-api` baseline. The baseline includes `oce-cadence`; the other leverage crates stay outside the freeze ([crates a host may link](facade-contracts.md#crates-a-host-may-link)) | Planned |
 | **M7** Composite lowering | Composites first-class on import, with canonical lowering order and leaf names chosen so a composite has the canonical content id of its flattened form (the id already ignores order), so the library ships reusable routines | After 1.0 |
 | **M6** Reference host | `oce-host`: cadence, staleness limits, the non-finite policy, degraded mode and safe-state outputs as tested code; BOPTEST client and a Docker runtime | After 1.0 |
@@ -45,10 +46,12 @@ at its own risk. They are outside the 1.0 API freeze, except `oce-cadence`, and
 
 After 0.14.0 the planned order is one declaration per block class, with refusals for
 parameter values outside the limits that the source classes declare (0.15.0,
-[#1338](https://github.com/jscott3201/open-control-engine/issues/1338)), event iteration (0.16.0,
-[#1200](https://github.com/jscott3201/open-control-engine/issues/1200)), time events and
-feedback loops (0.17.0), language coverage (0.18.0) and a facade pass (0.19.0). The Python
-and WebAssembly bindings follow the facade pass. 1.0 has no date.
+[#1140](https://github.com/jscott3201/open-control-engine/issues/1140)), event iteration (0.16.0,
+[#1200](https://github.com/jscott3201/open-control-engine/issues/1200)), time events and feedback
+loops (0.17.0), language coverage (0.18.0), loading a sequence that is split across several
+files (0.19.0, [#1301](https://github.com/jscott3201/open-control-engine/issues/1301)) and a facade
+pass before the API freeze (0.20.0). The Python and WebAssembly
+bindings follow the facade pass. 1.0 has no date.
 
 Mechanical Muse is a deprecated prototype. Its historical fixtures retain their provenance.
 A [separate successor application](https://github.com/jscott3201/open-control-engine/issues/1012#issuecomment-7781551965)
@@ -408,6 +411,9 @@ arm64 cells under one required `CI OK` status ([CI and the gate](ci-and-the-gate
 
 ## What `development` carries
 
+The changes since 0.14.0 are in [`changelog.d/`](../changelog.d/), one file for each. A file whose
+name ends in `-migration` says what to do about a breaking change.
+
 Use the exact commit shown in a development preview. Different commits can
 print the same version. For a release build, use the matching tag. The
 [published book](https://jscott3201.github.io/open-control-engine/) follows
@@ -730,8 +736,8 @@ port; file-backed series for a vector's inputs and its `of` (#685); the conforma
 From 0.7.0: `SunRiseSet`'s next instant at or before `time` (#884). Evidence:
 OpenModelica pilots for `TrueDelay`, `TrueFalseHold` and a `TimerAccumulating` reset (#885),
 the `OptimalStart` fixtures' fidelity re-checkable in the tree (#850). A general bound
-on peak memory for CXF import and facade load remains
-open; #886 measures selected inputs only.
+on peak memory for CXF import and facade load is open
+and has no issue of its own; #886, which is closed, measured selected inputs only.
 
 From the 0.9.0 API pass:
 
@@ -749,8 +755,7 @@ From the 0.9.0 API pass:
 
 From M3b:
 
-- **Run seeds:** give `Engine::into_run_seed` a dedicated error type (#1006) and count moved
-  seeds and live trial engines in the verifier's retention tests (#1009).
+- **Run seeds:** count moved seeds and live trial engines in the verifier's retention tests (#1009).
 - **CLI and releases:** isolate every CLI scratch directory by process (#993), harden fetch
   error tests and staging guards (#1000), and ship generated third-party notices with binaries
   (#999).
