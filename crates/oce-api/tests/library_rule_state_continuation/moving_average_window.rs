@@ -43,7 +43,11 @@ mod single_restart_at_every_tick_continues_identically {
     use super::*;
 
     for_each_counting_scenario!(|name| {
-        assert_single_restart_at_every_tick(&MOVING_WINDOW, scenario(&schedules(), name));
+        assert_single_restart_at_every_tick(
+            &|| load(&MOVING_WINDOW),
+            &MOVING_WINDOW,
+            scenario(&schedules(), name),
+        );
     });
 }
 
@@ -51,7 +55,11 @@ mod restart_after_every_tick_continues_identically {
     use super::*;
 
     for_each_counting_scenario!(|name| {
-        assert_restart_after_every_tick(&MOVING_WINDOW, scenario(&schedules(), name));
+        assert_restart_after_every_tick(
+            &|| load(&MOVING_WINDOW),
+            &MOVING_WINDOW,
+            scenario(&schedules(), name),
+        );
     });
 }
 

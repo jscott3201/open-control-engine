@@ -78,6 +78,23 @@ fn missing_final_lf_is_refused_before_assembly() {
     );
 }
 
+/// Whether a process has the FIFO at `path` open for reading, or waits in that `open`: a writer
+/// that does not wait gets in only then. A process that waited goes on once this returns.
+fn has_a_reader(path: &std::path::Path) -> bool {
+    use rustix::fs::{Mode, OFlags, open};
+    match open(path, OFlags::WRONLY | OFlags::NONBLOCK, Mode::empty()) {
+        Ok(_) => true,
+        Err(rustix::io::Errno::NXIO) => false,
+        Err(other) => panic!("the FIFO cannot be probed: {other}"),
+    }
+}
+
+/// Nothing ever writes to the FIFO, so an assembly that opens it like a file never ends.
+///
+/// The limit is a time and not a count of work (issue #1464), because a process that waits for a
+/// writer does no work to count: only that it does not end tells it from one that refused. The time
+/// alone does not fail the test, though. A busy machine can hold up an assembly that waits for
+/// nothing, so past the limit the test fails when the FIFO has a reader, and otherwise waits on.
 #[test]
 fn fifo_input_fails_before_copy_without_blocking() {
     let temporary = ClaimedTempDir::new("oce-line-assembly-fifo");
@@ -111,7 +128,7 @@ fn fifo_input_fails_before_copy_without_blocking() {
         if let Some(status) = child.try_wait().unwrap() {
             break status;
         }
-        if started.elapsed() > Duration::from_secs(5) {
+        if started.elapsed() > Duration::from_secs(5) && has_a_reader(&log) {
             child.kill().unwrap();
             child.wait().unwrap();
             panic!("assembly blocked on a FIFO input");
