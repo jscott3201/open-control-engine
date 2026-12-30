@@ -909,18 +909,99 @@ require_no_job_conditions() {
   fi
 }
 
-# Each gating workflow reports one aggregate name and no other workflow's (issue #1472). A required
-# status matches by name, whatever workflow or event reported it, so one name has to mean one set of
-# checks: `CI OK` the per-PR gate, `Merge gate OK` the Windows cell, `Release OK` the release gate.
-require_own_aggregate_name() {
-  path="$1"
-  local aggregate="$2" own="$3" name
-  require_job_pattern "$path" "$aggregate" "^    name: $own\$" "the aggregate is named $own"
-  for name in 'CI OK' 'Merge gate OK' 'Release OK'; do
-    [ "$name" != "$own" ] || continue
-    refuse_pattern "$path" "^[[:space:]]*name:[[:space:]]*[\"']?$name" \
-      "a job named $name; that name is another workflow's aggregate"
+# One aggregate name means one set of checks (issue #1472): `CI OK` the per-PR gate, `Merge gate OK` the
+# Windows cell, `Release OK` the release gate. GitHub matches a required status by name, not by the
+# workflow that reported it. Checks of runs started by `pull_request` and `push` count for a pull
+# request on that commit; those of `workflow_dispatch` and `schedule` do not
+# (docs/ci-and-the-gate.md, "Where CI runs"). And an aggregate's check does not exist until the jobs
+# it needs have finished, so any quicker job of the same name could satisfy the requirement first.
+# So each name stands on one job of all the workflows, its aggregate. The scan below refuses, on
+# every other job: a name that contains one of the three, in any case; and a name with an expression
+# whose text before the expression could begin one of them, `${{ ... }}` alone included, because the
+# value is not known here. It reads plain and simply quoted one-line names. Anything it cannot read
+# (a block scalar, an anchor, an escape, a continued line, a quoted key, another indentation) fails.
+aggregate_name_problems() {
+  awk -v aggregate="$2" -v own="$3" '
+    function problem(text) { print (job == "" ? "" : "job " job ": ") text; bad = 1; exit }
+    function unreadable() { problem("a job is written so that its name cannot be read: " $0) }
+    BEGIN { split("CI OK|Merge gate OK|Release OK", names, "|") }
+    { sub(/\r$/, "") }
+    /^[[:space:]]*(#.*)?$/ { next }
+    /^jobs:[ ]*(#.*)?$/ { in_jobs = 1; seen = 1; next }
+    /^[^ ]/ { in_jobs = 0 }
+    !in_jobs { next }
+    { match($0, /^ */); indent = RLENGTH }
+    indent < 4 {
+      if ($0 !~ /^  [A-Za-z_][A-Za-z0-9_-]*:[ ]*(#.*)?$/) unreadable()
+      job = $0; sub(/^  /, "", job); sub(/:.*/, "", job)
+      first = 1; after_name = 0
+      next
+    }
+    first && indent != 4 { unreadable() }
+    { first = 0 }
+    after_name && indent > 4 { unreadable() }
+    { after_name = 0 }
+    indent > 4 || /^    - / { next }
+    !/^    [A-Za-z][A-Za-z0-9_-]*:( |$)/ { unreadable() }
+    /^    name:/ {
+      after_name = 1
+      value = $0; sub(/^    name:[ ]*/, "", value)
+      if (value ~ /^"[^"\\]*"[ ]*( #.*)?$/) { sub(/^"/, "", value); sub(/".*$/, "", value) }
+      else if (value ~ /^\047[^\047]*\047[ ]*( #.*)?$/) { sub(/^\047/, "", value); sub(/\047.*$/, "", value) }
+      else if (value ~ /^[A-Za-z0-9$(]/) sub(/[ ]+#.*$/, "", value)
+      else unreadable()
+      gsub(/[[:space:]]+/, " ", value); sub(/^ /, "", value); sub(/ $/, "", value)
+      if (job == aggregate) {
+        if (value != own) problem("the aggregate is not named " own)
+        next
+      }
+      text = tolower(value)
+      expression = index(text, "${{")
+      for (i = 1; i <= 3; i++)
+        if (index(text, tolower(names[i]))) problem("a job named " names[i] "; only the aggregate of its workflow may have that name")
+      for (i = 1; expression && i <= 3; i++)
+        if (index(tolower(names[i]), substr(text, 1, expression - 1)) == 1 || expression == 1)
+          problem("an expression could name this job " names[i] ": " value)
+    }
+    END { if (!bad && !seen) print "no readable jobs: block" }
+  ' "$1"
+}
+
+require_unique_aggregate_names() {
+  local path aggregate own problem
+  for path in "$WORKFLOW_DIR"/*.yml "$WORKFLOW_DIR"/*.yaml; do
+    [ -e "$path" ] || continue
+    case "$(basename "$path")" in
+      pr-gate.yml) aggregate=ci-ok own='CI OK' ;;
+      merge-gate.yml) aggregate=merge-gate-ok own='Merge gate OK' ;;
+      release-gate.yml) aggregate=release-ok own='Release OK' ;;
+      *) aggregate='' own='' ;;
+    esac
+    problem="$(aggregate_name_problems "$path" "$aggregate" "$own")"
+    if [ -n "$problem" ]; then
+      echo "FAIL: $path $problem"
+      exit 1
+    fi
   done
+}
+
+# An aggregate has its own name and runs whatever happened to the jobs it needs. GitHub reports a
+# skipped job as success, a required one too, so the job-level condition is `always()` and nothing
+# more: no `&&`, and no line that continues it.
+require_aggregate() {
+  path="$1"
+  local aggregate="$2" own="$3" condition
+  require_job_pattern "$path" "$aggregate" "^    name: $own\$" "the aggregate is named $own"
+  condition="$(job_definition "$path" "$aggregate" | awk '
+    /^[[:space:]]*(#.*)?$/ { next }
+    inside && /^     / { print; next }
+    { inside = 0 }
+    /^    if:/ { inside = 1; print }
+  ')"
+  if [ "$condition" != '    if: always()' ]; then
+    echo "FAIL: $path $own aggregate must report on every run: its if: is always() and nothing more"
+    exit 1
+  fi
 }
 
 # The exact job ids of a workflow (issue #545). release-gate.yml is the only place the heavy set
@@ -2261,10 +2342,9 @@ require_job_pattern "$docs_pages" build '^          path: target/docs-book/book$
 require_job_pattern "$docs_pages" deploy '^    needs: build$' 'require the verified Pages build'
 require_job_pattern "$docs_pages" deploy '^      name: github-pages$' 'retain the protected Pages environment'
 require_static_step_conditions "$docs_pages"
-require_job_pattern "$ci" 'ci-ok' '^[[:space:]]*if:[[:space:]]*always\(\)' \
-  'CI OK aggregate reports on every run'
+require_unique_aggregate_names
+require_aggregate "$ci" ci-ok 'CI OK'
 require_job_pattern "$ci" 'ci-ok' 'toJSON\(needs\)' 'CI OK aggregate inspects every needed result'
-require_own_aggregate_name "$ci" ci-ok 'CI OK'
 require_ci_ok_covers_every_job "$ci"
 require_lane_filter "$ci"
 require_pr_trigger_only "$ci"
@@ -2356,14 +2436,11 @@ require_pattern "$merge" '^  cancel-in-progress: false$' \
   'a merge-gate run in progress always finishes'
 require_job_set "$merge" 'std-build-windows merge-gate-ok'
 require_windows_cell "$merge"
-require_job_pattern "$merge" 'merge-gate-ok' '^[[:space:]]*if:[[:space:]]*always\(\)' \
-  'the merge-gate aggregate reports on every run'
+# A release PR's head is a commit this workflow has already reported on, from a push, which counts:
+# `Release OK` here would satisfy what `main` requires in place of the heavy set's.
+require_aggregate "$merge" merge-gate-ok 'Merge gate OK'
 require_job_pattern "$merge" 'merge-gate-ok' 'toJSON\(needs\)' \
   'the merge-gate aggregate inspects every needed result'
-# `Release OK` is the required status on `main`, and a release PR's head is a commit this workflow has
-# already reported on: a job of that name here could satisfy the requirement in place of the heavy
-# set's.
-require_own_aggregate_name "$merge" merge-gate-ok 'Merge gate OK'
 require_ci_ok_covers_every_job "$merge" merge-gate-ok 'Merge gate OK'
 require_no_job_conditions "$merge" merge-gate-ok 'Merge gate OK'
 refuse_pattern "$merge" 'continue-on-error' \
@@ -2433,13 +2510,11 @@ require_pattern "$release" 'test-check-stale-crate-status\.sh' \
 require_pattern "$release" 'check-stale-crate-status\.sh' 'release gate runs stale crate-status smoke'
 require_job_pattern "$release" 'gate-fixtures' '^[[:space:]]*(- )?run: bash \.github/scripts/test-check-no-secrets\.sh$' \
   'release gate runs the no-secret scan fixtures'
-require_job_pattern "$release" 'release-ok' '^[[:space:]]*if:[[:space:]]*always\(\)' \
-  'Release OK aggregate reports on every run'
+# `Release OK` is the status `main` requires. pr-gate.yml's `CI OK` on the head of a pull request that
+# is retargeted to `main` must not stand in for it.
+require_aggregate "$release" release-ok 'Release OK'
 require_job_pattern "$release" 'release-ok' 'toJSON\(needs\)' \
   'Release OK aggregate inspects every needed result'
-# `Release OK` is the status `main` requires. pr-gate.yml's `CI OK` on the head of a pull request that
-# is retargeted to `main` must not stand in for it, nor a dispatched release gate for `CI OK`.
-require_own_aggregate_name "$release" release-ok 'Release OK'
 require_ci_ok_covers_every_job "$release" release-ok 'Release OK'
 require_no_job_conditions "$release" release-ok 'Release OK' library-canary
 

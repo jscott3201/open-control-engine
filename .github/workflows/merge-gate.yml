@@ -18,8 +18,8 @@
 # check-workflow-gates.sh compares them and fails on any difference, so the cell cannot be
 # weakened here while the release gate keeps it, or the reverse. Change both files in one edit.
 #
-# NOT A REQUIRED STATUS, AND NOT NAMED `CI OK`. The commit has already landed, so nothing can
-# block on this run: after merging a change that runs the determinism lane, watch it, and a red
+# NOT A REQUIRED STATUS, AND NOT NAMED `CI OK` OR `Release OK`. The commit has already landed, so
+# nothing can block on this run: after merging a change that runs the determinism lane, watch it, and a red
 # run is fixed forward or reverted before the next determinism-lane merge (AGENTS.md, "Merge").
 # Its aggregate is `Merge gate OK`. It must not be called `Release OK`: `main` requires a status of that
 # name, a release PR's head is the `development` tip this workflow has already reported on, and a

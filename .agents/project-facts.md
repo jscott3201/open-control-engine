@@ -61,9 +61,9 @@ for reproducing a red release cell locally. Four rules go with the table:
 - `full` is owed only by the last row. It is also what CI executes nightly.
 - A change to `release-gate.yml`, or to anything else only `full` or the nightly run executes,
   also dispatches the workflow on its branch (`gh workflow run release-gate.yml --ref <branch>`)
-  and waits for a green run before merging. That run posts `Release OK` on the head,
-  not `CI OK`; read `CI OK` for the merge from the `pr-gate` run on the head
-  SHA (`gh pr checks <N>` names the workflow of each check). Named, so that "anything else" is not left to the reader:
+  and waits for a green run before merging. The pull request does not list the
+  checks of a dispatched run, so read its `Release OK` in the run; the merge still needs `CI OK`, from
+  the `pr-gate` run of the pull request (`gh pr checks <N>`). Named, so that "anything else" is not left to the reader:
   `qemu.yml` and `scripts/ci/emulate-firmware.sh` run only nightly, in a workflow of their own,
   so a change to them runs `bash .agents/gate.sh qemu` or dispatches `qemu.yml`. `merge-gate.yml`
   can be dispatched but need not run before the merge: its one job is byte-identical to the

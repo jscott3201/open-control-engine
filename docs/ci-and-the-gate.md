@@ -35,9 +35,17 @@ requires exactly one status: `development` the `CI OK` of `pr-gate.yml`, and `ma
 `Merge gate OK`. It is not a required status, because it reports on a commit that has already
 landed ([below](#what-runs-after-the-merge)).
 
-**One name, one set of checks** (issue #1472). GitHub matches a required status by its name on the
-head commit, not by the workflow or event that reported it, so each workflow has an aggregate name of
-its own and `check-workflow-gates.sh` refuses the other two names in it. Until then the release gate
+**One name, one set of checks** (issue #1472). GitHub matches a required status by its name, not by
+the workflow that reported it. The event does matter: the checks of a run started by `pull_request` or
+`push` count for a pull request with that head commit, and those of a `workflow_dispatch` or `schedule`
+run do not. They are on the commit, but the pull request does not show them and they do not satisfy a
+ruleset's required status
+([GitHub's documentation](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks#checks-from-some-workflow-jobs-are-not-evaluated),
+which lists the other events that count; no workflow here uses them). So each of the three workflows
+has an aggregate name of its own, and `check-workflow-gates.sh` refuses all three names on every other
+job of every workflow, also where an expression could produce one: an aggregate's check does not exist
+until the jobs it needs have finished, so a quicker job of the same name could stand in for it. Until
+then the release gate
 also reported `CI OK`, and a pull request retargeted from `development` to `main`, which by itself
 starts no release gate, already had a `CI OK` on its head from the per-PR gate. Now `Release OK` is
 missing there and the merge waits until a push, or closing and reopening the pull request, starts the
@@ -355,13 +363,14 @@ merge-gate run checks out the commit its event names (`github.sha`). So do a pus
 dispatched run of `release-gate.yml`, in every job, so their cells and fan-in build one tree even
 when another merge lands meanwhile: `gh workflow run release-gate.yml --ref <branch>` tests that
 branch's head with that branch's workflow file, which is how a PR that changes the release gate
-shows it green before it merges. Such a run posts `Release OK` on that head and not
-`CI OK`, so it cannot be mistaken for the per-PR gate: the heavy set does not include the strict-bit
-matrix or the macOS cell. A manual dispatch of `pr-gate.yml` does post a second `CI OK`, from the
-branch head and not from its merge with `development`. The `CI OK` that decides a merge into `development` is the one from
-the `pr-gate` run on the pull request's head SHA: name the workflow when checking
-(`gh pr checks <N>` prints each check's run). That is a procedure, not a control; GitHub #552
-tracks making it one. A scheduled run checks out the `development` tip as each job
+shows it green before it merges. Read its `Release OK` in the run: the pull request
+does not list the checks of a dispatched run ([one name, one set of checks](#where-ci-runs)), and the
+heavy set does not include the strict-bit matrix or the macOS cell. A manual dispatch of `pr-gate.yml`
+puts a second `CI OK` on the commit, from the branch head and not from its merge with `development`;
+the pull request does not list that one either. The `CI OK` that decides a merge into `development` is
+the one that `gh pr checks <N>` shows, from the `pr-gate` run of the pull request. GitHub's page says
+this of rulesets; whether it holds for classic branch protection too, which `development` has, is open
+in GitHub #552. A scheduled run checks out the `development` tip as each job
 starts; a merge landing during such a run can hand the fan-in cells built from two commits, which
 fails the comparison instead of passing it. `check-workflow-gates.sh` pins the triggers, the
 checkout refs and both concurrency lines of both files.
@@ -702,8 +711,8 @@ nothing more, and `proof-row.sh` never names `determinism`. The mode remains.
 - **A change to `release-gate.yml`, or to anything else only `full` or the nightly run
   executes, is not covered by any row.** Dispatch the workflow on the branch
   (`gh workflow run release-gate.yml --ref <branch>`) and wait for it to finish green before the
-  PR merges. That run posts `Release OK`; the merge still needs `CI OK` from the `pr-gate` run
-  ([above](#what-runs-after-the-merge)). Named, so that "anything else" is not left to the reader:
+  PR merges. Read its `Release OK` in the run, because the pull request does not list it; the merge
+  still needs `CI OK` from the `pr-gate` run of the pull request ([above](#what-runs-after-the-merge)). Named, so that "anything else" is not left to the reader:
   `qemu.yml` and `scripts/ci/emulate-firmware.sh` run only nightly, in a workflow of their own,
   so a change to them runs `bash .agents/gate.sh qemu` or dispatches `qemu.yml`. `merge-gate.yml`
   can be dispatched but need not run before the merge: its one job is byte-identical to the
@@ -1396,9 +1405,9 @@ with the full CDLA-Permissive-2.0 text for the bundled Mozilla trust roots (GitH
    its pin moves to the tag.
 
 2. Open the release PR from `development` into `main`. Before the merge, check that `Release OK` is
-   there, is green and comes from the run of this pull request, because a nightly or dispatched run may
-   have put a `Release OK` on the same commit. `gh pr checks <number> --json name,state,event,workflow`
-   shows it with the event `pull_request`. Then merge it **by merge commit** so `main` contains the milestone history.
+   there, is green and comes from the run of this pull request: `gh pr checks <number> --json name,state,event,workflow`
+   shows it with the event `pull_request`. Do not read it from the commit's own list of checks: a nightly
+   or dispatched run may have left a `Release OK` there, which does not count for the pull request. Then merge it **by merge commit** so `main` contains the milestone history.
 3. Put an **annotated** `v0.x.0` tag on that merge commit on `main` and push the tag. The tag
    push runs only the `verify` job of `release.yml`; it neither publishes crates nor creates a
    GitHub Release.

@@ -43,6 +43,16 @@ class ReleaseResults(unittest.TestCase):
                             with self.assertRaises(ValueError):
                                 release_ci_ok.check(event, needs)
 
+    @patch("builtins.print")
+    def test_unknown_event_is_refused(self, _print):
+        needs = {key: {"result": "success"} for key in release_ci_ok.JOBS}
+        for canary in ("success", "skipped"):
+            needs["library-canary"]["result"] = canary
+            for event in ("merge_group", "pull_request_target", "", None):
+                with self.subTest(event=event, canary=canary):
+                    with self.assertRaisesRegex(ValueError, "unknown release event"):
+                        release_ci_ok.check(event, needs)
+
 
 if __name__ == "__main__":
     unittest.main()
