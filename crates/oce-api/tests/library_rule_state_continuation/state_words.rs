@@ -161,13 +161,14 @@ impl Subject {
         first + 8 * word
     }
 
-    /// Restart after `point` from a capture that holds `value` in `word`. `None` when the capture
-    /// holds it already, and otherwise what a host sees of it, if anything.
-    fn restart_with(&self, point: u64, word: usize, value: u64) -> Option<Option<String>> {
+    /// Restart after `point` from a capture that holds `value` in `word`.
+    fn restart_with(&self, point: u64, word: usize, value: u64) -> Seen {
         let capture = self.capture(point);
         let at = self.offset(capture, word);
-        if read(capture, at) == value {
-            return None;
+        let held = read(capture, at);
+        // A negative zero that loses its sign has lost no number.
+        if held == value || (value == 0 && held == (-0.0f64).to_bits()) {
+            return Seen::SameCapture;
         }
         let mut damaged = capture.to_vec();
         damaged[at..at + 8].copy_from_slice(&value.to_le_bytes());
@@ -175,11 +176,22 @@ impl Subject {
         let snapshot = EngineStateSnapshot::from_bytes(&damaged).unwrap();
         let mut engine = self.seed.fresh_engine().unwrap();
         if let Err(error) = engine.restore_state(&snapshot) {
-            return Some(Some(format!("refused: {error}")));
+            return Seen::Notice(format!("refused: {error}"));
         }
         let left = departure(&mut engine, &self.run.scenario, &self.a, point + 1);
-        Some(left.outputs.map(|time| format!("differs at {time} s")))
+        left.outputs.map_or(Seen::Nothing, |time| {
+            Seen::Notice(format!("differs at {time} s"))
+        })
     }
+}
+
+/// What a host sees of a restart from a damaged capture.
+enum Seen {
+    /// The capture held the value already, so it is not damaged.
+    SameCapture,
+    Nothing,
+    /// The refusal, or when an output or a warning first differs.
+    Notice(String),
 }
 
 fn read(bytes: &[u8], at: usize) -> u64 {
@@ -205,26 +217,27 @@ impl Regions {
         }
     }
 
-    /// The first restart, over every block and restart point of these regions, that notices
-    /// `value` in `word`, and whether any capture held something else there.
-    fn noticed(&self, subjects: &[Subject], word: usize, value: u64) -> (Option<String>, bool) {
-        let mut changed = false;
+    /// Restart with `value` in `word` at every point of every block here, up to the first restart
+    /// that notices.
+    fn sweep(&self, subjects: &[Subject], word: usize, value: u64) -> Seen {
+        let mut seen = Seen::SameCapture;
         for (subject, first) in &self.at {
             let subject = &subjects[*subject];
             for point in &subject.run.points {
-                let Some(seen) = subject.restart_with(*point, first + word, value) else {
-                    continue;
-                };
-                changed = true;
-                if let Some(seen) = seen {
-                    let (rule, name) = (subject.run.rule.id, &subject.run.scenario.name);
-                    let time = subject.a[*point as usize].time;
-                    let notice = format!("{rule} / {name} / restart after {time} s: {seen}");
-                    return (Some(notice), true);
+                match subject.restart_with(*point, first + word, value) {
+                    Seen::SameCapture => {}
+                    Seen::Nothing => seen = Seen::Nothing,
+                    Seen::Notice(what) => {
+                        let (rule, name) = (subject.run.rule.id, &subject.run.scenario.name);
+                        let time = subject.a[*point as usize].time;
+                        return Seen::Notice(format!(
+                            "{rule} / {name} / restart after {time} s: {what}"
+                        ));
+                    }
                 }
             }
         }
-        (None, changed)
+        seen
     }
 
     /// Whether a checkpoint's word rests at 0 in every capture of a ring that no run fills: in a
@@ -240,7 +253,7 @@ impl Regions {
 }
 
 /// The words of `runs` that a capture can lose, or have corrupted, without a restart noticing, and
-/// the entries of [`INERT_WHEN_LOST`] that are not true.
+/// the words that are noticed though [`INERT_WHEN_LOST`] or [`Regions::rests_at_zero`] says not.
 fn unnoticed(runs: Vec<Run>) -> Vec<String> {
     let (subjects, regions) = subjects_and_regions(runs);
     for (class, _) in CLASSES {
@@ -253,29 +266,26 @@ fn unnoticed(runs: Vec<Run>) -> Vec<String> {
     for region in &regions {
         for word in 0..region.len {
             let (holds, slot) = region.holds(word);
-            let mut find = |what: &str| {
-                let slot = slot.map_or(String::new(), |slot| format!(", slot {slot}"));
-                let (class, len) = (&region.class, region.len);
-                findings.push(format!(
-                    "{class} word {word} of {len} ({holds}{slot}) {what}"
-                ));
-            };
-            let (lost, held_something) = region.noticed(&subjects, word, 0);
             let resting = slot.is_some_and(|slot| region.rests_at_zero(&subjects, holds, slot));
             let inert = INERT_WHEN_LOST
                 .iter()
-                .any(|(class, name, _)| (*class, *name) == (&region.class, holds));
-            match lost {
-                Some(notice) if inert || resting => find(&format!("is not inert: {notice}")),
-                Some(_) => {}
-                None if resting && !held_something => {}
-                None if !inert && held_something => find("can be lost unnoticed"),
-                None if !inert => find("holds 0 at every restart point"),
-                None if region.noticed(&subjects, word, 1).0.is_none() => {
-                    find("can be corrupted to 1 unnoticed");
-                }
-                None => {}
-            }
+                .any(|(class, name, _)| *class == region.class && *name == holds);
+            let finding = match region.sweep(&subjects, word, 0) {
+                Seen::Notice(what) if inert || resting => format!("is not inert: {what}"),
+                Seen::Notice(_) => continue,
+                Seen::SameCapture if resting => continue,
+                _ if inert => match region.sweep(&subjects, word, 1) {
+                    Seen::Notice(_) => continue,
+                    _ => "can be corrupted to 1 unnoticed".to_owned(),
+                },
+                Seen::SameCapture => "holds 0 at every restart point".to_owned(),
+                Seen::Nothing => "can be lost unnoticed".to_owned(),
+            };
+            let slot = slot.map_or(String::new(), |slot| format!(", slot {slot}"));
+            let (class, len) = (&region.class, region.len);
+            findings.push(format!(
+                "{class} word {word} of {len} ({holds}{slot}) {finding}"
+            ));
         }
     }
     findings
