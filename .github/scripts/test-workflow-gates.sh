@@ -2046,6 +2046,18 @@ advisories_job_named_merge_gate_ok() {
 new_workflow_named_release_ok() {
   printf '%s\n' 'on: push' 'jobs:' '  quick:' '    name: Release OK' '    runs-on: ubuntu-latest' > "$1/quick.yaml"
 }
+# GitHub reads a `jobs:` block at any indentation. The scan reads one form, and refuses the others.
+new_workflow_with_deeper_jobs() {
+  printf '%s\n' 'on: push' 'jobs:' "$2quick:" "$2$2name: Release OK" "$2$2runs-on: ubuntu-latest" > "$1/quick.yml"
+}
+new_workflow_with_jobs_after_four_spaces() { new_workflow_with_deeper_jobs "$1" '    '; }
+new_workflow_with_jobs_after_six_spaces() { new_workflow_with_deeper_jobs "$1" '      '; }
+advisories_jobs_moved_right() {
+  awk '/^jobs:$/ { print; print "    quick:"; print "        name: CI OK"; inside = 1; next }
+       inside && /^[^ ]/ { inside = 0 }
+       { print (inside && $0 != "" ? "  " : "") $0 }' "$1/advisories.yml" > "$1/advisories.yml.tmp"
+  mv "$1/advisories.yml.tmp" "$1/advisories.yml"
+}
 new_workflow_with_unreadable_jobs() {
   printf '%s\n' 'on: push' '"jobs":' '  quick:' '    name: Release OK' > "$1/quick.yml"
 }
@@ -2059,6 +2071,8 @@ ci_ok_always_and_more() { aggregate_condition "$1/pr-gate.yml" ci-ok "    if: al
 merge_gate_ok_always_and_more() { aggregate_condition "$1/merge-gate.yml" merge-gate-ok '    if: always() \&\& false'; }
 release_ok_always_and_more() { aggregate_condition "$1/release-gate.yml" release-ok "    if: always() \&\& github.event_name != 'pull_request'"; }
 release_ok_always_continued() { aggregate_condition "$1/release-gate.yml" release-ok '    if: always()\n      \&\& false'; }
+release_ok_in_a_matrix() { aggregate_condition "$1/release-gate.yml" release-ok '    if: always()\n    strategy:\n      matrix:\n        attempt: [1, 2]'; }
+ci_ok_in_a_matrix() { aggregate_condition "$1/pr-gate.yml" ci-ok '    if: always()\n    strategy:\n      matrix:\n        attempt: [1, 2]'; }
 release_ok_always_on_a_step() { aggregate_condition "$1/release-gate.yml" release-ok "    if: github.event_name == 'push'\n    env:\n      if: always()"; }
 
 # The events and branches of the two workflows that run after a merge (issue #545).
@@ -4172,6 +4186,16 @@ run_case new-workflow-named-release-ok fail new_workflow_named_release_ok \
   "quick.yaml job quick: a job named Release OK;"
 run_case new-workflow-with-unreadable-jobs fail new_workflow_with_unreadable_jobs \
   "quick.yml no readable jobs: block"
+run_case new-workflow-with-jobs-after-four-spaces fail new_workflow_with_jobs_after_four_spaces \
+  "quick.yml a job is written so that its name cannot be read:     quick:"
+run_case new-workflow-with-jobs-after-six-spaces fail new_workflow_with_jobs_after_six_spaces \
+  "quick.yml a job is written so that its name cannot be read:       quick:"
+run_case advisories-jobs-moved-right fail advisories_jobs_moved_right \
+  "advisories.yml a job is written so that its name cannot be read:     quick:"
+run_case release-ok-in-a-matrix fail release_ok_in_a_matrix \
+  "release-gate.yml Release OK aggregate has a strategy"
+run_case ci-ok-in-a-matrix fail ci_ok_in_a_matrix \
+  "pr-gate.yml CI OK aggregate has a strategy"
 run_case ci-ok-always-and-more fail ci_ok_always_and_more \
   "pr-gate.yml CI OK aggregate must report on every run"
 run_case merge-gate-ok-always-and-more fail merge_gate_ok_always_and_more \

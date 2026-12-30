@@ -369,8 +369,8 @@ heavy set does not include the strict-bit matrix or the macOS cell. A manual dis
 puts a second `CI OK` on the commit, from the branch head and not from its merge with `development`;
 the pull request does not list that one either. The `CI OK` that decides a merge into `development` is
 the one that `gh pr checks <N>` shows, from the `pr-gate` run of the pull request. GitHub's page says
-this of rulesets; whether it holds for classic branch protection too, which `development` has, is open
-in GitHub #552. A scheduled run checks out the `development` tip as each job
+this of rulesets; whether it holds for classic branch protection too, which `development` has beside
+the ruleset that covers it and `main`, is open in GitHub #552. A scheduled run checks out the `development` tip as each job
 starts; a merge landing during such a run can hand the fan-in cells built from two commits, which
 fails the comparison instead of passing it. `check-workflow-gates.sh` pins the triggers, the
 checkout refs and both concurrency lines of both files.

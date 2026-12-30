@@ -920,10 +920,12 @@ require_no_job_conditions() {
 # whose text before the expression could begin one of them, `${{ ... }}` alone included, because the
 # value is not known here. It reads plain and simply quoted one-line names. Anything it cannot read
 # (a block scalar, an anchor, an escape, a continued line, a quoted key, another indentation) fails.
+# That holds for a whole `jobs:` block that is indented by more than two spaces as well: GitHub
+# reads its jobs, and without a job key after two spaces this scan would have skipped every line.
 aggregate_name_problems() {
   awk -v aggregate="$2" -v own="$3" '
     function problem(text) { print (job == "" ? "" : "job " job ": ") text; bad = 1; exit }
-    function unreadable() { problem("a job is written so that its name cannot be read: " $0) }
+    function unreadable() { problem("a job is written so that its name cannot be read: " $0 " (write a job key after two spaces, its keys after four, and name: as plain text or in simple quotes on one line)") }
     BEGIN { split("CI OK|Merge gate OK|Release OK", names, "|") }
     { sub(/\r$/, "") }
     /^[[:space:]]*(#.*)?$/ { next }
@@ -937,6 +939,7 @@ aggregate_name_problems() {
       first = 1; after_name = 0
       next
     }
+    job == "" { unreadable() }
     first && indent != 4 { unreadable() }
     { first = 0 }
     after_name && indent > 4 { unreadable() }
@@ -990,7 +993,7 @@ require_unique_aggregate_names() {
 # more: no `&&`, and no line that continues it.
 require_aggregate() {
   path="$1"
-  local aggregate="$2" own="$3" condition
+  local aggregate="$2" own="$3" condition definition
   require_job_pattern "$path" "$aggregate" "^    name: $own\$" "the aggregate is named $own"
   condition="$(job_definition "$path" "$aggregate" | awk '
     /^[[:space:]]*(#.*)?$/ { next }
@@ -1000,6 +1003,12 @@ require_aggregate() {
   ')"
   if [ "$condition" != '    if: always()' ]; then
     echo "FAIL: $path $own aggregate must report on every run: its if: is always() and nothing more"
+    exit 1
+  fi
+  # A matrix would make several jobs of the one name, and the first to finish would report it.
+  definition="$(job_definition "$path" "$aggregate")"
+  if grep -Eq '^    strategy:' <<< "$definition"; then
+    echo "FAIL: $path $own aggregate has a strategy: one job reports the name, never a matrix of them"
     exit 1
   fi
 }
