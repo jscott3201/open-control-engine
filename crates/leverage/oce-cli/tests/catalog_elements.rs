@@ -182,6 +182,13 @@ fn proofs() -> Vec<Proof> {
             allowed: "period=4 table_1_1=0 table_1_2=1",
         });
     }
+    proofs.push(Proof {
+        class: INTEGER_TABLE,
+        listed_for: &[TABLE],
+        line: "the cells of column 2 and up are from -9007199254740992 to 9007199254740992",
+        refused: "period=4 table_1_1=0 table_1_2=-9007199254740994.0",
+        allowed: "period=4 table_1_1=0 table_1_2=-9007199254740992.0",
+    });
     proofs
 }
 
