@@ -181,7 +181,7 @@ fn an_outage_over_a_sample_instant_invalidates_the_window_with_and_without_a_res
         for (generation, tick) in (1..).zip(&ticks) {
             rows.push(advance(&mut engine, trips, *tick, true));
             if restart_after(trips.time(*tick)) {
-                engine = restart(rule, engine, generation);
+                engine = restart(|| load(rule), engine, generation);
             }
         }
         rows

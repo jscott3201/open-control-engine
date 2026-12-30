@@ -3,8 +3,7 @@
 //! enumerated JSON-LD rewrites the permutation classes apply (`docs/design/content-id.md`,
 //! "Permutation classes"), and the node accessors the topology boundary tests edit a document
 //! through. Every rewrite is a pure function of the document; nothing is random.
-//! `content_id_changes.rs` keeps accessors of its own: the product contract cites that file by
-//! line range, so it does not move for a helper.
+//! `content_id_changes.rs` still has copies of its own of `refs`, `node`, `node_mut` and `root`.
 
 #![allow(dead_code)]
 
@@ -35,6 +34,29 @@ pub(crate) fn corpus() -> Vec<String> {
         "46 catalog fixtures plus member_list_interface"
     );
     names
+}
+
+/// The two documents with the most work, 167 and 102 parameters over more than 200 blocks each: a
+/// load, a `resume` and a content id grow with the blocks, so a check of the whole corpus has a
+/// test of its own for each of them (issues #1461 and #1464).
+pub(crate) const COOLING_ONLY_CONTROLLER: &str = "cooling_only_controller";
+pub(crate) const RELIEF_FAN_GROUP: &str = "multizone_vav_relief_fan_group";
+
+/// The other 45 documents.
+pub(crate) fn smaller_documents() -> Vec<String> {
+    let mut names = corpus();
+    names.retain(|name| name != COOLING_ONLY_CONTROLLER && name != RELIEF_FAN_GROUP);
+    assert_eq!(names.len(), 45);
+    names
+}
+
+/// The 45 smaller documents in two parts: the 19 of a multizone VAV system, and the other 26.
+pub(crate) fn smaller_documents_by_system() -> (Vec<String>, Vec<String>) {
+    let parts: (Vec<_>, Vec<_>) = smaller_documents()
+        .into_iter()
+        .partition(|name| name.starts_with("multizone_vav_"));
+    assert_eq!((parts.0.len(), parts.1.len()), (19, 26));
+    parts
 }
 
 /// The bytes of corpus document `name`.

@@ -12,11 +12,20 @@
 //!
 //! Run A drives one engine uninterrupted across each scenario. Run B captures
 //! `Engine::state_snapshot` partway, takes the bytes through a host-envelope stand-in, parses them
-//! with `EngineStateSnapshot::from_bytes`, restores into a freshly loaded engine with
+//! with `EngineStateSnapshot::from_bytes`, restores into a fresh engine with
 //! `restore_state`, and continues. Every observable output (boundary and internal connectors,
 //! compared with `Value::bit_eq`) and the full canonical state bytes after every frame must equal
 //! Run A's. The Library vectors' own expectations are checked against Run A, and a cold start at
 //! the same point must diverge, so equality cannot come from state that was never at risk.
+//!
+//! The sweeps over the thirteen scenarios of AHU-0004 load the document for Run A, for the restart
+//! before the first frame and for the one halfway, and take the engine of every other restart from
+//! one [`RunSeed`], because the loads, one a restart, were most of their time (issue #1464). The
+//! damaged captures of `state_words` go into children of a seed as well. The restart tests of all
+//! other runs load the document each time, the sweeps of `moving_average_window` included, where a
+//! capture of the window costs more than a load. That covers each kind of saved state: the runs
+//! whose captures `state_words` damages all have such a restart test, and it holds that each state
+//! word of every stateful class in these rules is noticed in one of them when it is lost.
 //!
 //! `sampled_window` places AHU-0004's named restarts: inside the counting window, inside a sample
 //! interval, while the alarm delay runs, and across an outage.
@@ -28,8 +37,9 @@
 //! what another word tells as well.
 
 /// `$check(name)` as one test for each scenario of AHU-0004, named after it, so that nextest runs
-/// them side by side: every restart loads the rule again, about 950 loads for the thirteen
-/// (issue #1461). A scenario without a test, or a test without a scenario, fails the last one.
+/// them side by side: a sweep restarts the rule after every tick, about 950 restarts for the
+/// thirteen (issue #1461). A scenario without a test, or a test without a scenario, fails the last
+/// one.
 macro_rules! for_each_counting_scenario {
     ($check:expr) => {
         for_each_counting_scenario! { $check;
@@ -76,7 +86,7 @@ use restarted_run::{LATE_START, Run};
 
 use oce_api::{
     Engine, EngineOptions, EngineStateError, EngineStateSnapshot, FramePeriod, OcError,
-    PointDirection, RuntimeWarningCode, StatePortability, Value, ValueType,
+    PointDirection, RunSeed, RuntimeWarningCode, StatePortability, Value, ValueType,
 };
 
 #[derive(Clone, Copy)]
@@ -195,6 +205,12 @@ fn load(rule: &Rule) -> Engine {
         report.warnings
     );
     engine
+}
+
+/// The engines that restarts after a frame continue in: children of one load of `rule`.
+fn seed(rule: &Rule) -> RunSeed {
+    let seed = load(rule).into_run_seed();
+    seed.map_err(|(_, error)| error).unwrap()
 }
 
 fn json_value(json: &serde_json::Value, want: &ValueType) -> Value {
@@ -353,21 +369,21 @@ impl SealedEnvelope {
     }
 }
 
-/// Capture, retire the process, approve the envelope, parse and restore into a fresh engine.
-fn restart(rule: &Rule, retiring: Engine, generation: u64) -> Engine {
+/// Capture, retire the process, approve the envelope, parse and restore into a `fresh` engine.
+fn restart(fresh: impl FnOnce() -> Engine, retiring: Engine, generation: u64) -> Engine {
     let captured = retiring.state_snapshot().unwrap().into_bytes();
     drop(retiring);
-    resume(rule, captured, generation)
+    resume(fresh, captured, generation)
 }
 
-/// The restart path from durable bytes: host approval, bounded parse, fresh load, restore.
-fn resume(rule: &Rule, captured: Vec<u8>, generation: u64) -> Engine {
+/// The restart path from durable bytes: host approval, bounded parse, a `fresh` engine, restore.
+fn resume(fresh: impl FnOnce() -> Engine, captured: Vec<u8>, generation: u64) -> Engine {
     let sealed = SealedEnvelope::seal(generation, captured);
     let approved = sealed.approve(DEPLOYMENT, generation).unwrap();
     let snapshot = EngineStateSnapshot::from_bytes(&approved).unwrap();
     // No target-bound class participates in either rule.
     assert_eq!(snapshot.portability(), &StatePortability::Portable);
-    let mut fresh = load(rule);
+    let mut fresh = fresh();
     fresh.restore_state(&snapshot).unwrap();
     assert_eq!(
         fresh.state_snapshot().unwrap().as_bytes(),
@@ -388,18 +404,33 @@ fn uninterrupted(rule: &Rule, scenario: &Scenario) -> Vec<Row> {
 /// Run B: restart through a durable snapshot after each tick in `restart_after`. `None` is the
 /// startup window itself — a snapshot captured after load and before any frame.
 fn interrupted(rule: &Rule, scenario: &Scenario, restart_after: &[Option<u64>]) -> Vec<Row> {
+    interrupted_into(&|| load(rule), rule, scenario, restart_after)
+}
+
+/// [`interrupted`], where each restart after a frame continues in a `fresh` engine. The one before
+/// the first frame and the one after the tick [`halfway`] load the rule.
+fn interrupted_into(
+    fresh: &dyn Fn() -> Engine,
+    rule: &Rule,
+    scenario: &Scenario,
+    restart_after: &[Option<u64>],
+) -> Vec<Row> {
     let mut engine = load(rule);
     let mut generation = 0;
     if restart_after.contains(&None) {
         generation += 1;
-        engine = restart(rule, engine, generation);
+        engine = restart(|| load(rule), engine, generation);
     }
     let mut rows = Vec::new();
     for tick in 0..=scenario.ticks {
         rows.push(advance(&mut engine, scenario, tick, true));
         if restart_after.contains(&Some(tick)) {
             generation += 1;
-            engine = restart(rule, engine, generation);
+            engine = if tick == halfway(scenario) {
+                restart(|| load(rule), engine, generation)
+            } else {
+                restart(fresh, engine, generation)
+            };
         }
     }
     rows
@@ -501,18 +532,24 @@ fn library_fixtures_meet_their_own_vectors_uninterrupted() {
 }
 
 /// Run B for one restart point: the bytes Run A captured after tick `point` (or after load, before
-/// any frame) resume a fresh engine, which must then reproduce Run A's remaining rows.
+/// any frame) resume a `fresh` engine, which must then reproduce Run A's remaining rows.
 ///
 /// To keep the sweeps inside the per-PR CI budget, continuation rows compare every boundary and
 /// internal output bit-exactly and the first and the final row also compare the full canonical state
 /// bytes.
 /// The chained and mid-window tests compare state bytes after every frame.
-fn assert_single_restart(rule: &Rule, scenario: &Scenario, a: &[Row], point: Option<u64>) {
+fn assert_single_restart(
+    fresh: impl FnOnce() -> Engine,
+    rule: &Rule,
+    scenario: &Scenario,
+    a: &[Row],
+    point: Option<u64>,
+) {
     let captured = match point {
         None => load(rule).state_snapshot().unwrap().into_bytes(),
         Some(tick) => a[tick as usize].state.clone().unwrap(),
     };
-    let mut engine = resume(rule, captured, 1);
+    let mut engine = resume(fresh, captured, 1);
     let next = point.map_or(0, |k| k + 1);
     let departure = departure(&mut engine, scenario, a, next);
     let label = format!("{} / {} / restart after {point:?}", rule.id, scenario.name);
@@ -562,34 +599,52 @@ fn departure<'a>(
     departure
 }
 
-fn assert_single_restart_at_every_tick(rule: &Rule, scenario: &Scenario) {
+/// The tick after which a sweep restarts into a loaded rule, whatever its other restarts continue
+/// in: a restore that goes wrong only in an engine loaded alone, and only from a capture taken
+/// after a frame, then fails every sweep.
+fn halfway(scenario: &Scenario) -> u64 {
+    scenario.ticks / 2
+}
+
+/// One restart before the first frame, into a loaded rule, and one after every tick but the last,
+/// each into a `fresh` engine but for the one [`halfway`].
+fn assert_single_restart_at_every_tick(
+    fresh: &dyn Fn() -> Engine,
+    rule: &Rule,
+    scenario: &Scenario,
+) {
     let a = uninterrupted(rule, scenario);
-    for point in std::iter::once(None).chain((0..scenario.ticks).map(Some)) {
-        assert_single_restart(rule, scenario, &a, point);
+    assert_single_restart(|| load(rule), rule, scenario, &a, None);
+    for tick in 0..scenario.ticks {
+        if tick == halfway(scenario) {
+            assert_single_restart(|| load(rule), rule, scenario, &a, Some(tick));
+        } else {
+            assert_single_restart(fresh, rule, scenario, &a, Some(tick));
+        }
     }
 }
 
 /// Run B restarts after load and after every tick, the last one included.
-fn assert_restart_after_every_tick(rule: &Rule, scenario: &Scenario) {
+fn assert_restart_after_every_tick(fresh: &dyn Fn() -> Engine, rule: &Rule, scenario: &Scenario) {
     let a = uninterrupted(rule, scenario);
     let every: Vec<_> = std::iter::once(None)
         .chain((0..=scenario.ticks).map(Some))
         .collect();
-    let b = interrupted(rule, scenario, &every);
+    let b = interrupted_into(fresh, rule, scenario, &every);
     assert_identical(rule, scenario, "restart after every tick", &a, &b);
 }
 
 #[test]
 fn persistence_rule_single_restart_at_every_tick_continues_identically() {
     for scenario in &scenarios(&AHU_0016) {
-        assert_single_restart_at_every_tick(&AHU_0016, scenario);
+        assert_single_restart_at_every_tick(&|| load(&AHU_0016), &AHU_0016, scenario);
     }
 }
 
 #[test]
 fn persistence_rule_restart_after_every_tick_continues_identically() {
     for scenario in &scenarios(&AHU_0016) {
-        assert_restart_after_every_tick(&AHU_0016, scenario);
+        assert_restart_after_every_tick(&|| load(&AHU_0016), &AHU_0016, scenario);
     }
 }
 
@@ -597,7 +652,10 @@ mod counting_rule_single_restart_at_every_tick_continues_identically {
     use super::*;
 
     for_each_counting_scenario!(|name| {
-        assert_single_restart_at_every_tick(&AHU_0004, scenario(&scenarios(&AHU_0004), name));
+        let seed = seed(&AHU_0004);
+        let child = || seed.fresh_engine().unwrap();
+        let all = scenarios(&AHU_0004);
+        assert_single_restart_at_every_tick(&child, &AHU_0004, scenario(&all, name));
     });
 }
 
@@ -605,7 +663,10 @@ mod counting_rule_restart_after_every_tick_continues_identically {
     use super::*;
 
     for_each_counting_scenario!(|name| {
-        assert_restart_after_every_tick(&AHU_0004, scenario(&scenarios(&AHU_0004), name));
+        let seed = seed(&AHU_0004);
+        let child = || seed.fresh_engine().unwrap();
+        let all = scenarios(&AHU_0004);
+        assert_restart_after_every_tick(&child, &AHU_0004, scenario(&all, name));
     });
 }
 

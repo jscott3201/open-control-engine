@@ -6,7 +6,7 @@ use std::sync::Arc;
 use oce_blocks::{
     PARAM_LIMITS, ParamLimits, ParamRule, catalog, class_parameters, derived_parameter_value,
 };
-use oce_diag::{DiagCode, Diagnostic, ReplacedValue};
+use oce_diag::{DiagCode, Diagnostic, MAX_DIAGNOSTIC_TEXT_BYTES, ReplacedValue};
 use oce_model::{BlockId, BlockInstance, ModelGraph, ParamTable, Value, ValueType};
 
 use super::check_block;
@@ -403,12 +403,17 @@ fn a_limit_waits_only_where_the_same_value_is_refused_already() {
 }
 
 /// The findings of a whole model share the text budget of a load, and past it are refused as a
-/// load is, although each of them is a warning.
+/// load is, although each of them is a warning. Every block's warning takes the same text, so the
+/// number of blocks follows from the budget and the text of one.
 #[test]
 fn the_findings_of_a_model_share_one_text_budget() {
-    let model = |blocks: u32| {
+    // With one left out, a count that stops at the first would look like a count of them all.
+    const LEFT_OUT: usize = 3;
+    let model = |blocks: usize| {
+        assert!(blocks <= 100_000, "a name has five digits");
         let mut model = ModelGraph::default();
-        model.blocks.extend((0..blocks).map(|id| BlockInstance {
+        let ids = 0..u32::try_from(blocks).unwrap();
+        model.blocks.extend(ids.map(|id| BlockInstance {
             id: BlockId(id),
             class_iri: Arc::from(PULSE),
             inputs: Vec::new(),
@@ -421,17 +426,29 @@ fn the_findings_of_a_model_share_one_text_budget() {
                 ],
             },
             decl_order: id,
-            instance_iri: Some(Arc::from(format!("urn:test:block{id}"))),
+            instance_iri: Some(Arc::from(format!("urn:test:block{id:05}"))),
         }));
         model
     };
-    let warnings = validate_model_parameters(&model(100), |_| None)
-        .expect("warnings only")
-        .warnings;
-    assert_eq!(warnings.len(), 100);
-    let refused = validate_model_parameters(&model(20_000), |_| None).expect_err("past 8 MiB");
-    let codes: Vec<_> = refused.diagnostics.iter().map(|found| found.code).collect();
-    assert_eq!(codes, [DiagCode::ResourceLimitExceeded]);
+    let warnings = |blocks| {
+        validate_model_parameters(&model(blocks), |_| None)
+            .expect("warnings only")
+            .warnings
+    };
+    let one = warnings(1);
+    assert_eq!(one.len(), 1);
+    let text = one[0].message.len() + one[0].subject.as_deref().unwrap().len();
+    let most = MAX_DIAGNOSTIC_TEXT_BYTES / text;
+    assert_eq!(warnings(most).len(), most);
+
+    let refused = validate_model_parameters(&model(most + LEFT_OUT), |_| None)
+        .expect_err("past the text budget");
+    let [error] = refused.diagnostics.as_slice() else {
+        panic!("one error, got {}", refused.diagnostics.len());
+    };
+    assert_eq!(error.code, DiagCode::ResourceLimitExceeded);
+    let counted = format!("{LEFT_OUT} more diagnostic(s) are not listed");
+    assert!(error.message.starts_with(&counted), "{}", error.message);
 }
 
 /// A staged block is judged in place of the model's own.

@@ -47,20 +47,6 @@ fn edits(value: &Value) -> Vec<Value> {
     }
 }
 
-/// The two documents with the most work, 167 and 102 parameters over more than 200 blocks each: a
-/// `resume` and a content id grow with the blocks, so these take about three quarters of the time
-/// of all 47. Each has tests of its own (issue #1461).
-const COOLING_ONLY_CONTROLLER: &str = "cooling_only_controller";
-const RELIEF_FAN_GROUP: &str = "multizone_vav_relief_fan_group";
-
-/// The other 45 documents.
-fn smaller_documents() -> Vec<String> {
-    let mut names = corpus();
-    names.retain(|name| name != COOLING_ONLY_CONTROLLER && name != RELIEF_FAN_GROUP);
-    assert_eq!(names.len(), 45);
-    names
-}
-
 /// How many parameters were edited, how many of those from `+0.0` to `-0.0`, and how many are
 /// structural and refuse every edit.
 #[derive(Debug, Default, PartialEq)]
@@ -381,12 +367,13 @@ fn first_loading(attempts: impl IntoIterator<Item = Json>) -> Option<ContentId> 
         .map(|engine| engine.content_id().unwrap())
 }
 
-#[test]
-fn every_name_wiring_class_and_boundary_change_moves_the_id() {
-    let mut covered: BTreeMap<&str, usize> = BTreeMap::new();
-    for name in corpus() {
-        let document = fixture_json(&name);
-        let engine = load(&fixture_bytes(&name));
+/// Every name, wiring, class and boundary change of each of `names` moves its id, no two of them
+/// to the same one, and `reach` is how many of the documents have what each change needs.
+fn assert_every_change_moves_the_id(names: &[String], reach: [(&str, usize); 10]) {
+    let mut covered = BTreeMap::from(reach.map(|(change, _)| (change, 0)));
+    for name in names {
+        let document = fixture_json(name);
+        let engine = load(&fixture_bytes(name));
         let mut ids: BTreeMap<ContentId, &str> = BTreeMap::new();
         ids.insert(engine.content_id().unwrap(), "original");
         let mut record = |change: &'static str, id: Option<ContentId>| {
@@ -507,27 +494,93 @@ fn every_name_wiring_class_and_boundary_change_moves_the_id() {
             })),
         );
     }
-    // Each change applies wherever the document has what it changes: 7 fixed-limit fixtures have
-    // no boundary input, 2 more have no Real one, and a rewire, a listed class swap or a
-    // removable (not required) binding needs a block that offers one. The reach is pinned. (The
-    // two SumZone fixtures' only removable bindings were `MatrixGain`'s `nin`/`nout`, which their
-    // class no longer declares, issue #773: 30 documents, 32 before.) A changed unit on a root
-    // boundary is refused where a nested composite's boundary port on the same signal declares
-    // another (issue #651), which is every boundary of one of the two fixtures with nested
-    // composites: 37 documents, 38 before.
-    let expected: BTreeMap<&str, usize> = [
-        ("binding removed", 30),
-        ("block renamed", 47),
-        ("boundary displayUnit changed", 38),
-        ("boundary quantity changed", 38),
-        ("boundary renamed", 40),
-        ("boundary unit changed", 37),
-        ("class swapped", 32),
-        ("connection rewired", 34),
-        ("input bound tightened", 38),
-        ("sequence renamed", 47),
-    ]
-    .into_iter()
-    .collect();
-    assert_eq!(covered, expected);
+    assert_eq!(covered, BTreeMap::from(reach));
+}
+
+// Each change applies wherever the document has what it changes: 7 fixed-limit fixtures have
+// no boundary input, 2 more have no Real one, and a rewire, a listed class swap or a
+// removable (not required) binding needs a block that offers one. The reach is pinned, and the
+// four tests below add up to it over the 47 documents: 30 bindings removed, 47 blocks renamed,
+// 38 boundary `displayUnit`s and 38 quantities changed, 40 boundaries renamed, 37 units changed,
+// 32 classes swapped, 34 connections rewired, 38 input bounds tightened and 47 sequences renamed.
+// (The two SumZone fixtures' only removable bindings were `MatrixGain`'s `nin`/`nout`, which
+// their class no longer declares, issue #773: 30 documents, 32 before.) A changed unit on a root
+// boundary is refused where a nested composite's boundary port on the same signal declares
+// another (issue #651), which is every boundary of one of the two fixtures with nested
+// composites: 37 documents, 38 before.
+
+#[test]
+fn every_name_wiring_class_and_boundary_change_moves_the_id_of_the_cooling_only_controller() {
+    assert_every_change_moves_the_id(
+        &[COOLING_ONLY_CONTROLLER.to_owned()],
+        [
+            ("binding removed", 1),
+            ("block renamed", 1),
+            ("boundary displayUnit changed", 1),
+            ("boundary quantity changed", 1),
+            ("boundary renamed", 1),
+            ("boundary unit changed", 1),
+            ("class swapped", 1),
+            ("connection rewired", 1),
+            ("input bound tightened", 1),
+            ("sequence renamed", 1),
+        ],
+    );
+}
+
+#[test]
+fn every_name_wiring_class_and_boundary_change_moves_the_id_of_the_relief_fan_group() {
+    assert_every_change_moves_the_id(
+        &[RELIEF_FAN_GROUP.to_owned()],
+        [
+            ("binding removed", 1),
+            ("block renamed", 1),
+            ("boundary displayUnit changed", 1),
+            ("boundary quantity changed", 1),
+            ("boundary renamed", 1),
+            ("boundary unit changed", 1),
+            ("class swapped", 1),
+            ("connection rewired", 1),
+            ("input bound tightened", 1),
+            ("sequence renamed", 1),
+        ],
+    );
+}
+
+#[test]
+fn every_name_wiring_class_and_boundary_change_moves_the_id_of_every_smaller_multizone_document() {
+    assert_every_change_moves_the_id(
+        &smaller_documents_by_system().0,
+        [
+            ("binding removed", 16),
+            ("block renamed", 19),
+            ("boundary displayUnit changed", 19),
+            ("boundary quantity changed", 19),
+            ("boundary renamed", 19),
+            ("boundary unit changed", 18),
+            ("class swapped", 16),
+            ("connection rewired", 19),
+            ("input bound tightened", 19),
+            ("sequence renamed", 19),
+        ],
+    );
+}
+
+#[test]
+fn every_name_wiring_class_and_boundary_change_moves_the_id_of_smaller_non_multizone_documents() {
+    assert_every_change_moves_the_id(
+        &smaller_documents_by_system().1,
+        [
+            ("binding removed", 12),
+            ("block renamed", 26),
+            ("boundary displayUnit changed", 17),
+            ("boundary quantity changed", 17),
+            ("boundary renamed", 19),
+            ("boundary unit changed", 17),
+            ("class swapped", 14),
+            ("connection rewired", 13),
+            ("input bound tightened", 17),
+            ("sequence renamed", 26),
+        ],
+    );
 }
