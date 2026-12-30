@@ -19,6 +19,13 @@
 //! That table also holds limits beside the class rules, which move no content id. A worked-out
 //! value that overflows is refused in every class, listed there or not (issue #1338). So is a value that
 //! a block runs on in place of a given one (issues #1428 and #1453).
+//!
+//! **A parameter given twice** has the finding `duplicate-parameter`, and no other error is read from
+//! its value: nobody knows which of the two is meant (issue #1458). So the names are compared first,
+//! before any value is judged, and [`Findings`] drops each later error that rests on such a value: one
+//! about that value, one of a rule that compares it with another parameter, and one about an array
+//! whose length it sets. An error stays that is true for both values, as is one about a name that the
+//! class does not declare. So does an error about another parameter, and every warning.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -32,6 +39,7 @@ use oce_blocks::{
 use oce_diag::{DiagCode, Diagnostic, quoted_identifier};
 use oce_model::{BlockInstance, ModelGraph, Value, enum_descriptor};
 
+use super::number_text::number_text;
 use super::params::check_rule;
 use super::params_flattened::{range_error, real_value};
 use super::{block_subject_of, params_finite, params_kinds};
@@ -65,6 +73,7 @@ pub(crate) fn check_block(blk: &BlockInstance, limits: &[ParamLimits], diags: &m
                 .with_subject(block_subject_of(blk))
             });
             diags.also_about([name.clone()]);
+            diags.doubt([name.clone()]);
         }
     }
     super::params_element_names::check_element_name_spelling(blk, diags);
@@ -104,7 +113,18 @@ pub(crate) fn check_block(blk: &BlockInstance, limits: &[ParamLimits], diags: &m
         .iter()
         .find(|row| row.class_path == blk.class_iri.as_ref());
     let used = used_parameter_values(&blk.class_iri, &blk.params);
-    let overflowing: Vec<_> = used.filter(|used| !used.value.is_finite()).collect();
+    // A block runs on no value in place of one of another kind. Where the parameter is given twice, one
+    // such value is enough, whichever comes first.
+    let has_its_kind = |used: &UsedParameterValue| {
+        let mut given = blk.params.values.iter();
+        !given.any(|(name, value)| {
+            name.as_ref() == used.parameter
+                && parameter_kind_fault(&blk.class_iri, name, value).is_some()
+        })
+    };
+    let overflowing: Vec<_> = used
+        .filter(|used| !used.value.is_finite() && has_its_kind(used))
+        .collect();
     judge_values(blk, entry.param_rules(), limits, &overflowing, diags);
     // Advisory, beside the class rules and not one of them (issue #879).
     super::stage_hold::check_stage_zero_hold(blk, diags);
@@ -139,6 +159,8 @@ fn judge_values(
 /// - So does a rule that divides by a parameter which is refused: its limits mean nothing.
 /// - A value that the block works out waits where the value it is worked out from is refused: that
 ///   one is the value to correct.
+/// - A value worked out from a parameter that is given twice is in doubt as that one is, and no error
+///   is read from it.
 /// - A worked-out value that is not finite is refused in every class, as the same value given by
 ///   the model is, and no rule reads it.
 /// - So is a value in `overflowing`, which the block would run on in place of a given one, but later
@@ -151,6 +173,11 @@ fn judge_rules(
     diags: &mut Findings,
 ) {
     let worked_out: Vec<_> = derived_parameter_values(&blk.class_iri, &blk.params).collect();
+    for value in &worked_out {
+        if diags.is_in_doubt(value.operand) {
+            diags.doubt([Arc::from(value.parameter)]);
+        }
+    }
     let judged = limits.map_or(&[][..], |row| row.judged_when_left_out);
     let beside = limits.map_or(&[][..], |row| row.rules);
     let rules = own.iter().map(|rule| (*rule, false));
@@ -263,7 +290,8 @@ fn judge_rule(
     for (name, value) in defaults {
         if let Some(number) = real_value(&value) {
             origins.push_str(&format!(
-                "; `{name}` is left out, so it has its default of {number}"
+                "; `{name}` is left out, so it has its default of {}",
+                number_text(number)
             ));
         }
         block.params.values.push((Arc::from(name), value));
@@ -314,7 +342,9 @@ fn origin(blk: &BlockInstance, value: &DerivedParameterValue) -> String {
     );
     let mut given = blk.params.values.iter();
     match given.find(|(name, _)| name.as_ref() == value.operand) {
-        Some((name, Value::Real(given))) => text.push_str(&format!(" with `{name}` = {given}")),
+        Some((name, Value::Real(given))) => {
+            text.push_str(&format!(" with `{name}` = {}", number_text(*given)))
+        }
         Some((name, Value::Integer(given))) => text.push_str(&format!(" with `{name}` = {given}")),
         _ => {}
     }
@@ -340,3 +370,7 @@ mod stage_hysteresis_tests;
 #[cfg(test)]
 #[path = "left_out_defaults_tests.rs"]
 mod left_out_defaults_tests;
+
+#[cfg(test)]
+#[path = "given_twice_tests.rs"]
+mod given_twice_tests;

@@ -38,16 +38,17 @@ fn slew_rate_parameter_bounds_are_pinned() {
     let out_of_range = |class: &str, name: &str, limit: &str, got: f64| {
         format!(
             "parameter-out-of-range: parameter `{name}` on block `{class}` must be {limit}; got \
-             {got}"
+             {}",
+            shown(got)
         )
     };
-    const RAISING: &str = ">= 0.0000000000000000000000000000000000001";
-    const FALLING: &str = "<= -0.0000000000000000000000000000000000001";
+    const RAISING: &str = ">= 1e-37";
+    const FALLING: &str = "<= -1e-37";
     let td_limit = |class: &str, td: f64| {
         if class.ends_with("LimitSlewRate") && td <= 0.0 {
             "> 0"
         } else {
-            ">= 0.000000000000001"
+            ">= 1e-15"
         }
     };
     for (class, inputs) in SLEW_RATE_CLASSES {
@@ -133,7 +134,8 @@ fn a_time_constant_left_out_is_judged_by_the_value_it_takes() {
             let td: f64 = raising * factor;
             let origin = format!(
                 "`Td` is left out, so it is `raisingSlewRate * {formula}` with `raisingSlewRate` = \
-                 {raising}"
+                 {}",
+                shown(raising)
             );
             let about = format!("parameter `Td` on block `{class}`");
             let expected = if td.is_infinite() {
@@ -142,7 +144,8 @@ fn a_time_constant_left_out_is_judged_by_the_value_it_takes() {
                 )]
             } else if td < 1e-15 {
                 vec![format!(
-                    "parameter-out-of-range: {about} must be >= 0.000000000000001; got {td}; {origin}"
+                    "parameter-out-of-range: {about} must be >= 1e-15; got {}; {origin}",
+                    shown(td)
                 )]
             } else {
                 Vec::new()
@@ -172,7 +175,8 @@ fn a_rate_outside_its_limit_is_the_only_finding() {
                 slew_rate_findings(class, inputs, vec![rp("raisingSlewRate", raising)]),
                 [format!(
                     "parameter-out-of-range: parameter `raisingSlewRate` on block `{class}` must be \
-                     >= 0.0000000000000000000000000000000000001; got {raising}"
+                     >= 1e-37; got {}",
+                    shown(raising)
                 )]
             );
         }

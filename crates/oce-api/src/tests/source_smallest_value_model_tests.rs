@@ -47,20 +47,19 @@ fn a_model_below_the_smallest_value_is_refused_with_one_finding() {
             "CDL.Reals.MovingAverage",
             "delta",
             1e-5_f64,
-            "`delta` on block `CDL.Reals.MovingAverage` must be >= 0.00001; got ",
+            "`delta` on block `CDL.Reals.MovingAverage` must be >= 1e-5; got ",
         ),
         (
             "CDL.Reals.Ramp",
             "raisingSlewRate",
             1e-12,
-            "`Td` on block `CDL.Reals.Ramp` must be >= 0.000000000000001; got ",
+            "`Td` on block `CDL.Reals.Ramp` must be >= 1e-15; got ",
         ),
         (
             "CDL.Logical.Sources.SampleTrigger",
             "period",
             1e-37,
-            "`period` on block `CDL.Logical.Sources.SampleTrigger` must be >= \
-             0.0000000000000000000000000000000000001; got ",
+            "`period` on block `CDL.Logical.Sources.SampleTrigger` must be >= 1e-37; got ",
         ),
     ] {
         let found = |value| findings(class, &[(name, value)]);

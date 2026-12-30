@@ -15,10 +15,14 @@ fn fields(start: &str, limit: usize) -> Vec<(String, String)> {
 #[test]
 fn unchecked_class_names_parameter_names_and_subjects_are_identifiers() {
     for (raw, shown) in fields("", 512) {
-        let mut blk = block_with_params(0, &raw, &[], &[], vec![rp(&raw, 0.0), rp(&raw, f64::NAN)]);
-        blk.instance_iri = Some(raw.into());
+        let block = |id, params| {
+            let mut blk = block_with_params(id, &raw, &[], &[], params);
+            blk.instance_iri = Some(raw.as_str().into());
+            blk
+        };
+        let twice = block(0, vec![rp(&raw, 0.0), rp(&raw, 1.0)]);
         let model = ModelGraph {
-            blocks: vec![blk],
+            blocks: vec![twice, block(1, vec![rp(&raw, f64::NAN)])],
             ..ModelGraph::new()
         };
         let found = validate(&model).unwrap_err().diagnostics;

@@ -27,6 +27,7 @@ use oce_diag::{DiagCode, Diagnostic};
 use oce_model::{BlockInstance, Value};
 
 use super::block_subject_of;
+use super::number_text::number_text;
 use super::params_flattened::{find_param, real_value};
 
 /// Emit one [`DiagCode::NonFiniteParameter`] error per non-finite Real parameter on `blk`, in
@@ -55,8 +56,9 @@ pub(super) fn non_finite(blk: &BlockInstance, name: &str, v: f64, note: &str) ->
     Diagnostic::error(
         DiagCode::NonFiniteParameter,
         format!(
-            "parameter `{name}` on block `{}` must be finite; got {v}{note}",
+            "parameter `{name}` on block `{}` must be finite; got {}{note}",
             quoted_identifier(&blk.class_iri),
+            number_text(v),
             name = quoted_identifier(name)
         ),
     )
@@ -68,14 +70,16 @@ pub(super) fn non_finite(blk: &BlockInstance, name: &str, v: f64, note: &str) ->
 pub(super) fn non_finite_used(blk: &BlockInstance, used: &UsedParameterValue) -> Diagnostic {
     let (parameter, operand) = (used.parameter, used.operand);
     let given = find_param(&blk.params, operand).and_then(real_value);
-    let given = given.map_or_else(String::new, |given| format!("got {given:?}, with which "));
+    let given = given.map_or_else(String::new, |given| {
+        format!("got {}, with which ", number_text(given))
+    });
     Diagnostic::error(
         DiagCode::NonFiniteParameter,
         format!(
             "parameter `{operand}` on block `{}` must leave a finite `{parameter}` to run on; \
              {given}the block would run on `{parameter}` = {}",
             quoted_identifier(&blk.class_iri),
-            used.value,
+            number_text(used.value),
         ),
     )
     .with_subject(block_subject_of(blk))

@@ -256,3 +256,10 @@ pub(crate) fn outputs_driven(
             .collect(),
     )
 }
+
+/// `number` as a finding of the parameter check writes it: `1e-37`, `0.08`, `4`. It is what `{:?}`
+/// writes, without the `.0` of a whole number.
+pub(crate) fn shown(number: f64) -> String {
+    let text = format!("{number:?}");
+    text.strip_suffix(".0").unwrap_or(&text).to_owned()
+}

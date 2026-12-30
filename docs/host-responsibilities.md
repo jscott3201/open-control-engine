@@ -2583,8 +2583,8 @@ refused (8,420,757 bytes of minted paths, at a peak of 4.7 MB), and listed in th
 (107,079 bytes, at 21.7 MB). The outcome is deterministic, and no bound escapes it: the long first
 listing is charged to the 64 MiB path budget, as a separate node's would be. A leaf listing one
 array node twice is still refused as `duplicate-parameter` by the validator, after the reader has
-read it: at the minted budget that comes after a reader peak of about 19.5 MB (25.7 MB for the
-facade load). No tracked or `open-control-library` model mints more than 12 elements or about 1.1 KB
+read it, and no other error about the values of that array is listed. At the minted budget the refusal
+comes after a reader peak of about 19.5 MB (25.7 MB for the facade load). No tracked or `open-control-library` model mints more than 12 elements or about 1.1 KB
 of paths (the vendored `ReliefFanGroup` translation, refused for other reasons), none lists a
 written array twice, and none that loads mints one.
 

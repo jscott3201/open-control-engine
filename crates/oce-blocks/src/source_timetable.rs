@@ -15,12 +15,12 @@ use crate::math;
 use crate::numeric::Probe;
 use crate::{
     Block, BlockKind, BlockSignature, Ctx, FeedthroughInputs, MAX_RESOLVED_PORT_WIDTH, PortKind,
-    PortShape, ResolvedBlockSignature, Time, emit_real,
+    PortShape, ResolvedBlockSignature, SMALL, Time, emit_real,
 };
 
-/// Minimum accepted integer/logical source table period from the pinned Buildings source.
-pub(crate) const MIN_TIMETABLE_PERIOD: f64 = 1.0e-6;
-pub(crate) const TIMETABLE_SMALL: f64 = 1.0e-37;
+/// The smallest `period` of `CDL.Integers.Sources.TimeTable` and `CDL.Logical.Sources.TimeTable`, in
+/// seconds, from the pinned Buildings sources. The parameter check of `oce-validate` reads it too.
+pub const MIN_TIMETABLE_PERIOD: f64 = 1.0e-6;
 
 /// Source-verified `CDL.Types.Smoothness` members in ordinal order.
 pub(crate) const SMOOTHNESS_MEMBERS: &[&str] = &["LinearSegments", "ConstantSegments"];
@@ -705,7 +705,7 @@ fn find_param<'a>(params: &'a ParamTable, name: &str) -> Option<&'a Value> {
 }
 
 fn integer_table_value(value: f64) -> i64 {
-    let shifted = value + TIMETABLE_SMALL;
+    let shifted = value + SMALL;
     if shifted.is_finite() && shifted >= i64::MIN as f64 && shifted <= i64::MAX as f64 {
         math::floor(shifted) as i64
     } else {

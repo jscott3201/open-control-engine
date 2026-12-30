@@ -3,7 +3,7 @@
 //! the name of the block, and no CXF document is written from such a file.
 
 use crate::finding_codes::pair;
-use crate::support::codes;
+use crate::support::{codes, shown};
 
 use oce_api::Engine;
 use oce_author::{
@@ -44,7 +44,10 @@ fn an_authored_file_with_a_negative_hysteresis_is_refused() {
                 let found = validate(&sequence);
                 assert_eq!(codes(&found), at_the_hysteresis, "{class}: {h:e}");
                 // The words of the engine, which `oce-api` pins for a CXF document.
-                let text = format!("parameter `h` on block `{class}` must be >= 0; got {h}");
+                let text = format!(
+                    "parameter `h` on block `{class}` must be >= 0; got {}",
+                    shown(h)
+                );
                 assert_eq!(found[0].detail, format!("block `compare`: {text}"));
                 let refused = emit(&sequence, &EmitOptions::new()).expect_err("refused");
                 let EmitError::Invalid { findings, .. } = refused else {

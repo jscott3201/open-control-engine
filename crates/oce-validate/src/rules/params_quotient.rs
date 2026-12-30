@@ -3,6 +3,7 @@
 use crate::findings::Findings;
 use oce_model::{BlockInstance, Value, enum_descriptor};
 
+use super::number_text::number_text;
 use super::params_flattened::{find_param, push_range_error, real_value};
 
 /// The fields of [`oce_blocks::ParamRule::RealQuotientGreaterOrEqual`].
@@ -60,10 +61,14 @@ pub(super) fn check_quotient(blk: &BlockInstance, diags: &mut Findings, rule: &Q
         diags,
         format!(
             "parameters `{dividend}` and `{divisor}` on block `{}` must satisfy \
-             {dividend}/{divisor} >= {min:?} where `{mode}` is {}; got {above:?}/{below:?} = \
-             {quotient:?}; choose {} if no derivative is wanted",
+             {dividend}/{divisor} >= {} where `{mode}` is {}; got {}/{} = \
+             {}; choose {} if no derivative is wanted",
             blk.class_iri,
+            number_text(min),
             members.join(" or "),
+            number_text(above),
+            number_text(below),
+            number_text(quotient),
             without.join(" or "),
         ),
     );

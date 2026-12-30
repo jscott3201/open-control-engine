@@ -160,7 +160,7 @@ fn class_rules_are_suppressed_only_on_the_block_carrying_the_non_finite_value() 
         render(&first.diagnostics),
         [
             "error|non-finite-parameter|block#0|parameter `raisingSlewRate` on block `CDL.Reals.Ramp` must be finite; got NaN",
-            "error|parameter-out-of-range|block#1|parameter `Td` on block `CDL.Reals.Ramp` must be >= 0.000000000000001; got 0",
+            "error|parameter-out-of-range|block#1|parameter `Td` on block `CDL.Reals.Ramp` must be >= 1e-15; got 0",
         ]
     );
     // Repeat determinism: the refusal is bit-identical run to run.

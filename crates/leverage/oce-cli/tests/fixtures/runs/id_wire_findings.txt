@@ -108,7 +108,7 @@ exit: 2
     },
     {
       "code": "parameter-out-of-range",
-      "detail": "block `con`: parameter `k` on block `CDL.Reals.PID` must be >= 0.0000000000001; got -1",
+      "detail": "block `con`: parameter `k` on block `CDL.Reals.PID` must be >= 1e-13; got -1",
       "origin": "author",
       "severity": "error",
       "span": null,

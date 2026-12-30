@@ -44,7 +44,10 @@ fn a_model_with_a_negative_hysteresis_is_refused() {
             Err(findings) => findings,
         };
         for h in [-5e-324, -f64::MIN_POSITIVE, -1.0, f64::MIN] {
-            let text = format!("parameter `h` on block `{class}` must be >= 0; got {h}");
+            let text = format!(
+                "parameter `h` on block `{class}` must be >= 0; got {}",
+                shown(h)
+            );
             let expected = [(DiagCode::ParameterOutOfRange, text)];
             assert_eq!(refused(Value::Real(h)), expected);
         }

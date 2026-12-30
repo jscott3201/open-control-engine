@@ -19,6 +19,7 @@ use oce_blocks::{
 };
 use oce_model::{EnumClassId, ParamTable, Value, ValueType, enum_descriptor};
 
+use super::common::shown;
 use super::params_schedule_shape_tests::{filler, literal};
 use super::state_family_tests::model;
 use crate::{Engine, OcError, SetParamsReport};
@@ -278,19 +279,22 @@ fn texts_of(class: &str, rule: &ParamRule) -> Vec<String> {
     let on = format!("on block `{class}`");
     match *rule {
         ParamRule::RealGreaterThan { name, min } => {
-            vec![format!("`{name}` {on} must be > {min}; got")]
+            vec![format!("`{name}` {on} must be > {}; got", shown(min))]
         }
         ParamRule::RealFiniteGreaterThan { name, min } => {
-            vec![format!("`{name}` {on} must be finite and > {min}; got")]
+            vec![format!(
+                "`{name}` {on} must be finite and > {}; got",
+                shown(min)
+            )]
         }
         ParamRule::RealGreaterOrEqual { name, min } => {
-            vec![format!("`{name}` {on} must be >= {min}; got")]
+            vec![format!("`{name}` {on} must be >= {}; got", shown(min))]
         }
         ParamRule::IntegerGreaterOrEqual { name, min } => {
             vec![format!("`{name}` {on} must be >= {min}; got")]
         }
         ParamRule::RealLessOrEqualConstant { name, max } => {
-            vec![format!("`{name}` {on} must be <= {max}; got")]
+            vec![format!("`{name}` {on} must be <= {}; got", shown(max))]
         }
         ParamRule::IntegerLessOrEqualConstant { name, max } => {
             vec![format!("`{name}` {on} must be <= {max}; got")]
@@ -311,7 +315,9 @@ fn texts_of(class: &str, rule: &ParamRule) -> Vec<String> {
             min,
             max,
         } => vec![format!(
-            "`{real}` {on} must satisfy {min}/{integer} <= {real} <= {max}/{integer}, which is"
+            "`{real}` {on} must satisfy {}/{integer} <= {real} <= {}/{integer}, which is",
+            shown(min),
+            shown(max)
         )],
         ParamRule::RealQuotientGreaterOrEqual {
             dividend,
@@ -320,7 +326,8 @@ fn texts_of(class: &str, rule: &ParamRule) -> Vec<String> {
             mode,
             members,
         } => vec![format!(
-            "`{divisor}` {on} must satisfy {dividend}/{divisor} >= {min:?} where `{mode}` is {}; got",
+            "`{divisor}` {on} must satisfy {dividend}/{divisor} >= {} where `{mode}` is {}; got",
+            shown(min),
             members.join(" or ")
         )],
         ParamRule::IntegerProductLessOrEqualConstant { left, right, max } => vec![format!(
@@ -341,7 +348,8 @@ fn texts_of(class: &str, rule: &ParamRule) -> Vec<String> {
             right,
             factor,
         } => vec![format!(
-            "`{right}` {on} should satisfy {left} >= {factor}*{right}; got"
+            "`{right}` {on} should satisfy {left} >= {}*{right}; got",
+            shown(factor)
         )],
         ParamRule::RealEqualWarning { left, right } => {
             vec![format!("`{left}` and `{right}` {on} are equal;")]
@@ -543,10 +551,7 @@ fn a_parameter_change_gets_the_findings_a_load_of_the_same_values_gets() {
     assert_eq!(
         beside(PLANTED),
         [
-            format!(
-                "{RAMP}: `raisingSlewRate` on block `{RAMP}` must be <= {}; got",
-                1e305
-            ),
+            format!("{RAMP}: `raisingSlewRate` on block `{RAMP}` must be <= 1e305; got"),
             format!("{RAMP}: `fallingSlewRate` is left out, so it is"),
         ]
     );

@@ -33,8 +33,8 @@ use crate::blob_image::{Image, VType};
 use crate::blob_models::{class, input, inst, out, refusal};
 use crate::expected_error::expected;
 use crate::parameter_documents::{
-    Param, Shape, Values, document, load, loaded, outputs_driven, param, refusal_codes, typed,
-    value,
+    Param, Shape, Values, document, load, loaded, outputs_driven, param, refusal_codes, shown,
+    typed, value,
 };
 
 use oce_api::{DiagCode, Engine, OcError, ParamRefusalCause, Value};
@@ -209,7 +209,10 @@ fn a_file_with_a_negative_hysteresis_is_refused_with_one_finding() {
             assert_eq!(finding.replaced(), None, "no block runs on another value");
             assert_eq!(
                 finding.message,
-                format!("parameter `h` on block `{class}` must be >= 0; got {h}")
+                format!(
+                    "parameter `h` on block `{class}` must be >= 0; got {}",
+                    shown(h)
+                )
             );
         }
         // An Integer in the file is its Real value.
