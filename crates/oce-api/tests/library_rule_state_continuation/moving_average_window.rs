@@ -5,6 +5,10 @@
 //! gain of 12 and a threshold, feeding a 3600 s `TrueDelay`. `fixtures/moving_window_count.jsonld`
 //! is that graph under a name of the engine's own. It is not a Library rule and has no vectors:
 //! the schedules are the Library's for AHU-0004, and the uninterrupted run is the reference.
+//!
+//! Those runs start at 0 s and store 73 checkpoints in a ring of 7204, so the start time and the
+//! first checkpoint's time are 0 throughout, the ring never wraps and no checkpoint is ever
+//! coalesced. [`late_start`], [`wrapped_ring`] and [`coalesced_checkpoints`] are for these.
 
 use super::*;
 
@@ -12,6 +16,7 @@ const MOVING_WINDOW: Rule = Rule {
     id: "moving_window_count",
     cxf: include_bytes!("../fixtures/moving_window_count.jsonld"),
     vectors: "",
+    frame_period: None,
 };
 
 /// AHU-0004's schedules on this graph's one input, with none of that rule's expectations.
@@ -48,6 +53,82 @@ mod restart_after_every_tick_continues_identically {
     for_each_counting_scenario!(|name| {
         assert_restart_after_every_tick(&MOVING_WINDOW, scenario(&schedules(), name));
     });
+}
+
+/// The graph on a host that declares the Library's step: 29 checkpoints where the undeclared ring
+/// has 7204, so that a run fills every slot and wraps.
+const DECLARED_WINDOW: Rule = Rule {
+    id: "moving_window_count, a frame every 300 s",
+    frame_period: Some(300.0),
+    ..MOVING_WINDOW
+};
+
+fn eight_changes_from(start: f64) -> Scenario {
+    let mut all = schedules();
+    let at = all.iter().position(|s| s.name == "eight_per_hour_trips");
+    Scenario {
+        start,
+        ..all.swap_remove(at.unwrap())
+    }
+}
+
+/// A clock that started a day earlier: the window's start time and each checkpoint's are not 0.
+/// The restarts end one window before the run does, so every checkpoint in a capture still comes
+/// to lie at the window's start.
+pub(super) fn late_start() -> Run {
+    let mut run = Run::restarted_at_every_tick(MOVING_WINDOW, eight_changes_from(LATE_START));
+    let end = run.scenario.time(run.scenario.ticks);
+    let scenario = &run.scenario;
+    run.points
+        .retain(|tick| scenario.time(*tick) < end - 3600.0);
+    run
+}
+
+/// The same run over the declared ring.
+pub(super) fn wrapped_ring() -> Run {
+    Run::restarted_at_every_tick(DECLARED_WINDOW, eight_changes_from(LATE_START))
+}
+
+/// Frames closer than each ring's resolution, which it answers by coalescing them: two hours at five
+/// times the declared rate, and four frames a second where no period is declared.
+pub(super) fn coalesced_checkpoints() -> [Run; 2] {
+    [(DECLARED_WINDOW, 60.0, 120), (MOVING_WINDOW, 0.25, 12)].map(|(rule, step, ticks)| {
+        let fast = Scenario {
+            step,
+            ticks,
+            ..eight_changes_from(0.0)
+        };
+        Run::restarted_at_every_tick(rule, fast)
+    })
+}
+
+#[test]
+fn a_window_on_a_late_clock_continues_identically_after_every_tick() {
+    let a = late_start().assert_restarts();
+    assert_eq!(a[0].time, LATE_START);
+}
+
+#[test]
+fn a_ring_that_wraps_continues_identically_after_every_tick() {
+    let wrapped = wrapped_ring().assert_restarts();
+    // The declared ring changes no output of a host that keeps its period.
+    let undeclared = late_start();
+    let whole = uninterrupted(&undeclared.rule, &undeclared.scenario);
+    assert_eq!(wrapped.len(), whole.len());
+    assert!(wrapped.iter().zip(&whole).all(|(l, r)| same_outputs(l, r)));
+}
+
+#[test]
+fn the_coalesced_warning_is_not_repeated_after_a_restart_at_any_tick() {
+    for run in coalesced_checkpoints() {
+        let a = run.assert_restarts();
+        let codes: Vec<_> = a.iter().flat_map(|row| &row.warnings).collect();
+        assert!(
+            matches!(codes[..], [(_, RuntimeWarningCode::MovingAverageCoalesced)]),
+            "{}: {codes:?}",
+            run.rule.id
+        );
+    }
 }
 
 /// So the restarts above are not all of a window that never fills.

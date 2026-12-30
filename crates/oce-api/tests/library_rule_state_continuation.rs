@@ -20,6 +20,11 @@
 //!
 //! `sampled_window` places AHU-0004's named restarts: inside the counting window, inside a sample
 //! interval, while the alarm delay runs, and across an outage.
+//!
+//! `state_words` then asks whether these restarts would notice a lost state word: it zeroes each
+//! word of each stateful class in a capture and continues. `level_counter` and the late and declared
+//! windows of `moving_average_window` are the runs that the Library's schedules lack for that: in
+//! those, some words hold 0 from the first frame to the last.
 
 /// `$check(name)` as one test for each scenario of AHU-0004, named after it, so that nextest runs
 /// them side by side: every restart loads the rule again, about 950 loads for the thirteen
@@ -59,30 +64,37 @@ macro_rules! for_each_counting_scenario {
     };
 }
 
+mod level_counter;
 mod moving_average_window;
 mod sampled_window;
+mod state_words;
 
 use oce_api::{
-    Engine, EngineStateError, EngineStateSnapshot, OcError, PointDirection, StatePortability,
-    Value, ValueType,
+    Engine, EngineOptions, EngineStateError, EngineStateSnapshot, FramePeriod, OcError,
+    PointDirection, RuntimeWarningCode, StatePortability, Value, ValueType,
 };
 
+#[derive(Clone, Copy)]
 struct Rule {
     id: &'static str,
     cxf: &'static [u8],
     vectors: &'static str,
+    /// The frame period its host declares, in seconds.
+    frame_period: Option<f64>,
 }
 
 const AHU_0016: Rule = Rule {
     id: "AHU-0016",
     cxf: include_bytes!("fixtures/library_rules/AHU-0016/graph.cxf.jsonld"),
     vectors: include_str!("fixtures/library_rules/AHU-0016/vectors.json"),
+    frame_period: None,
 };
 
 const AHU_0004: Rule = Rule {
     id: "AHU-0004",
     cxf: include_bytes!("fixtures/library_rules/AHU-0004/graph.cxf.jsonld"),
     vectors: include_str!("fixtures/library_rules/AHU-0004/vectors.json"),
+    frame_period: None,
 };
 
 /// One Library expectation window: `output` equals `equals` for every tick in `from..=to`.
@@ -96,6 +108,8 @@ struct Expect {
 /// A Library scenario resolved against a loaded engine's own input definitions.
 struct Scenario {
     name: String,
+    /// Model time of the first frame. The schedule and the expectations count from it.
+    start: f64,
     step: f64,
     ticks: u64,
     /// Per boundary input: its canonical path and its `(time, value)` steps, ascending.
@@ -106,14 +120,19 @@ struct Scenario {
 }
 
 impl Scenario {
-    fn time(&self, tick: u64) -> f64 {
+    /// Seconds from the first frame to `tick`.
+    fn elapsed(&self, tick: u64) -> f64 {
         // Multiply-based cadence, as the Library verifier drives it; no accumulated error.
         tick as f64 * self.step
     }
 
+    fn time(&self, tick: u64) -> f64 {
+        self.start + self.elapsed(tick)
+    }
+
     /// The complete frame for `tick`: every input holds its latest step at or before that time.
     fn frame(&self, tick: u64) -> Vec<(String, Value)> {
-        let t = self.time(tick);
+        let t = self.elapsed(tick);
         self.schedule
             .iter()
             .map(|(path, steps)| {
@@ -128,6 +147,37 @@ impl Scenario {
     }
 }
 
+/// A clock that did not start at zero: one day, a sample instant of every rule here.
+const LATE_START: f64 = 86_400.0;
+
+/// One run beside the scenario sweeps, and where its test restarts it.
+struct Run {
+    rule: Rule,
+    scenario: Scenario,
+    /// The ticks after which Run B restarts, each in a continuation of its own.
+    points: Vec<u64>,
+}
+
+impl Run {
+    fn restarted_at_every_tick(rule: Rule, scenario: Scenario) -> Self {
+        let points = (0..scenario.ticks).collect();
+        Self {
+            rule,
+            scenario,
+            points,
+        }
+    }
+
+    /// Restart at every point and return Run A.
+    fn assert_restarts(&self) -> Vec<Row> {
+        let a = uninterrupted(&self.rule, &self.scenario);
+        for point in &self.points {
+            assert_single_restart(&self.rule, &self.scenario, &a, Some(*point));
+        }
+        a
+    }
+}
+
 /// Everything a host can observe after one accepted frame.
 #[derive(Debug)]
 struct Row {
@@ -136,6 +186,8 @@ struct Row {
     boundary: Vec<(String, Value)>,
     /// Latest value of every output connector, internal ones included.
     connectors: Vec<(String, Value)>,
+    /// The warnings of the frame, each with the block that raised it.
+    warnings: Vec<(u32, RuntimeWarningCode)>,
     /// Canonical durable state bytes after the frame, when the caller captured them.
     state: Option<Vec<u8>>,
 }
@@ -152,10 +204,15 @@ fn same_outputs(left: &Row, right: &Row) -> bool {
     left.time.to_bits() == right.time.to_bits()
         && same_values(&left.boundary, &right.boundary)
         && same_values(&left.connectors, &right.connectors)
+        && left.warnings == right.warnings
 }
 
 fn load(rule: &Rule) -> Engine {
-    let mut engine = Engine::new();
+    let mut options = EngineOptions::default();
+    options.frame_period = rule
+        .frame_period
+        .map(|seconds| FramePeriod::from_seconds(seconds).unwrap());
+    let mut engine = Engine::with_options(options);
     let (report, _) = engine.load_cxf(rule.cxf).unwrap();
     assert!(
         report.warnings.is_empty(),
@@ -247,6 +304,7 @@ fn scenarios(rule: &Rule) -> Vec<Scenario> {
                 .collect();
             Scenario {
                 name: scenario["name"].as_str().unwrap().to_owned(),
+                start: 0.0,
                 step,
                 ticks,
                 schedule,
@@ -284,6 +342,11 @@ fn advance(engine: &mut Engine, scenario: &Scenario, tick: u64, capture: bool) -
         time: completed.time(),
         boundary: completed.outputs().to_vec(),
         connectors,
+        warnings: completed
+            .diagnostics()
+            .iter()
+            .map(|warning| (warning.block_index, warning.code))
+            .collect(),
         state: capture.then(|| engine.state_snapshot().unwrap().into_bytes()),
     }
 }
@@ -473,20 +536,40 @@ fn assert_single_restart(rule: &Rule, scenario: &Scenario, a: &[Row], point: Opt
     };
     let mut engine = resume(rule, captured, 1);
     let next = point.map_or(0, |k| k + 1);
+    let departure = departure(&mut engine, scenario, a, next);
+    assert!(
+        departure == Departure::default(),
+        "{} / {} / restart after {point:?}: {departure:?}",
+        rule.id,
+        scenario.name,
+    );
+}
+
+/// Where a continuation leaves Run A: the time of the first row that differs, in seconds.
+#[derive(Debug, Default, PartialEq)]
+struct Departure {
+    /// In an output or a warning. The continuation stops there.
+    outputs: Option<f64>,
+    /// In the state bytes, of the rows that compare them: the first and the last.
+    state: Option<f64>,
+}
+
+/// Drive `engine` from tick `next` to the end of the scenario beside Run A.
+fn departure(engine: &mut Engine, scenario: &Scenario, a: &[Row], next: u64) -> Departure {
+    let mut departure = Departure::default();
     for tick in next..=scenario.ticks {
-        let last = tick == scenario.ticks;
-        let row = advance(&mut engine, scenario, tick, last);
+        let capture = tick == next || tick == scenario.ticks;
+        let row = advance(engine, scenario, tick, capture);
         let reference = &a[tick as usize];
-        assert!(
-            same_outputs(reference, &row) && (!last || reference.state == row.state),
-            "{} / {} / restart after {point:?}: diverged at t = {} s\nA: {:?}\nB: {:?}",
-            rule.id,
-            scenario.name,
-            reference.time,
-            reference.connectors,
-            row.connectors
-        );
+        if !same_outputs(reference, &row) {
+            departure.outputs = Some(row.time);
+            break;
+        }
+        if capture && departure.state.is_none() && reference.state != row.state {
+            departure.state = Some(row.time);
+        }
     }
+    departure
 }
 
 fn assert_single_restart_at_every_tick(rule: &Rule, scenario: &Scenario) {
