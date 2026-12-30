@@ -53,8 +53,9 @@ Follow the [Quickstart loop]({{file: crates/oce-api/examples/quickstart.rs}}) in
    Keep the full authored identifiers, including the prefix before `#`.
    `Value::Integer(1)` and `Value::Real(1.0)` are different kinds.
 3. Call `prepare_frame` with the time and borrowed names. The time is model
-   time in seconds: finite, and never before the last accepted frame. If a
-   required reading is missing, correct the set before executing.
+   time in seconds: finite, never before the last accepted frame, and of a
+   magnitude of at most `f64::MAX / 4`. If a required reading is missing,
+   correct the set before executing.
 4. Pass the prepared frame to `execute_frame` once. Inspect `diagnostics()`
    alongside `outputs()` before deciding whether to use any result:
 

@@ -212,15 +212,16 @@ let accepted = matches!(oce_api::inspect_blob(bytes), Ok(s) if s.decode_refusal.
 ```
 
 The verdict comes from the decoder, not from a second set of checks. After the checks described
-below, the reader runs the decoder's own building pass once over the same bytes (the function
-`decode` itself calls for these of the checks in [Refusals](#refusals): classes and their signature
-hashes, parameters, constructed blocks, connectors, boundary I/O, connections, the schedule, the
-state budget and each initial-state CRC), keeps its refusal and drops what it built. Blocks are
-constructed from the blob's parameters and their state is seeded, as on a target; the schedule never
-ticks. The verdict is this build's: a blob is accepted only by the engine version that wrote it, and
-within one version a build whose class registry differs can answer differently. Acceptance is about
-the bytes, not their origin: the CRC-32C trailer is not tamper evidence ([trust
-model](#trust-model)), so authenticate the bytes first, as for a decode.
+below, the reader runs the decoder's own building pass once over the same bytes, keeps its refusal
+and drops what it built. `decode` itself calls that function. Of the checks in
+[Refusals](#refusals), it makes those of the classes and their signature hashes, the parameters, the
+constructed blocks, the connectors, the boundary I/O, the connections, the schedule, the state
+budget and each initial-state CRC. Blocks are constructed from the blob's parameters and their state
+is seeded, as on a target; the schedule never ticks. The verdict is this build's: a blob is accepted
+only by the engine version that wrote it, and within one version a build whose class registry
+differs can answer differently. Acceptance is about the bytes, not their origin: the CRC-32C trailer
+is not tamper evidence ([trust model](#trust-model)), so authenticate the bytes first, as for a
+decode.
 
 ### What has a summary
 

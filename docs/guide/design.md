@@ -23,9 +23,10 @@ for the metadata boundary and core crate map.
 ## Advance one frame
 
 1. **Host → observations.** Choose model time, align readings, convert units,
-   check quality and bind names. Model time is in seconds and never goes back.
-   If a sample is stale, apply an explicit site
-   policy before assembling the frame. The engine won’t read a database for it.
+   check quality and bind names. Model time is in seconds and never goes back,
+   except to a checkpoint that you restore. If a sample is stale, apply an
+   explicit site policy before assembling the frame. The engine won’t read a
+   database for it.
 2. **Engine → result.** Prepare the complete set, then execute synchronously.
    A missing required value refuses preparation without advancing time.
    A successful tick can change state even at the same model time.

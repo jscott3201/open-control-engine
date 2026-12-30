@@ -499,7 +499,8 @@ The now-retired steady-state `Engine::tick()` on real G36 fixtures, through the 
 Stated explicitly, because the gap between these and the numbers below is where a wrong
 conclusion would come from.
 
-- **Load / parse / resolve throughput** beyond the one load table below.
+- **Load / parse / resolve throughput** beyond the load table below and the `load_cxf` row under
+  [Capture, encoding and restore](#capture-encoding-and-restore).
 - **Tail latency.** These are means over millions of ticks. For equipment control the tail
   usually matters more than the mean, and one property that governs it — whether the evaluator
   thread allocates during a block tick — is gated separately and much more strictly, by
@@ -527,8 +528,8 @@ conclusion would come from.
 
 ## Runs
 
-The runs in this section are the oldest on the page and time the removed `tick()`. Later
-measurements have sections of their own above.
+The runs in this section are the oldest on the page. The first table times the removed `tick()`, the
+second `load_cxf`. Later measurements have sections of their own above.
 
 ### 2026-07-30 · `b5b19e7` · Apple M5 (10 cores) · rustc 1.95.0 · macOS 26.6 · `--release`
 
