@@ -1,0 +1,22 @@
+exit: 2
+--- stdout
+{
+  "class": null,
+  "command": "catalog",
+  "errors": [
+    {
+      "code": "malformed-value",
+      "detail": "`9007199254740993` is not a Real value for `k`: a whole number above 2^53 in magnitude may round as a Real; write the Real you mean, with a fraction or an exponent",
+      "span": null
+    }
+  ],
+  "findings": [],
+  "input": null,
+  "ok": false,
+  "params": [
+    "k=9007199254740993"
+  ],
+  "schema": "oce-report/1",
+  "tool": "oce"
+}
+--- stderr

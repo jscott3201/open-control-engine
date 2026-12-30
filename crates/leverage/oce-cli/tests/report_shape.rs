@@ -378,8 +378,10 @@ fn catalog_json_lists_every_class_in_catalog_order() {
     assert_eq!(actual, expected);
     for class in classes {
         let ports = oce_api::class_ports(class["class_path"].as_str().unwrap(), &[]);
-        assert_eq!(class["inputs"].is_null(), ports.is_err());
-        assert_eq!(class["outputs"].is_null(), ports.is_err());
+        // A class that does not resolve without values can still have ports to show;
+        // `catalog_missing_values.rs` holds which ones do.
+        assert_eq!(class["inputs"].is_null(), class["outputs"].is_null());
+        assert!(ports.is_err() || !class["inputs"].is_null());
         let reserved = oce_api::catalog()
             .iter()
             .any(|e| e.class_path == class["class_path"] && e.reserved);

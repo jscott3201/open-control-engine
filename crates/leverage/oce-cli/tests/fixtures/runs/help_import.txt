@@ -2,7 +2,7 @@ exit: 0
 --- stdout
 Read a flat CXF document into the authoring form.
 
-Stdout is the sequence as canonical text (the wire form with --wire), exit 0. With -o it is written to a file and stdout is the JSON report, which lists what the importer read and did not carry. A document the importer refuses is exit 2 with the report. The sequence is not validated: run validate or emit on the result.
+Stdout is the sequence as canonical text (the wire form with --wire), exit 0. With -o it is written to a file and stdout is the JSON report, which lists what the importer read and did not carry. A document the importer refuses is exit 2 with the report. A sequence that validate refuses is written all the same: a warning on stderr names the findings.
 
 Usage: oce import [OPTIONS] <FILE>
 

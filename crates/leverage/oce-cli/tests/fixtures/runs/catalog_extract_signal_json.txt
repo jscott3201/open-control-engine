@@ -1,0 +1,108 @@
+exit: 0
+--- stdout
+{
+  "class": {
+    "class_path": "CDL.Routing.RealExtractSignal",
+    "description": "Extract signals from a real input signal vector",
+    "inputs": [
+      {
+        "description": "Real input signals",
+        "kind": "Real",
+        "name": "u_1",
+        "quantity": "",
+        "unit": ""
+      }
+    ],
+    "links": {
+      "latest_help": "https://simulationresearch.lbl.gov/modelica/releases/latest/help/Buildings_Controls_OBC_CDL_Routing.html#Buildings.Controls.OBC.CDL.Routing.RealExtractSignal",
+      "pinned_source": "https://github.com/lbl-srg/modelica-buildings/blob/a131864e4c4df22ebcd52bb8da439de0087ac365/Buildings/Controls/OBC/CDL/Routing/RealExtractSignal.mo"
+    },
+    "notes": [
+      {
+        "kind": "port-order",
+        "subject": "extract",
+        "text": "An omitted selector uses its output position. With nin = 3 and nout = 4, leaving extract_4 unset requests a nonexistent fourth input and is refused. Set only extract_4 = 2 to keep the first three inputs in order and repeat u_2 at y_4."
+      }
+    ],
+    "outputs": [
+      {
+        "description": "Real signals extracted from the input vector with the extraction scheme specified by the integer vector",
+        "kind": "Real",
+        "name": "y_1",
+        "quantity": "",
+        "unit": ""
+      }
+    ],
+    "parameters": [
+      {
+        "default": {
+          "kind": "integer",
+          "value": 1
+        },
+        "description": "Number of inputs",
+        "elements": [
+          "1 <= extract_<i> <= nin"
+        ],
+        "enumeration": null,
+        "name": "nin",
+        "quantity": "",
+        "range": [
+          "nin >= 0",
+          "nin <= 1048576"
+        ],
+        "settable": true,
+        "type": "Integer",
+        "unit": ""
+      },
+      {
+        "default": {
+          "kind": "integer",
+          "value": 1
+        },
+        "description": "Number of outputs",
+        "elements": [
+          "extract_<i> has <i> from 1 to nout"
+        ],
+        "enumeration": null,
+        "name": "nout",
+        "quantity": "",
+        "range": [
+          "nout >= 0",
+          "nout <= 1048576"
+        ],
+        "settable": true,
+        "type": "Integer",
+        "unit": ""
+      },
+      {
+        "default": {
+          "kind": "derived",
+          "value": "i"
+        },
+        "description": "Extracting vector",
+        "elements": [
+          "extract_<i> has <i> from 1 to nout"
+        ],
+        "enumeration": null,
+        "name": "extract_<i>",
+        "quantity": "",
+        "range": [
+          "1 <= extract_<i> <= nin"
+        ],
+        "settable": true,
+        "type": "Integer",
+        "unit": ""
+      }
+    ],
+    "reserved": false
+  },
+  "command": "catalog",
+  "errors": [],
+  "findings": [],
+  "input": null,
+  "ok": true,
+  "params": [],
+  "schema": "oce-report/1",
+  "tool": "oce"
+}
+--- stderr

@@ -1,0 +1,34 @@
+exit: 0
+--- stdout
+CDL.Integers.Sources.TimeTable
+  Table look-up with respect to time with constant segments
+
+parameters:
+  timeScale : Real = 1.0
+      Time scale of first table column. Set to 3600 if time in table is in hours
+      unit: 1
+      range: timeScale > 0.0 and finite
+      elements: the last table_<row>_1 * timeScale < period
+  period : Real (required)
+      Periodicity of table
+      unit: s; quantity: Time
+      range: period > 0.0 and finite; period >= 1e-6
+      elements: the last table_<row>_1 * timeScale < period
+  table_<row>_<col> : Real (required)
+      Table matrix with time as a first table column (in seconds, unless timeScale is not 1) and Integers in all other columns
+      elements: the largest <row> and <col> given set the shape of table, and every cell of it is given, in at least 2 columns, at most 1048576; table_<row>_1 is the time and never decreases from row to row; table_1_1 == 0; the last table_<row>_1 * timeScale < period; the cells of column 2 and up are whole numbers
+
+inputs:
+  (none)
+
+outputs:
+  y_1 : Integer
+      Output with tabulated values
+
+notes:
+  pitfall (table): Integer rows hold rather than interpolate. With (0,-7), (2,4) and period 4 s, y stays at -7 at 1 s, takes 4 at 2 s and returns to -7 at 4 s. The last time does not supply the required period.
+
+links:
+  source at the pinned Buildings commit: https://github.com/lbl-srg/modelica-buildings/blob/a131864e4c4df22ebcd52bb8da439de0087ac365/Buildings/Controls/OBC/CDL/Integers/Sources/TimeTable.mo
+  help in the latest Buildings release (may drift from the pin): https://simulationresearch.lbl.gov/modelica/releases/latest/help/Buildings_Controls_OBC_CDL_Integers_Sources.html#Buildings.Controls.OBC.CDL.Integers.Sources.TimeTable
+--- stderr

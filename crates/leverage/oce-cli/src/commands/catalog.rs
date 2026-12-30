@@ -2,12 +2,14 @@
 //! vocabulary that says what each one means (vocabulary note decision 12, GitHub issue #500).
 //!
 //! Without a class: every class in catalog order (`oce_api::class_metadata`), each with its ports
-//! at the default parameter table where they resolve (`null` where a required parameter has no
-//! default); exit `0`. The text listing is one line per class. With a class: that class, its
+//! at the default parameter table, or with the ports it has at every table where a required value is
+//! missing (`null` where they depend on that value, [`super::catalog_ports`]); exit `0`. The text
+//! listing is one line per class. With a class: that class, its
 //! parameters (type, default, settable) and its ports resolved at the default table or at the
 //! `--param NAME=VALUE` values (`oce_api::class_ports`, [`super::catalog_params`]). The class
 //! rules' refusal of the table is a finding (exit `1`), and so is an unknown class; a malformed
-//! `--param` is an error (exit `2`).
+//! `--param` is an error (exit `2`). Where nothing but a required value is missing, the text listing
+//! is printed all the same and says which values to give; the exit is still `1` (issue #534).
 //!
 //! Every class carries the vocabulary of `oce-vocab` joined in: each parameter's and port's
 //! `description`, declared `unit` and `quantity`, each parameter's `range`, the class's typed
@@ -26,17 +28,25 @@
 use std::fmt::Write as _;
 
 use oce_api::{
-    CatalogDefault, CatalogPortKind, ClassMetadata, ClassParameter, ClassPort, ClassPortsError,
+    CatalogDefault, CatalogPortKind, ClassMetadata, ClassParameter, ClassPortsError, DiagCode,
     Value as EngineValue, ValueType, catalog, class_metadata, class_ports, enumeration_by_id,
     enumeration_class_path,
 };
-use oce_vocab::{ClassVocab, Side, class_vocab, parameter_base_name, parameter_range};
+use oce_vocab::{
+    ClassVocab, NOT_IN_CATALOG_TAG, Side, class_vocab, parameter_base_name, parameter_range,
+};
 use serde_json::{Value, json};
 
 use super::Outcome;
+use super::catalog_elements::element_lines;
 use super::catalog_params::{parse_params, text_type_name, type_name};
+use super::catalog_ports::{PortRow, PortRows, fixed_ports, missing_values};
 use crate::report::Report;
 use crate::{Exit, codes};
+
+/// What [`NOT_IN_CATALOG_TAG`] means, after the mark itself on the last line of a text listing that
+/// shows it (issue #1432). The whole line fits 80 characters.
+const MARK_MEANING: &str = "engine-enforced, not in the catalog's identity";
 
 /// Run `catalog`.
 pub(crate) fn run(class: Option<&str>, json: bool, params: &[String]) -> Outcome {
@@ -57,9 +67,13 @@ fn list(mut report: Report, json: bool) -> Outcome {
     let classes: Vec<Value> = metadata
         .iter()
         .map(|meta| {
-            let ports = class_ports(meta.class_path, &[]).ok();
-            let ports = ports.as_ref().map(|p| (&p.inputs[..], &p.outputs[..]));
-            ClassView::new(meta).to_json(ports)
+            // The one refusal of an empty table is a required value that it leaves out.
+            let resolved = class_ports(meta.class_path, &[]);
+            let ports = match &resolved {
+                Ok(ports) => Some(PortRows::resolved(ports)),
+                Err(_) => fixed_ports(meta.class_path),
+            };
+            ClassView::new(meta).to_json(ports.as_ref())
         })
         .collect();
     report.set("classes", Value::Array(classes));
@@ -104,8 +118,9 @@ fn describe(mut report: Report, class: &str, json: bool, params: &[String]) -> O
         .map(|(name, value)| (name.as_str(), value.clone()))
         .collect();
     let resolved = class_ports(meta.class_path, &borrowed);
+    let mut missing = Vec::new();
     let ports = match &resolved {
-        Ok(ports) => Some((&ports.inputs[..], &ports.outputs[..])),
+        Ok(ports) => Some(PortRows::resolved(ports)),
         Err(ClassPortsError::InvalidParameters { diagnostics, .. }) => {
             for diagnostic in diagnostics {
                 report.finding_raw(
@@ -115,7 +130,15 @@ fn describe(mut report: Report, class: &str, json: bool, params: &[String]) -> O
                     "engine",
                 );
             }
-            None
+            // A value that is given and refused is the answer; only a table that is right so far
+            // gets the listing.
+            if diagnostics
+                .iter()
+                .all(|diagnostic| diagnostic.code == DiagCode::MissingRequiredParameter)
+            {
+                missing = missing_values(meta, &table);
+            }
+            fixed_ports(meta.class_path).filter(|_| !missing.is_empty())
         }
         Err(error) => {
             report.error(codes::PORTS_UNRESOLVABLE, error.to_string(), None);
@@ -123,20 +146,31 @@ fn describe(mut report: Report, class: &str, json: bool, params: &[String]) -> O
         }
     };
     let view = ClassView::new(meta);
-    report.set("class", view.to_json(ports));
-    report.verdict(if ports.is_some() {
+    report.set("class", view.to_json(ports.as_ref()));
+    report.verdict(if resolved.is_ok() {
         "ports resolved"
-    } else {
+    } else if missing.is_empty() {
         "ports do not resolve at this parameter table"
+    } else {
+        "a required value is missing"
     });
-    let text = ports.map(|ports| view.to_text(ports));
+    let text =
+        (resolved.is_ok() || !missing.is_empty()).then(|| view.to_text(ports.as_ref(), &missing));
     finish(report, json, text)
 }
 
-/// A described class's outcome: the report, or the text when it resolved and `--json` is off.
+/// A described class's outcome: the report, or the text when there is one and `--json` is off. The
+/// status is the report's either way.
 fn finish(report: Report, json: bool, text: Option<String>) -> Outcome {
     match text {
-        Some(text) if !json => Outcome::document(report, text.into_bytes()),
+        Some(text) if !json => {
+            let exit = if report.has_error_finding() {
+                Exit::No
+            } else {
+                Exit::Yes
+            };
+            Outcome::verdict(exit, report, text.into_bytes())
+        }
         _ => Outcome::judged(report),
     }
 }
@@ -298,7 +332,13 @@ impl<'a> ClassView<'a> {
         parameter_range(self.meta.class_path, parameter_base_name(parameter.name))
     }
 
-    /// The meaning of a resolved port: its connector's.
+    /// How the parameter's elements are shaped and what they hold, listed for the parameters the
+    /// shape depends on as well.
+    fn parameter_elements(&self, parameter: &ClassParameter) -> Vec<String> {
+        element_lines(self.meta.class_path, parameter_base_name(parameter.name))
+    }
+
+    /// The meaning of a port: its connector's.
     fn port_meaning(&self, side: Side, name: &str) -> Meaning<'_> {
         self.vocab
             .as_ref()
@@ -310,12 +350,12 @@ impl<'a> ClassView<'a> {
             })
     }
 
-    fn ports_json(&self, side: Side, ports: &[ClassPort]) -> Value {
+    fn ports_json(&self, side: Side, ports: &[PortRow<'_>]) -> Value {
         Value::Array(
             ports
                 .iter()
                 .map(|port| {
-                    let meaning = self.port_meaning(side, &port.name);
+                    let meaning = self.port_meaning(side, port.name);
                     json!({
                         "description": meaning.description,
                         "kind": kind_name(port.kind),
@@ -339,6 +379,7 @@ impl<'a> ClassView<'a> {
                     json!({
                         "default": default_json(&parameter.default),
                         "description": meaning.description,
+                        "elements": self.parameter_elements(parameter),
                         "enumeration": enumeration_of(parameter.value_type),
                         "name": parameter.name,
                         "quantity": meaning.quantity,
@@ -379,25 +420,38 @@ impl<'a> ClassView<'a> {
         })
     }
 
-    /// The class as the report's JSON; `ports` is `None` where they do not resolve.
-    fn to_json(&self, ports: Option<(&[ClassPort], &[ClassPort])>) -> Value {
+    /// The class as the report's JSON; `ports` is `None` where they are not known.
+    fn to_json(&self, ports: Option<&PortRows<'_>>) -> Value {
         json!({
             "class_path": self.meta.class_path,
             "description": self.meta.description,
-            "inputs": ports.map_or(Value::Null, |(inputs, _)| self.ports_json(Side::Input, inputs)),
+            "inputs": ports
+                .map_or(Value::Null, |ports| self.ports_json(Side::Input, &ports.inputs)),
             "links": self.links_json(),
             "notes": self.notes_json(),
             "outputs": ports
-                .map_or(Value::Null, |(_, outputs)| self.ports_json(Side::Output, outputs)),
+                .map_or(Value::Null, |ports| self.ports_json(Side::Output, &ports.outputs)),
             "parameters": self.parameters_json(),
             "reserved": self.reserved,
         })
     }
 
-    /// The text rendering of the resolved class, in the text form's own spelling.
-    fn to_text(&self, (inputs, outputs): (&[ClassPort], &[ClassPort])) -> String {
+    /// The text rendering of the class, in the text form's own spelling: `missing` are the
+    /// required parameters without a value, and `ports` is `None` where they depend on one.
+    fn to_text(&self, ports: Option<&PortRows<'_>>, missing: &[&ClassParameter]) -> String {
         let meta = self.meta;
         let mut text = format!("{}\n  {}\n", meta.class_path, meta.description);
+        if !missing.is_empty() {
+            text.push_str("\nmissing (required, no default):\n");
+        }
+        for parameter in missing {
+            let _ = writeln!(
+                text,
+                "  --param {}=VALUE ({})",
+                parameter.name,
+                text_type_name(parameter.value_type)
+            );
+        }
         text.push_str("\nparameters:\n");
         if meta.parameters.is_empty() {
             text.push_str("  (none)\n");
@@ -421,22 +475,42 @@ impl<'a> ClassView<'a> {
             if !range.is_empty() {
                 let _ = writeln!(text, "      range: {}", range.join("; "));
             }
+            let elements = self.parameter_elements(parameter);
+            if !elements.is_empty() {
+                let _ = writeln!(text, "      elements: {}", elements.join("; "));
+            }
         }
         for (title, side, ports) in [
-            ("inputs", Side::Input, inputs),
-            ("outputs", Side::Output, outputs),
+            ("inputs", Side::Input, ports.map(|ports| &ports.inputs)),
+            ("outputs", Side::Output, ports.map(|ports| &ports.outputs)),
         ] {
             let _ = writeln!(text, "\n{title}:");
+            let Some(ports) = ports else {
+                text.push_str("  (not known until the missing values are given)\n");
+                continue;
+            };
             if ports.is_empty() {
                 text.push_str("  (none)\n");
             }
             for port in ports {
                 let _ = writeln!(text, "  {} : {}", port.name, kind_name(port.kind));
-                self.port_meaning(side, &port.name).write_text(&mut text);
+                self.port_meaning(side, port.name).write_text(&mut text);
             }
         }
         self.write_notes_and_links(&mut text);
+        if self.shows_a_marked_limit() {
+            let _ = writeln!(text, "\n{NOT_IN_CATALOG_TAG}: {MARK_MEANING}");
+        }
         text
+    }
+
+    /// Whether a range line of the class ends in [`NOT_IN_CATALOG_TAG`].
+    fn shows_a_marked_limit(&self) -> bool {
+        self.meta.parameters.iter().any(|parameter| {
+            self.parameter_range(parameter)
+                .iter()
+                .any(|line| line.ends_with(NOT_IN_CATALOG_TAG))
+        })
     }
 
     /// The `notes:` and `links:` sections of the text rendering.
@@ -533,14 +607,14 @@ mod tests {
         assert!(view.reserved);
         assert!(view.vocab.is_none());
         let ports = class_ports(reserved.class_path, &[]).expect("the pass-through resolves");
-        let sides = (&ports.inputs[..], &ports.outputs[..]);
-        let json = view.to_json(Some(sides));
+        let rows = PortRows::resolved(&ports);
+        let json = view.to_json(Some(&rows));
         assert_eq!(json["links"], Value::Null);
         assert_eq!(json["notes"], json!([]));
         assert_eq!(json["inputs"][0]["description"], "");
         assert_eq!(json["inputs"][0]["unit"], "");
         assert_eq!(json["inputs"][0]["quantity"], "");
-        let text = view.to_text(sides);
+        let text = view.to_text(Some(&rows), &[]);
         assert!(
             text.ends_with("\nnotes:\n  (none)\n\nlinks:\n  (none)\n"),
             "{text}"

@@ -1,7 +1,7 @@
 //! `oce import` beyond its transcripts (GitHub issue #514): the document is the same bytes from
 //! stdin, a file and `-o`; the text and the wire output are one sequence, each canonical in its
-//! form and read back by `oce`'s own readers; the verb reads and writes and judges nothing, so
-//! what the validator would refuse is carried and a sequence a form cannot spell is refused; the
+//! form and read back by `oce`'s own readers; the verb reads and writes and refuses nothing it can
+//! carry, so what the validator would refuse is written, with a warning, and a sequence a form cannot spell is refused; the
 //! read is bounded at the engine's CXF limit; and a number's bits survive both forms. An Integer
 //! literal on a Real parameter is imported as written, emitted as a Real, and keeps the content
 //! id, because the engine holds both as one Real (issue #683). `import_corpus.rs` runs the round trip over every CXF fixture
@@ -29,6 +29,19 @@ fn bytes_of(relative: &str) -> Vec<u8> {
 fn document(run: &Run) -> &[u8] {
     assert_eq!(run.code, 0, "{}", run.transcript());
     assert!(run.stderr.is_empty(), "{}", run.transcript());
+    &run.stdout
+}
+
+/// The document of a run whose sequence `oce validate` refuses: exit 0, and the warning on stderr
+/// (`import_warnings.rs` holds its text).
+fn refused_later(run: &Run) -> &[u8] {
+    assert_eq!(run.code, 0, "{}", run.transcript());
+    let warning = String::from_utf8_lossy(&run.stderr);
+    assert!(
+        warning.contains(": warning: written, but oce validate refuses it: "),
+        "{}",
+        run.transcript()
+    );
     &run.stdout
 }
 
@@ -281,7 +294,7 @@ fn a_name_the_validator_refuses_is_carried_by_the_wire_form() {
     let text = oce(&["import", "-"], &cxf);
     assert_eq!(refusal(&text)["code"], "unspellable");
     let wire = oce(&["import", "-", "--wire"], &cxf);
-    let validated = oce(&["validate", "-", "--from", "wire"], document(&wire));
+    let validated = oce(&["validate", "-", "--from", "wire"], refused_later(&wire));
     assert_eq!(validated.code, 1, "{}", validated.transcript());
     assert_eq!(validated.report()["findings"][0]["code"], "invalid-name");
 }
@@ -294,7 +307,7 @@ fn a_class_the_catalog_lacks_is_imported_and_left_for_the_validator() {
     });
     for (flags, form) in [(&[][..], "text"), (&["--wire"][..], "wire")] {
         let imported = oce(&[&["import", "-"], flags].concat(), &cxf);
-        let validated = oce(&["validate", "-", "--from", form], document(&imported));
+        let validated = oce(&["validate", "-", "--from", form], refused_later(&imported));
         assert_eq!(validated.code, 1, "{form}");
         assert_eq!(validated.report()["findings"][0]["code"], "class-not-found");
     }
@@ -319,7 +332,7 @@ fn a_class_path_the_text_form_cannot_spell_is_carried_by_the_wire_form() {
     // The importer accepted the document, so its lists are in the report.
     assert_eq!(text.report()["dropped"], json!([]));
     let wire = oce(&["import", "-", "--wire"], &cxf);
-    let read = oce_author::from_wire_bytes(document(&wire)).expect("the wire form reads back");
+    let read = oce_author::from_wire_bytes(refused_later(&wire)).expect("the wire form reads back");
     assert_eq!(read.blocks[0].class_path, "CDL.Reals.Sub tract");
 }
 
@@ -428,14 +441,9 @@ fn a_sequence_whose_wire_document_would_pass_the_wire_bound_is_written_as_text_o
         "{wire}"
     );
     let text = oce(&["import", "-"], &cxf);
-    assert!(document_of_len(&text) < oce_author::MAX_TEXT_BYTES);
+    assert!(refused_later(&text).len() < oce_author::MAX_TEXT_BYTES);
     let check = oce(&["fmt", "-", "--from", "text", "--check"], &text.stdout);
     assert_eq!(check.code, 0, "{}", check.transcript());
-}
-
-/// The length of a clean run's document.
-fn document_of_len(run: &Run) -> usize {
-    document(run).len()
 }
 
 // --- numbers ---

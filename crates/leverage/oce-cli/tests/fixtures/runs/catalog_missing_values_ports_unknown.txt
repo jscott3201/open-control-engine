@@ -1,0 +1,34 @@
+exit: 1
+--- stdout
+CDL.Routing.RealVectorFilter
+  Filter a real vector of based on a boolean mask
+
+missing (required, no default):
+  --param nout=VALUE (Integer)
+
+parameters:
+  nin : Integer (required)
+      Size of input vector
+      range: nin >= 0; nin <= 1048576
+      elements: msk_<i> has <i> from 1 to nin
+  nout : Integer (required)
+      Size of output vector
+      range: nout >= 0; nout <= 1048576; the number of true msk_<i> == nout
+  msk_<i> : Boolean = true
+      Array mask
+      range: the number of true msk_<i> == nout
+      elements: msk_<i> has <i> from 1 to nin
+
+inputs:
+  (not known until the missing values are given)
+
+outputs:
+  (not known until the missing values are given)
+
+notes:
+  pitfall (msk): Omitted mask entries count as true. For three inputs and two outputs, no mask keeps too many and two false entries keep too few. Both shapes are refused. Setting only msk_2 = false keeps the first and third values.
+
+links:
+  source at the pinned Buildings commit: https://github.com/lbl-srg/modelica-buildings/blob/a131864e4c4df22ebcd52bb8da439de0087ac365/Buildings/Controls/OBC/CDL/Routing/RealVectorFilter.mo
+  help in the latest Buildings release (may drift from the pin): https://simulationresearch.lbl.gov/modelica/releases/latest/help/Buildings_Controls_OBC_CDL_Routing.html#Buildings.Controls.OBC.CDL.Routing.RealVectorFilter
+--- stderr
