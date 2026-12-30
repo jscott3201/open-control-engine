@@ -7,16 +7,17 @@ without the CXF importer, the expression evaluator or the validator. It is the s
 [state continuation and portability](state-compatibility.md): a snapshot carries *state* for an
 executable both sides already loaded; a blob carries the *executable* and no state.
 
-The byte layout, the reasoning behind each choice and the rejected alternatives are in the
-[design note](design/compiled-schedule-blob.md) (GitHub #396). This page is the contract a host
-relies on (GitHub #400).
+This page is the contract a host relies on. The bytes follow
+[the rule for all stored bytes](host-responsibilities.md#stored-bytes-are-opaque): to see what a blob
+holds, [inspect it](#inspecting-a-blob) and never parse it. The reasoning behind the format is in the
+[design note](design/compiled-schedule-blob.md).
 
 ## Producing and decoding a blob
 
 ```rust,ignore
 // Host (std): load CXF, then encode the executable.
 let mut engine = oce_api::Engine::new();
-engine.load_cxf(&cxf_bytes)?;
+let (report, _) = engine.load_cxf(&cxf_bytes)?; // read `report.warnings`
 let blob = engine.compile_blob()?;          // CompiledBlob { bytes, content_id }
 
 // Target (no_std + alloc, same engine version): decode into a runnable executable.

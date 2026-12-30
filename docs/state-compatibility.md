@@ -186,6 +186,10 @@ restore incompatibility/state diagnostics is bounded. Do not match error prose t
 
 ## Wire revision and integrity
 
+Snapshots and exported manifests follow
+[the rule for all stored bytes](host-responsibilities.md#stored-bytes-are-opaque): the layout below
+shows what the decoder checks and refuses, and it is not an interface.
+
 The wire is **format revision 1 / execution-state ABI revision 1**, on fixed **HostTick v1**. Both
 numbers stay 1 until 1.0.0 (issue #509): a change to the layout is made in place and the vectors
 are re-blessed, with no fallback, conversion or decoder that reads two layouts. Any

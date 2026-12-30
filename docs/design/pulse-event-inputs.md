@@ -320,9 +320,10 @@ by section 1.4's formula and stores `w(k)`. A cone of levels alone is today's ru
   parameter value (a constant is an opaque level leaf, never folded; `SampleTrigger.period`
   changes when it pulses, not what it is; conditional instances are pruned at load;
   `PIDWithReset.controllerType` is already guarded).
-- *Host obligation.* At most one instant per frame interval: for `SampleTrigger`, frame step ≤
-  `period` (today it is `period / 2`). For `Change`, at most one change of its input per frame
-  interval, which is what frame sampling sees anyway.
+- *Host obligation.* At most one instant per frame interval: for `SampleTrigger`, at most one
+  reached index, which a frame step equal to `period` alone does not guarantee. For `Change`, at most
+  one change of its input per frame interval, which is what frame sampling sees anyway. The rule for
+  hosts is ["What a host must keep"](../execution-profile.md#pulses-on-an-event-input).
 - *Cost and hostile input.* Load: one syntactic pass over the Boolean nets, linear in the model,
   with an explicit stack instead of recursion, so a long `Not` chain cannot overflow it under
   `no_std`. Per frame: `w` and `s` for each net in a cone that reaches an event input, evaluated

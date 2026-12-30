@@ -226,7 +226,7 @@ merge") made that the interval between merges.
 | on manual dispatch | yes, on the dispatched ref | yes, on the dispatched ref |
 | on a `development` → `main` release PR | no | yes |
 | on a push to `main` | no | yes |
-| jobs | `std build and nextest (Windows x86_64, debug)`, `Merge gate OK` | that cell, the four determinism cells and `determinism cross-cell comparison` (two legs), the workspace suite in debug codegen in three slices (`test-suite`, three legs), `gate (full)` (which runs the workspace suite in release codegen and the doctests), cargo-deny with advisories, fmt, file-size cap, no-secret scan, the database-free check, the golden-gen firewall, clippy, build, rustdoc, cargo-machete, the gate fixtures, `CI OK` |
+| jobs | `std build and nextest (Windows x86_64, debug)`, `Merge gate OK` | that cell, the four determinism cells and `determinism cross-cell comparison` (two legs), the workspace suite in debug codegen in three slices (`test-suite`, three legs), `gate (full)` (which runs the workspace suite in release codegen and the doctests), cargo-deny with advisories, fmt, file-size cap, no-secret scan, the database-free check, the golden-gen firewall, clippy, build, rustdoc, cargo-machete, the gate fixtures, the [library canary](#library-canary) (`library-canary`, on schedule and dispatch only), `CI OK` |
 | required status | no | `CI OK`, on `main` |
 
 `check-workflow-gates.sh` pins that table: each workflow's events and branch filters exactly, each
@@ -281,10 +281,10 @@ fails the comparison instead of passing it. `check-workflow-gates.sh` pins the t
 checkout refs and both concurrency lines of both files.
 
 **How a skip passes `CI OK`.** Each lane-filtered job has exactly one job-level `if:`,
-`needs.changes.outputs.<lane> == 'true'` with lane `core`, `leverage`, `readme` or `preview` (a job filtered on
+`needs.changes.outputs.<lane> == 'true'` with lane `core`, `leverage`, `cadence`, `readme` or `preview` (a job filtered on
 `gate_scripts` or `docs_only` fails the checker, and `ci_ok.py` refuses a lane map that names
 either), and `CI OK` (`scripts/ci/ci_ok.py`) accepts its
-`skipped` result only when that output was `false`. `core` implies the other three, and `ci_ok.py`
+`skipped` result only when that output was `false`. `core` implies `leverage`, `cadence` and `readme`, and `ci_ok.py`
 refuses a classification that says otherwise. A pull request that adds a lane cannot show its own
 filter working, because it changes CI files and so runs every lane; `test_ci_ok.py` therefore
 composes the real classifier with the workflow's own lane map and checks, for a README-only, a

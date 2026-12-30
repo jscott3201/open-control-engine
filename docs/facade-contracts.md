@@ -102,12 +102,13 @@ by hand.
   [order](cxf-composite-subset.md#ordering-and-identity-contract), JSON spelling and instance
   namespace, and moves with any parameter bit, name, wiring, class or boundary I/O definition.
   `ExportReport::complete` separately says whether an export is partial; the report carries no id.
-  `Engine::canonical_content_bytes` returns the `OCECANON` bytes the id hashes, versioned with the
-  id text (`canon1`) and intended for recomputing the SHA-256 or diagnostics; no decoder is provided
-  or promised. A minting failure is `OcError::ContentId` with a `ContentIdError` (`UnnamedBlock`,
-  `UnregisteredClass`, `UnknownEnumClass`, `MalformedModel`, `TooLarge`), reachable only from a
-  hand-built model. A load refuses a model with no id with that same error, and one no durable
-  snapshot can be taken of with `OcError::State` (`IneligibleModel`) (issue #817), so every
+  `Engine::canonical_content_bytes` returns the bytes the id hashes, for recomputing the SHA-256 or
+  for diagnostics; no decoder is provided or promised.
+  [Stored bytes are opaque](host-responsibilities.md#stored-bytes-are-opaque) has the rule for these
+  bytes and for comparing ids. A minting failure is `OcError::ContentId` with a `ContentIdError`
+  (`UnnamedBlock`, `UnregisteredClass`, `UnknownEnumClass`, `MalformedModel`, `TooLarge`), reachable
+  only from a hand-built model. A load refuses a model with no id with that same error, and one no
+  durable snapshot can be taken of with `OcError::State` (`IneligibleModel`) (issue #817), so every
   loaded model has an id and a snapshot; no public load path builds a hand-built model.
 - **Compatibility descriptor** versions the closed public-fact receipt itself.
   An equal descriptor is not a generation fence. Equality does not establish executable identity,
