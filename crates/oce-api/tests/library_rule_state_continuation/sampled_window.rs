@@ -117,6 +117,7 @@ pub(super) fn late_start() -> Run {
     let mut all = scenarios(&AHU_0004);
     let at = all.iter().position(|s| s.name == "eight_per_hour_trips");
     let late = Scenario {
+        name: "eight_per_hour_trips, on a late clock".to_owned(),
         start: LATE_START,
         expect: Vec::new(),
         ..all.swap_remove(at.unwrap())

@@ -67,6 +67,7 @@ fn eight_changes_from(start: f64) -> Scenario {
     let mut all = schedules();
     let at = all.iter().position(|s| s.name == "eight_per_hour_trips");
     Scenario {
+        name: format!("eight_per_hour_trips, from {start} s"),
         start,
         ..all.swap_remove(at.unwrap())
     }
