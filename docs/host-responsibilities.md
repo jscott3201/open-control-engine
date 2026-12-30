@@ -1224,9 +1224,12 @@ for finding in error.all_diagnostics() {
 error of these crates, so the log would say the same thing two or three times. What the message of an
 `OcError` can leave out is in the error itself: the findings (`Validate` gives only their number)
 and, for `ParamsRefused`, the causes after the first, which `refusals()` lists; `omitted()` counts
-those that no longer fitted. `load_cxf_with_receipt` returns an `OperationFailure`: there the
-findings are in `error.error().all_diagnostics()`. `oce_verify::VerifyError` keeps only the codes of
-the findings that refused a load.
+those that no longer fitted. `oce_verify::VerifyError` keeps only the codes of the findings that
+refused a load.
+
+`load_cxf_with_receipt` returns an `OperationFailure`. There, log `error.diagnostics().records()`, each
+with its `key().code()` and `message()`. Do not use `error.error().all_diagnostics()` for this: it
+leaves out the findings about a loop of blocks, such as `algebraic-loop`.
 
 ### From 0.14 to 0.15
 
