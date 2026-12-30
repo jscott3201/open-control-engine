@@ -61,9 +61,9 @@ for reproducing a red release cell locally. Four rules go with the table:
 - `full` is owed only by the last row. It is also what CI executes nightly.
 - A change to `release-gate.yml`, or to anything else only `full` or the nightly run executes,
   also dispatches the workflow on its branch (`gh workflow run release-gate.yml --ref <branch>`)
-  and waits for a green run before merging. That run posts a `CI OK` of its own on the head,
-  without the strict-bit matrix; read `CI OK` for the merge from the `pr-gate` run on the head
-  SHA (`gh pr checks <N>` names the workflow of each check). Named, so that "anything else" is not left to the reader:
+  and waits for a green run before merging. The pull request does not list the
+  checks of a dispatched run, so read its `Release OK` in the run; the merge still needs `CI OK`, from
+  the `pr-gate` run of the pull request (`gh pr checks <N>`). Named, so that "anything else" is not left to the reader:
   `qemu.yml` and `scripts/ci/emulate-firmware.sh` run only nightly, in a workflow of their own,
   so a change to them runs `bash .agents/gate.sh qemu` or dispatches `qemu.yml`. `merge-gate.yml`
   can be dispatched but need not run before the merge: its one job is byte-identical to the
@@ -90,7 +90,7 @@ The per-PR gate runs once per change, on the PR: `pr-gate.yml` has no `push` tri
 merge commit instead (issues #502, #545 and #556), beside the path-filtered `docs-pages.yml`. That
 run holds the one job no pull request runs and a merge should not wait a night for: the Windows
 cell. (From issue #545 to issue #556 it also ran the four determinism cells and their fan-in;
-those are per-PR jobs again.) Its aggregate is `Merge gate OK`, deliberately not `CI OK`,
+those are per-PR jobs again.) Its aggregate is `Merge gate OK`, deliberately neither `CI OK` nor `Release OK`,
 and it is not a required status — the commit has landed — so after merging a change that runs the
 determinism lane, watch it: a red run is fixed forward or reverted before the next
 determinism-lane merge. Pushes queue: a run in progress finishes and only the newest waiting run
@@ -99,7 +99,7 @@ is kept, so an older waiting run shows as cancelled.
 On schedule and dispatch, `release-gate.yml` also runs the [library canary](../docs/ci-and-the-gate.md#library-canary)
 against the library's development tip. Only scheduled runs and dispatches on `development`
 update the `library-drift` issue; other dispatches log the result. A broken check
-fails `CI OK`. Only release PRs and pushes skip that job.
+fails `Release OK`. Only release PRs and pushes skip that job.
 
 The heavy set runs nightly, not per merge (issue #545): `release-gate.yml` runs the workspace
 suite in debug codegen (three nextest slices, one `test-suite` job each) and in release codegen,
@@ -830,8 +830,8 @@ cargo nextest run -p oce-graph -p oce-validate -p oce-model -p oce-cxf -p oce-st
 ```
 
 The nested gate modes mirror the `docs` job's source, staging, authority and link checks.
-The section compares the chapters with their Markdown. Until the site replaces the mdBook, release
-PRs, main pushes and main dispatches also render and check the book under `CI OK` (`docs-book`). The
+The section compares the chapters with their Markdown. Until the site replaces the mdBook, every
+run of `release-gate.yml` also renders and checks the book under `Release OK` (`docs-book`). The
 path-filtered `docs-pages.yml` independently verifies the book before publishing from `main`.
 See [CI and the gate](../docs/ci-and-the-gate.md#what-runs-when).
 
@@ -955,7 +955,8 @@ Two things make this safe to do and easy to get wrong:
 ## Branches
 
 Base branch is `development`. Branch protection on GitHub blocks direct pushes to it, requires
-a pull request, requires the `CI OK` status from `pr-gate.yml`, and requires the branch to be up to
+a pull request, requires the `CI OK` status from `pr-gate.yml` (`main` requires `Release OK` from
+`release-gate.yml`), and requires the branch to be up to
 date with `development` before merging; everything lands by squash-merge through a GitHub PR. A PR
 that falls behind is updated and its gate re-runs, because that run is the only one the change
 gets. An update that merges or rebases cleanly needs that CI run and no local one; one with

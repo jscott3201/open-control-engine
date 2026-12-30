@@ -17,7 +17,7 @@
 # modes, the release steps and the cross-codegen as well as the cross-architecture comparisons, and
 # must run the same steps as each other; only the debug cells of pr-gate.yml may save the shared
 # rust-cache entry. Two workflows run outside a pull request (issue #545): merge-gate.yml, on every
-# push to `development`, must hold exactly the Windows cell under an aggregate that is not `CI OK`,
+# push to `development`, must hold exactly the Windows cell under an aggregate of its own name,
 # with a pinned checkout ref and a concurrency group that never cancels a run in progress, and
 # release-gate.yml, nightly, on dispatch, on release PRs and on pushes to `main`, must hold exactly
 # the heavy job set. The controls fail when a release cell or a comparison leaves pr-gate.yml,
@@ -495,7 +495,7 @@ jobs:
       section: engine
       ref: ${{ github.event_name == 'schedule' && 'development' || (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.sha || github.ref }}
   docs-book:
-    name: published book renders (release PRs and main)
+    name: published book renders
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -503,7 +503,7 @@ jobs:
         with:
           ref: ${{ env.CHECKOUT_REF }}
           persist-credentials: false
-      - run: bash scripts/docs/release-book.sh promotion
+      - run: bash scripts/docs/release-book.sh release
   test-suite:
     timeout-minutes: 60
     strategy:
@@ -732,8 +732,8 @@ jobs:
           cargo nextest run --workspace --locked --profile ci-windows --no-tests=fail
           -E 'not (binary_id(oce-conformance::strict_bits) | binary_id(oce-conformance::per_block_reals_transcendental) | binary_id(oce-conformance::per_block_reals_sources_transcendental) | binary_id(oce-conformance::per_block_psychrometrics) | binary_id(oce-conformance::per_block_utilities))'
       - run: test -s target/nextest/ci-windows/junit.xml
-  ci-ok:
-    name: CI OK
+  release-ok:
+    name: Release OK
     if: always()
     needs: [test-suite, default-no-db, unused-deps, gate-fixtures, golden-gen-firewall, fmt, file-size-cap, no-secret-scan, clippy, build, rustdoc, deny, gate, library-canary, docs-section, docs-book, determinism-matrix, determinism-compare, std-build-windows]
     steps:
@@ -779,7 +779,7 @@ env:
   CARGO_PROFILE_TEST_DEBUG: "0"
 jobs:
 EOF
-    awk '/^  std-build-windows:$/ { copy = 1 } /^  ci-ok:$/ { copy = 0 } copy' "$dir/release-gate.yml"
+    awk '/^  std-build-windows:$/ { copy = 1 } /^  release-ok:$/ { copy = 0 } copy' "$dir/release-gate.yml"
     cat <<'EOF'
   merge-gate-ok:
     name: Merge gate OK
@@ -1983,8 +1983,97 @@ release_gate_job_only_on_schedule() {
 }
 
 release_gate_aggregate_renamed() {
-  edit_release_gate "$1" 's/^    name: CI OK$/    name: Release gate OK/'
+  edit_release_gate "$1" 's/^    name: Release OK$/    name: Release gate OK/'
 }
+
+# Each aggregate name stands on one job of all the workflows (issue #1472): a required status matches
+# by name, and a quicker job of that name would report before the aggregate does.
+release_gate_aggregate_named_ci_ok() {
+  edit_release_gate "$1" 's/^    name: Release OK$/    name: CI OK/'
+}
+
+release_gate_job_named_ci_ok() {
+  edit_release_gate "$1" "s/^    name: published book renders\$/    name: 'CI OK'/"
+}
+
+release_gate_job_named_merge_gate_ok() {
+  edit_release_gate "$1" 's/^    name: published book renders$/    name: Merge gate OK/'
+}
+
+pr_gate_aggregate_named_release_ok() {
+  edit_pr_gate "$1" 's/^    name: CI OK$/    name: Release OK/'
+}
+
+pr_gate_job_named_release_ok() {
+  edit_pr_gate "$1" 's/^  fmt:$/&\n    name: Release OK/'
+}
+
+# `name_a_job NAME DIR` gives pr-gate.yml's `fmt` job that whole `name:` value.
+name_a_job() {
+  awk -v value="$1" '{ print } /^  fmt:$/ { print "    name: " value }' "$2/pr-gate.yml" > "$2/pr-gate.yml.tmp"
+  mv "$2/pr-gate.yml.tmp" "$2/pr-gate.yml"
+}
+second_ci_ok() { name_a_job 'CI OK' "$1"; }
+second_ci_ok_in_lower_case() { name_a_job '"ci  ok"  # a comment' "$1"; }
+second_merge_gate_ok() {
+  edit_merge_gate "$1" 's/^  std-build-windows:$/&\n    name: Merge gate OK/'
+}
+second_release_ok() {
+  edit_release_gate "$1" 's/^    name: published book renders$/    name: Release OK/'
+}
+name_by_expression() { name_a_job "\${{ 'CI OK' }}" "$1"; }
+name_by_quoted_expression() { name_a_job "\"\${{ 'Release OK' }}\"" "$1"; }
+name_by_opaque_expression() { name_a_job '${{ matrix.title }}' "$1"; }
+name_ends_in_an_expression() { name_a_job "Release \${{ 'OK' }}" "$1"; }
+name_with_a_harmless_expression() { name_a_job "fmt (\${{ matrix.arch }})" "$1"; }
+name_in_a_block_scalar() { name_a_job $'>-\n      CI OK' "$1"; }
+name_on_the_next_line() { name_a_job $'\n      CI OK' "$1"; }
+name_continued() { name_a_job $'CI\n      OK' "$1"; }
+name_with_an_escape() { name_a_job '"CI\\x20OK"' "$1"; }
+name_with_an_anchor() { name_a_job '&title CI OK' "$1"; }
+name_under_a_quoted_key() { edit_pr_gate "$1" 's/^  fmt:$/&\n    "name": CI OK/'; }
+name_in_a_flow_mapping() {
+  edit_pr_gate "$1" 's/^  fmt:$/  quick: {name: CI OK, runs-on: ubuntu-latest}\n&/'
+}
+name_at_another_indentation() {
+  edit_pr_gate "$1" 's/^  fmt:$/  quick:\n      name: CI OK\n&/'
+}
+pages_job_named_release_ok() { edit_pages "$1" 's/^  source:$/&\n    name: Release OK/'; }
+advisories_job_named_merge_gate_ok() {
+  sed "s/^jobs:\$/&\n  quick:\n    name: 'Merge gate OK'/" "$1/advisories.yml" > "$1/advisories.yml.tmp"
+  mv "$1/advisories.yml.tmp" "$1/advisories.yml"
+}
+new_workflow_named_release_ok() {
+  printf '%s\n' 'on: push' 'jobs:' '  quick:' '    name: Release OK' '    runs-on: ubuntu-latest' > "$1/quick.yaml"
+}
+# GitHub reads a `jobs:` block at any indentation. The scan reads one form, and refuses the others.
+new_workflow_with_deeper_jobs() {
+  printf '%s\n' 'on: push' 'jobs:' "$2quick:" "$2$2name: Release OK" "$2$2runs-on: ubuntu-latest" > "$1/quick.yml"
+}
+new_workflow_with_jobs_after_four_spaces() { new_workflow_with_deeper_jobs "$1" '    '; }
+new_workflow_with_jobs_after_six_spaces() { new_workflow_with_deeper_jobs "$1" '      '; }
+advisories_jobs_moved_right() {
+  awk '/^jobs:$/ { print; print "    quick:"; print "        name: CI OK"; inside = 1; next }
+       inside && /^[^ ]/ { inside = 0 }
+       { print (inside && $0 != "" ? "  " : "") $0 }' "$1/advisories.yml" > "$1/advisories.yml.tmp"
+  mv "$1/advisories.yml.tmp" "$1/advisories.yml"
+}
+new_workflow_with_unreadable_jobs() {
+  printf '%s\n' 'on: push' '"jobs":' '  quick:' '    name: Release OK' > "$1/quick.yml"
+}
+
+# GitHub reports a skipped job as success, so an aggregate's condition is `always()` alone.
+aggregate_condition() {
+  sed "/^  $2:\$/,\$ s/^    if: always()\$/$3/" "$1" > "$1.tmp"
+  mv "$1.tmp" "$1"
+}
+ci_ok_always_and_more() { aggregate_condition "$1/pr-gate.yml" ci-ok "    if: always() \&\& github.event_name == 'push'"; }
+merge_gate_ok_always_and_more() { aggregate_condition "$1/merge-gate.yml" merge-gate-ok '    if: always() \&\& false'; }
+release_ok_always_and_more() { aggregate_condition "$1/release-gate.yml" release-ok "    if: always() \&\& github.event_name != 'pull_request'"; }
+release_ok_always_continued() { aggregate_condition "$1/release-gate.yml" release-ok '    if: always()\n      \&\& false'; }
+release_ok_in_a_matrix() { aggregate_condition "$1/release-gate.yml" release-ok '    if: always()\n    strategy:\n      matrix:\n        attempt: [1, 2]'; }
+ci_ok_in_a_matrix() { aggregate_condition "$1/pr-gate.yml" ci-ok '    if: always()\n    strategy:\n      matrix:\n        attempt: [1, 2]'; }
+release_ok_always_on_a_step() { aggregate_condition "$1/release-gate.yml" release-ok "    if: github.event_name == 'push'\n    env:\n      if: always()"; }
 
 # The events and branches of the two workflows that run after a merge (issue #545).
 release_gate_without_the_release_pr() {
@@ -2008,7 +2097,7 @@ release_gate_dispatch_checks_out_development() {
 }
 
 # merge-gate.yml (issues #545 and #556): the post-merge set is the Windows cell alone; it must run
-# on every push to `development`, on the commit the event names, and never pose as `CI OK`.
+# on every push to `development`, on the commit the event names, and never pose as `CI OK` or `Release OK`.
 merge_gate_missing() {
   rm -f "$1/merge-gate.yml"
 }
@@ -2143,6 +2232,14 @@ merge_gate_aggregate_named_ci_ok() {
 
 merge_gate_cell_named_ci_ok() {
   edit_merge_gate "$1" 's/^  std-build-windows:$/  std-build-windows:\n    name: "CI OK"/'
+}
+
+merge_gate_aggregate_named_release_ok() {
+  edit_merge_gate "$1" 's/^    name: Merge gate OK$/    name: Release OK/'
+}
+
+merge_gate_cell_named_release_ok() {
+  edit_merge_gate "$1" 's/^  std-build-windows:$/  std-build-windows:\n    name: "Release OK"/'
 }
 
 merge_gate_conditional_aggregate() {
@@ -2559,7 +2656,7 @@ omit_ci_ok_need() {
 }
 
 omit_release_ci_ok_need() {
-  edit_release_gate "$1" '/^  ci-ok:$/,$ s/^    needs: \[test-suite, default-no-db, /    needs: [test-suite, /'
+  edit_release_gate "$1" '/^  release-ok:$/,$ s/^    needs: \[test-suite, default-no-db, /    needs: [test-suite, /'
 }
 
 restore_development_push_trigger() {
@@ -2989,8 +3086,15 @@ remove_mdbook_cache() {
   mv "$dir/docs-pages.yml.tmp" "$dir/docs-pages.yml"
 }
 
-remove_book_promotion() { edit_release_gate "$1" '/release-book.sh promotion/d'; }
-remove_docs_book() { edit_release_gate "$1" -e '/^  docs-book:$/,/promotion$/d' -e 's/ docs-book,//'; }
+remove_book_render() { edit_release_gate "$1" '/release-book.sh release/d'; }
+remove_docs_book() { edit_release_gate "$1" -e '/^  docs-book:$/,/release-book.sh release$/d' -e 's/ docs-book,//'; }
+# The nightly run and a dispatch on a branch render the book too (issue #1472).
+book_job_skipped_at_night() {
+  edit_release_gate "$1" "s/^  docs-book:\$/&\n    if: github.event_name != 'schedule'/"
+}
+book_step_skipped_at_night() {
+  edit_release_gate "$1" 's/^      - run: bash scripts\/docs\/release-book.sh release$/      - run: test "$GITHUB_EVENT_NAME" = schedule || bash scripts\/docs\/release-book.sh release/'
+}
 remove_staged_authority() { edit_pr_gate "$1" '/test_authority_literals.py --staged/d'; }
 render_development() { edit_pr_gate "$1" 's/--staged/--staged\n      - run: bash scripts\/docs\/release-book.sh local/'; }
 edit_pages() {
@@ -3194,7 +3298,7 @@ windows_out_of_release_ci_ok() {
 
 windows_cell_removed() {
   edit_release_gate "$1" \
-    -e '/^  std-build-windows:$/,/^  ci-ok:$/ { /^  ci-ok:$/!d; }' \
+    -e '/^  std-build-windows:$/,/^  release-ok:$/ { /^  release-ok:$/!d; }' \
     -e 's/, determinism-compare, std-build-windows\]$/, determinism-compare]/'
 }
 
@@ -3204,7 +3308,7 @@ release_full_suite_debug_run_dropped() {
 }
 
 # The debug workspace suite in three slices, one per test-suite cell (issue #1147). A slice runs
-# only its own tests, and CI OK reads one result for the whole matrix, so each of these drops part
+# only its own tests, and Release OK reads one result for the whole matrix, so each of these drops part
 # of the suite while every remaining cell stays green.
 release_gate_slice_dropped() {
   edit_release_gate "$1" 's/^        slice: \[1, 2, 3\]$/        slice: [1, 2]/'
@@ -3273,7 +3377,8 @@ release_gate_slice_cell_timeout_raised() {
 
 # The delegation variable counted in a workflow of either extension GitHub runs.
 delegation_set_in_a_yaml_workflow() {
-  printf '%s\n' 'on: workflow_dispatch' 'env:' '  OCE_GATE_DELEGATE_TO: release-gate.yml' > "$1/other.yaml"
+  printf '%s\n' 'on: workflow_dispatch' 'env:' '  OCE_GATE_DELEGATE_TO: release-gate.yml' \
+    'jobs:' '  other:' '    runs-on: ubuntu-latest' > "$1/other.yaml"
 }
 
 # The steps the gate job leaves to the workflow's other jobs (issue #1147): the gate script names
@@ -4028,9 +4133,80 @@ run_case release-gate-without-the-fixtures fail release_gate_without_the_fixture
 run_case release-gate-deny-without-advisories fail release_gate_deny_without_advisories \
   "release gate sweeps advisories with bans, licenses and sources"
 run_case release-gate-job-only-on-schedule fail release_gate_job_only_on_schedule \
-  "release-gate.yml gating job has a job-level if: that CI OK would read as failure: gate"
+  "release-gate.yml gating job has a job-level if: that Release OK would read as failure: gate"
 run_case release-gate-aggregate-renamed fail release_gate_aggregate_renamed \
-  "release gate aggregate is the CI OK status branch protection on main requires"
+  "release-gate.yml job release-ok: the aggregate is not named Release OK"
+run_case release-gate-aggregate-named-ci-ok fail release_gate_aggregate_named_ci_ok \
+  "release-gate.yml job release-ok: the aggregate is not named Release OK"
+run_case release-gate-job-named-ci-ok fail release_gate_job_named_ci_ok \
+  "release-gate.yml job docs-book: a job named CI OK; only the aggregate of its workflow may have that name"
+run_case release-gate-job-named-merge-gate-ok fail release_gate_job_named_merge_gate_ok \
+  "release-gate.yml job docs-book: a job named Merge gate OK;"
+run_case pr-gate-aggregate-named-release-ok fail pr_gate_aggregate_named_release_ok \
+  "pr-gate.yml job ci-ok: the aggregate is not named CI OK"
+run_case pr-gate-job-named-release-ok fail pr_gate_job_named_release_ok \
+  "pr-gate.yml job fmt: a job named Release OK;"
+run_case second-ci-ok fail second_ci_ok \
+  "pr-gate.yml job fmt: a job named CI OK;"
+run_case second-ci-ok-in-lower-case fail second_ci_ok_in_lower_case \
+  "pr-gate.yml job fmt: a job named CI OK;"
+run_case second-merge-gate-ok fail second_merge_gate_ok \
+  "merge-gate.yml job std-build-windows: a job named Merge gate OK;"
+run_case second-release-ok fail second_release_ok \
+  "release-gate.yml job docs-book: a job named Release OK;"
+run_case name-by-expression fail name_by_expression \
+  "pr-gate.yml job fmt: a job named CI OK;"
+run_case name-by-quoted-expression fail name_by_quoted_expression \
+  "pr-gate.yml job fmt: a job named Release OK;"
+run_case name-by-opaque-expression fail name_by_opaque_expression \
+  "pr-gate.yml job fmt: an expression could name this job CI OK:"
+run_case name-ends-in-an-expression fail name_ends_in_an_expression \
+  "pr-gate.yml job fmt: an expression could name this job Release OK:"
+run_case name-in-a-block-scalar fail name_in_a_block_scalar \
+  "pr-gate.yml job fmt: a job is written so that its name cannot be read"
+run_case name-on-the-next-line fail name_on_the_next_line \
+  "pr-gate.yml job fmt: a job is written so that its name cannot be read"
+run_case name-continued fail name_continued \
+  "pr-gate.yml job fmt: a job is written so that its name cannot be read"
+run_case name-with-an-escape fail name_with_an_escape \
+  "pr-gate.yml job fmt: a job is written so that its name cannot be read"
+run_case name-with-an-anchor fail name_with_an_anchor \
+  "pr-gate.yml job fmt: a job is written so that its name cannot be read"
+run_case name-under-a-quoted-key fail name_under_a_quoted_key \
+  "pr-gate.yml job fmt: a job is written so that its name cannot be read"
+run_case name-at-another-indentation fail name_at_another_indentation \
+  "pr-gate.yml job quick: a job is written so that its name cannot be read"
+run_case name-in-a-flow-mapping fail name_in_a_flow_mapping \
+  "a job is written so that its name cannot be read:   quick: {name: CI OK"
+run_case pages-job-named-release-ok fail pages_job_named_release_ok \
+  "docs-pages.yml job source: a job named Release OK;"
+run_case advisories-job-named-merge-gate-ok fail advisories_job_named_merge_gate_ok \
+  "advisories.yml job quick: a job named Merge gate OK;"
+run_case new-workflow-named-release-ok fail new_workflow_named_release_ok \
+  "quick.yaml job quick: a job named Release OK;"
+run_case new-workflow-with-unreadable-jobs fail new_workflow_with_unreadable_jobs \
+  "quick.yml no readable jobs: block"
+run_case new-workflow-with-jobs-after-four-spaces fail new_workflow_with_jobs_after_four_spaces \
+  "quick.yml a job is written so that its name cannot be read:     quick:"
+run_case new-workflow-with-jobs-after-six-spaces fail new_workflow_with_jobs_after_six_spaces \
+  "quick.yml a job is written so that its name cannot be read:       quick:"
+run_case advisories-jobs-moved-right fail advisories_jobs_moved_right \
+  "advisories.yml a job is written so that its name cannot be read:     quick:"
+run_case release-ok-in-a-matrix fail release_ok_in_a_matrix \
+  "release-gate.yml Release OK aggregate has a strategy"
+run_case ci-ok-in-a-matrix fail ci_ok_in_a_matrix \
+  "pr-gate.yml CI OK aggregate has a strategy"
+run_case ci-ok-always-and-more fail ci_ok_always_and_more \
+  "pr-gate.yml CI OK aggregate must report on every run"
+run_case merge-gate-ok-always-and-more fail merge_gate_ok_always_and_more \
+  "merge-gate.yml Merge gate OK aggregate must report on every run"
+run_case release-ok-always-and-more fail release_ok_always_and_more \
+  "release-gate.yml Release OK aggregate must report on every run"
+run_case release-ok-always-continued fail release_ok_always_continued \
+  "release-gate.yml Release OK aggregate must report on every run"
+run_case release-ok-always-on-a-step fail release_ok_always_on_a_step \
+  "release-gate.yml Release OK aggregate must report on every run"
+run_case name-with-a-harmless-expression pass name_with_a_harmless_expression
 run_case release-gate-without-the-release-pr fail release_gate_without_the_release_pr \
   "release-gate.yml does not run on exactly the events: pull_request push schedule workflow_dispatch"
 run_case release-gate-on-pull-requests-into-development fail release_gate_on_pull_requests_into_development \
@@ -4064,11 +4240,15 @@ run_case merge-gate-windows-on-linux-runner fail merge_gate_windows_on_linux_run
 run_case merge-gate-with-a-heavy-job fail merge_gate_with_a_heavy_job \
   "merge-gate.yml does not hold exactly its pinned job set"
 run_case merge-gate-aggregate-named-ci-ok fail merge_gate_aggregate_named_ci_ok \
-  "the merge-gate aggregate is named Merge gate OK"
+  "merge-gate.yml job merge-gate-ok: the aggregate is not named Merge gate OK"
+run_case merge-gate-aggregate-named-release-ok fail merge_gate_aggregate_named_release_ok \
+  "merge-gate.yml job merge-gate-ok: the aggregate is not named Merge gate OK"
 run_case merge-gate-cell-named-ci-ok fail merge_gate_cell_named_ci_ok \
-  "merge-gate.yml contains a refused gate pattern: a job named CI OK"
+  "merge-gate.yml job std-build-windows: a job named CI OK;"
+run_case merge-gate-cell-named-release-ok fail merge_gate_cell_named_release_ok \
+  "merge-gate.yml job std-build-windows: a job named Release OK;"
 run_case merge-gate-conditional-aggregate fail merge_gate_conditional_aggregate \
-  "the merge-gate aggregate reports on every run"
+  "merge-gate.yml Merge gate OK aggregate must report on every run"
 run_case merge-gate-blind-aggregate fail merge_gate_blind_aggregate \
   "the merge-gate aggregate inspects every needed result"
 run_case merge-gate-conditional-cell fail merge_gate_conditional_cell \
@@ -4088,7 +4268,7 @@ run_case release-gate-cell-step-differs fail release_gate_cell_step_differs \
 run_case seeded-advisory-ignore fail seed_advisory_ignore \
   "empty advisory ignore list"
 run_case garbled-workflow fail garble_release_workflow \
-  "release-gate.yml does not run on exactly the events: pull_request push schedule workflow_dispatch"
+  "release-gate.yml no readable jobs: block"
 run_case missing-stale-status-gate fail remove_stale_status_gate \
   "run stale crate-status fixture tests"
 run_case empty-bans-deny fail empty_bans_deny \
@@ -4177,7 +4357,7 @@ run_case release-gate-cell-report-unchecked fail drop_release_gate_cell_report_r
 run_case release-gate-detached-determinism-fan-in fail detach_release_gate_fan_in \
   "release-gate.yml job determinism-compare does not need determinism-matrix"
 run_case release-gate-fan-in-out-of-ci-ok fail release_gate_fan_in_out_of_ci_ok \
-  "release-gate.yml CI OK needs does not match the workflow's jobs"
+  "release-gate.yml Release OK needs does not match the workflow's jobs"
 run_case cross-codegen-state-comparison-dropped fail drop_cross_codegen_state_comparison \
   "release-gate.yml job determinism-compare is missing required gate pattern: compare aarch64 target-bound state bytes across codegen profiles"
 run_case cross-codegen-blob-comparison-dropped fail drop_cross_codegen_blob_comparison \
@@ -4227,17 +4407,17 @@ run_case missing-receipt-candidate fail drop_receipt_candidate_requirement \
 run_case missing-release-state-vector fail remove_release_state_vector \
   "release-gate.yml job determinism-matrix is missing required gate pattern: emit the release portable state vector in every determinism cell"
 run_case conditional-ci-ok fail conditional_ci_ok \
-  "CI OK aggregate reports on every run"
+  "pr-gate.yml CI OK aggregate must report on every run"
 run_case blind-release-ci-ok fail blind_release_ci_ok \
-  "release gate CI OK aggregate inspects every needed result"
+  "Release OK aggregate inspects every needed result"
 run_case omitted-ci-ok-need fail omit_ci_ok_need \
   "pr-gate.yml CI OK needs does not match the workflow's jobs"
 run_case omitted-release-ci-ok-need fail omit_release_ci_ok_need \
-  "release-gate.yml CI OK needs does not match the workflow's jobs"
+  "release-gate.yml Release OK needs does not match the workflow's jobs"
 run_case conditional-gating-job fail conditional_gating_job \
   "pr-gate.yml job gate-fixtures has a job-level if: that is not a lane filter"
 run_case conditional-release-job fail conditional_release_job \
-  "release-gate.yml gating job has a job-level if: that CI OK would read as failure: unused-deps"
+  "release-gate.yml gating job has a job-level if: that Release OK would read as failure: unused-deps"
 run_case deleted-ci-ok-result-check fail delete_ci_ok_result_check \
   "CI OK runs the lane-aware result check"
 run_case success-only-result-check fail restore_success_only_result_check \
@@ -4284,7 +4464,7 @@ run_case section-at-the-pin fail section_at_the_pin "must run the pinned docs-se
 run_case section-on-pull-request-target fail section_on_pull_request_target \
   "runs on pull_request_target or workflow_run"
 run_case section-optional-nightly fail section_optional_nightly \
-  "gating job has a job-level if: that CI OK would read as failure: docs-section"
+  "gating job has a job-level if: that Release OK would read as failure: docs-section"
 run_case section-out-of-release-gate fail section_out_of_release_gate "does not hold exactly its pinned job set"
 run_case section-without-the-ref fail section_without_the_ref "must run the pinned docs-section job"
 run_case section-at-the-default-branch fail section_at_the_default_branch "must run the pinned docs-section job"
@@ -4409,7 +4589,10 @@ run_case missing-pages-main fail remove_pages_main "push trigger does not name b
 run_case wrong-pages-pr fail retarget_pages_pr "pull_request trigger does not name branches [development]"
 run_case missing-pages-pr-path fail remove_pages_pr_path "pull_request must retain the Pages paths"
 run_case missing-pages-push-path fail remove_pages_push_path "push must retain the Pages paths"
-run_case missing-book-promotion fail remove_book_promotion "must run the pinned docs-book job"
+run_case missing-book-render fail remove_book_render "must run the pinned docs-book job"
+run_case book-job-skipped-at-night fail book_job_skipped_at_night \
+  "release-gate.yml gating job has a job-level if: that Release OK would read as failure: docs-book"
+run_case book-step-skipped-at-night fail book_step_skipped_at_night "must run the pinned docs-book job"
 run_case removed-docs-book fail remove_docs_book "does not hold exactly its pinned job set"
 run_case missing-docs-checker-contracts fail remove_docs_checker_contracts \
   "run the documentation checker contracts"
@@ -4489,7 +4672,7 @@ run_case windows-clears-report-with-suffix fail windows_clears_report_with_suffi
 run_case windows-report-requirement-dropped fail windows_report_requirement_dropped \
   "the Windows cell refuses an absent or empty nextest report"
 run_case windows-out-of-release-ci-ok fail windows_out_of_release_ci_ok \
-  "release-gate.yml CI OK needs does not match the workflow's jobs"
+  "release-gate.yml Release OK needs does not match the workflow's jobs"
 run_case windows-cell-removed fail windows_cell_removed \
   "release-gate.yml does not hold exactly its pinned job set"
 run_case no-std-check-script-dropped fail no_std_check_script_dropped \

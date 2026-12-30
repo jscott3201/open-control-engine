@@ -24,19 +24,33 @@ The `ci.yml` in that directory is not the CI: it is the GitHub-era gate that pro
 [retained strict-bit capture archives](strict-bit-evidence.md#retained-native-archives), stays
 byte-identical as their history, and is disabled in the repository's Actions settings.
 
-`pr-gate.yml` and `release-gate.yml` each end in a `CI OK` job that needs every other job and
-fails unless each one succeeded or took its expected skip: a PR
+`pr-gate.yml` ends in a `CI OK` job and `release-gate.yml` in a `Release OK` job. Each needs every
+other job in its file and fails unless each one succeeded or took its expected skip: a PR
 [lane filter](#lanes-what-a-pr-runs) or the [library canary](#library-canary) on release PRs
 and pushes. `check-workflow-gates.sh` asserts that `needs:` lists every other job in the file,
 that only the canary has a release job filter besides the aggregate, and that
-every `pr-gate.yml` job-level `if:` is a lane filter that `CI OK` knows about. Branch protection
-requires exactly that one status: the `CI OK` check from `pr-gate.yml` on `development` and from
-`release-gate.yml` on `main`. `merge-gate.yml` ends in an aggregate of the same shape named
+every `pr-gate.yml` job-level `if:` is a lane filter that `CI OK` knows about. Each branch
+requires exactly one status: `development` the `CI OK` of `pr-gate.yml`, and `main` the `Release OK` of
+`release-gate.yml`. `merge-gate.yml` ends in an aggregate of the same shape named
 `Merge gate OK`. It is not a required status, because it reports on a commit that has already
-landed ([below](#what-runs-after-the-merge)), and it is deliberately not called `CI OK`: a release
-PR's head is a `development` commit the merge gate has already reported on, and a check of that
-name from its short run could satisfy `main`'s branch protection in place of the release gate's.
-`check-workflow-gates.sh` refuses the name there.
+landed ([below](#what-runs-after-the-merge)).
+
+**One name, one set of checks** (issue #1472). GitHub matches a required status by its name, not by
+the workflow that reported it. The event does matter: the checks of a run started by `pull_request` or
+`push` count for a pull request with that head commit, and those of a `workflow_dispatch` or `schedule`
+run do not. They are on the commit, but the pull request does not show them and they do not satisfy a
+ruleset's required status
+([GitHub's documentation](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks#checks-from-some-workflow-jobs-are-not-evaluated),
+which lists the other events that count; no workflow here uses them). So each of the three workflows
+has an aggregate name of its own, and `check-workflow-gates.sh` refuses all three names on every other
+job of every workflow, also where an expression could produce one: an aggregate's check does not exist
+until the jobs it needs have finished, so a quicker job of the same name could stand in for it. Until
+then the release gate
+also reported `CI OK`, and a pull request retargeted from `development` to `main`, which by itself
+starts no release gate, already had a `CI OK` on its head from the per-PR gate. Now `Release OK` is
+missing there and the merge waits until a push, or closing and reopening the pull request, starts the
+release gate. `Release OK` means at least the checks of a release, whatever event started the run;
+the nightly run and a dispatch add the [library canary](#library-canary).
 
 ## What runs when
 
@@ -58,12 +72,13 @@ The per-PR gate runs **once per change**, on the pull request:
   gate script, cargo-deny with advisories, the light gates again, the determinism matrix in all
   four cells and the Windows cell. Each test suite runs once a night: the executed gate script leaves to
   the slice jobs and the determinism cells the steps they run verbatim (issue #1147,
-  [what the release gate adds](#what-the-release-gate-adds)). It is where every crate's own tests run, and the safety net for what a run on
+  [what the release gate adds](#what-the-release-gate-adds)). It also renders the published book, so a
+  book that does not render turns the nightly run red. It is where every crate's own tests run, and the safety net for what a run on
   a merge commit can miss: a run that was replaced while it waited, an advisory published since,
   or a runner image that changed under an unchanged tree.
 - **A PR into `main`, or a push to `main`,** runs `release-gate.yml`, the whole heavy set.
 - **Nightly**, and on manual dispatch, `qemu.yml` runs the firmware image under emulation
-  ([below](#the-nightly-emulation-run)). It is not part of any `CI OK` and never runs on a PR.
+  ([below](#the-nightly-emulation-run)). It is not part of `CI OK` or `Release OK` and never runs on a PR.
 
 ### Lanes: what a PR runs
 
@@ -304,8 +319,8 @@ merge") made that the interval between merges.
 | on manual dispatch | yes, on the dispatched ref | yes, on the dispatched ref |
 | on a `development` → `main` release PR | no | yes |
 | on a push to `main` | no | yes |
-| jobs | `std build and nextest (Windows x86_64, debug)`, `Merge gate OK` | that cell, the four determinism cells and `determinism cross-cell comparison` (two legs), the workspace suite in debug codegen in three slices (`test-suite`, three legs), `gate (full)` (which runs the workspace suite in release codegen and the doctests), cargo-deny with advisories, fmt, file-size cap, no-secret scan, the database-free check, the golden-gen firewall, clippy, build, rustdoc, cargo-machete, the gate fixtures, the [documentation section](#the-documentation-section) (`docs-section`), the render of the published book (`docs-book`, which does its work for a release PR, a push to `main` and a dispatch on `main`, and ends at once otherwise), the [library canary](#library-canary) (`library-canary`, on schedule and dispatch only), `CI OK` |
-| required status | no | `CI OK`, on `main` |
+| jobs | `std build and nextest (Windows x86_64, debug)`, `Merge gate OK` | that cell, the four determinism cells and `determinism cross-cell comparison` (two legs), the workspace suite in debug codegen in three slices (`test-suite`, three legs), `gate (full)` (which runs the workspace suite in release codegen and the doctests), cargo-deny with advisories, fmt, file-size cap, no-secret scan, the database-free check, the golden-gen firewall, clippy, build, rustdoc, cargo-machete, the gate fixtures, the [documentation section](#the-documentation-section) (`docs-section`), the render of the published book (`docs-book`), the [library canary](#library-canary) (`library-canary`, on schedule and dispatch only), `Release OK` |
+| required status | no | `Release OK`, on `main` |
 
 `check-workflow-gates.sh` pins that table: each workflow's events and branch filters exactly, each
 workflow's job ids exactly (a heavy job deleted from `release-gate.yml` with its `needs:` entry
@@ -316,7 +331,7 @@ The determinism cells and their fan-in are held the same way between `pr-gate.ym
 must be equal, apart from the lane filter, the pinned checkout ref and the cache `save-if`, so a
 cell, a codegen mode or a comparison cannot be dropped per PR while the nightly keeps it.
 Apart from the aggregates and library canary, no merge or release job may carry a job-level `if:`, which is why the
-split is two files and not a condition on the event: `CI OK` would read a skipped job as a
+split is two files and not a condition on the event: the aggregate would read a skipped job as a
 failure, and a step-level condition on the event is refused for the reason given under
 [the step-condition rule](#every-pull-request-runs-the-gate).
 
@@ -348,12 +363,14 @@ merge-gate run checks out the commit its event names (`github.sha`). So do a pus
 dispatched run of `release-gate.yml`, in every job, so their cells and fan-in build one tree even
 when another merge lands meanwhile: `gh workflow run release-gate.yml --ref <branch>` tests that
 branch's head with that branch's workflow file, which is how a PR that changes the release gate
-shows it green before it merges. Such a run posts a check named `CI OK` on that head, from the
-heavy set, which does not include the strict-bit matrix or the macOS cell; a manual dispatch of
-`pr-gate.yml` posts one too. The `CI OK` that decides a merge into `development` is the one from
-the `pr-gate` run on the pull request's head SHA: name the workflow when checking
-(`gh pr checks <N>` prints each check's run). That is a procedure, not a control; GitHub #552
-tracks making it one. A scheduled run checks out the `development` tip as each job
+shows it green before it merges. Read its `Release OK` in the run: the pull request
+does not list the checks of a dispatched run ([one name, one set of checks](#where-ci-runs)), and the
+heavy set does not include the strict-bit matrix or the macOS cell. A manual dispatch of `pr-gate.yml`
+puts a second `CI OK` on the commit, from the branch head and not from its merge with `development`;
+the pull request does not list that one either. The `CI OK` that decides a merge into `development` is
+the one that `gh pr checks <N>` shows, from the `pr-gate` run of the pull request. GitHub's page says
+this of rulesets; whether it holds for classic branch protection too, which `development` has beside
+the ruleset that covers it and `main`, is open in GitHub #552. A scheduled run checks out the `development` tip as each job
 starts; a merge landing during such a run can hand the fan-in cells built from two commits, which
 fails the comparison instead of passing it. `check-workflow-gates.sh` pins the triggers, the
 checkout refs and both concurrency lines of both files.
@@ -483,10 +500,9 @@ bound into the recorded evidence. A new test that runs either tool claims one to
 
 **mdBook.** Until the documentation site replaces it, the published book is an mdBook render, which
 `docs-pages.yml` builds and deploys on matching pushes to `main` and on dispatches there.
-Development PRs, pushes, nightly runs and routine local checks validate the staged sources without
-rendering it. PRs into `main`, pushes to `main` and dispatches on `main` also render and check it in
-`release-gate.yml`'s `docs-book` job, under `CI OK`, so a book that cannot be published stops the
-release before the merge; on every other event that job ends at once with success. Both paths run
+Pull requests and pushes into `development` and routine local checks validate the staged sources
+without rendering it. Every run of `release-gate.yml` renders and checks it in the `docs-book` job,
+under `Release OK`, so a book that cannot be published stops the release before the merge. Both paths run
 `scripts/docs/release-book.sh`, which requires rendered authority controls, a warning-free build,
 all expected pages and generated link and anchor checks. Only a verified book reaches the upload and
 protected deployment. A warning blocks release; fix it before promotion. To render it by hand, run
@@ -696,8 +712,8 @@ nothing more, and `proof-row.sh` never names `determinism`. The mode remains.
 - **A change to `release-gate.yml`, or to anything else only `full` or the nightly run
   executes, is not covered by any row.** Dispatch the workflow on the branch
   (`gh workflow run release-gate.yml --ref <branch>`) and wait for it to finish green before the
-  PR merges. The `CI OK` that run posts is not the one that decides the merge
-  ([above](#what-runs-after-the-merge)). Named, so that "anything else" is not left to the reader:
+  PR merges. Read its `Release OK` in the run, because the pull request does not list it; the merge
+  still needs `CI OK` from the `pr-gate` run of the pull request ([above](#what-runs-after-the-merge)). Named, so that "anything else" is not left to the reader:
   `qemu.yml` and `scripts/ci/emulate-firmware.sh` run only nightly, in a workflow of their own,
   so a change to them runs `bash .agents/gate.sh qemu` or dispatches `qemu.yml`. `merge-gate.yml`
   can be dispatched but need not run before the merge: its one job is byte-identical to the
@@ -848,8 +864,8 @@ diffs both frame images against the host reference runner (`cargo run -p oce-fir
 blob-frames`): the fixture, the run digest after each of the 160 frames, the final digest against
 the table, and the verdict. The tight-arena image checks the typed reservation refusal.
 The image exits 0 `PASS`, 1 `MISMATCH`, 3 `FAULT` (the engine refused)
-or 101 on a panic; a hang or CPU fault fails at the per-image timeout. It is not part of any
-`CI OK`: emulation never gates a PR, and `check-workflow-gates.sh` refuses `qemu` in the gating
+or 101 on a panic; a hang or CPU fault fails at the per-image timeout. It is not part of
+`CI OK` or `Release OK`: emulation never gates a PR, and `check-workflow-gates.sh` refuses `qemu` in the gating
 workflows and a `pull_request` or `push` trigger in `qemu.yml`. `bash .agents/gate.sh qemu` runs
 the same script locally (macOS: `brew install qemu`). The cadence is this repository's decision;
 rusty-bacnet, whose image layout and QEMU invocation this follows, runs its emulation by hand.
@@ -988,7 +1004,7 @@ step-level `if:` may take exactly two shapes:
 - `${{ !cancelled() }}`, which only lets an evidence upload run after an earlier step failed.
 
 Anything else — a lane output, an event name, `false`, `always()`, `||` — fails
-`check-workflow-gates.sh`, with a failing fixture for each shape. The reason: `CI OK` sees job
+`check-workflow-gates.sh`, with a failing fixture for each shape. The reason: an aggregate sees job
 results only, so a step skipped inside a green job would be invisible to it.
 
 **What a step runs, and what it runs with.** For the same reason the checker also reads each
@@ -1027,7 +1043,7 @@ The workflow-level `env:` is pinned line for line, beside the existing cross-fil
 `RUSTFLAGS` added to all three files at once fails too. These rules cover `strict-bit-matrix`,
 which no cross-file comparison reaches. They read `pr-gate.yml`, `merge-gate.yml` and
 `release-gate.yml`. `release.yml` is held byte for byte by the package validator instead, and
-`qemu.yml` and `advisories.yml` are outside every `CI OK`.
+`qemu.yml` and `advisories.yml` are outside every aggregate.
 
 The file-and-flag forms of the same knobs are not covered: `cargo --config` on a command, a step
 that writes `.cargo/config.toml`, and the tracked `.cargo/config.toml` and root `Cargo.toml`
@@ -1111,7 +1127,7 @@ the tip it tests, runs the determinism matrix and the documentation section agai
 | workspace nextest, release codegen | release panic-freedom, `debug_assert` paths stripped; the `ci` runner policy, inherited by the `ci-release-workspace` profile | `release-gate.yml`, `gate` job: the script's `full` mode runs it, and the job requires the `ci-release-workspace` JUnit report afterwards |
 | determinism matrix, four native cells | the three-crate subset and the blob round trip under release codegen on x86_64 and aarch64, beside the debug cells; the fan-in compares debug against release (portable and target-bound bytes, blobs, round-trip recordings) and repeats the cross-architecture checks | `pr-gate.yml` (per PR) and `release-gate.yml`, `determinism-matrix` and `determinism-compare` jobs |
 | Windows cell | the workspace build and suite on Windows, without the strict-bit binaries | `merge-gate.yml` and `release-gate.yml`, `std-build-windows` job |
-| published book | on release PRs, pushes to `main` and dispatches there, the render that `docs-pages.yml` publishes ([mdBook](#what-runs-after-the-merge)) | `release-gate.yml`, `docs-book` job |
+| published book | on every run, the render that `docs-pages.yml` publishes ([mdBook](#what-runs-after-the-merge)) | `release-gate.yml`, `docs-book` job |
 
 The release-codegen workspace suite builds once, in `gate (full)` (issue #545). `test-suite` runs the debug
 suite and requires the `ci` JUnit report; `gate (full)` clears the
@@ -1143,7 +1159,7 @@ other mode, job or workflow and outside GitHub Actions, so a local `bash .agents
 every step, the slices one after another. `check-workflow-gates.sh` pins the delegable lines
 exactly, requires each command, verbatim, in the job it names, and allows the variable on that one
 step; `scripts/ci/test-gate-modes.sh` proves what a delegating run reaches and leaves, and that
-each refusal holds. `CI OK` requires `test-suite`, and a matrix job's result is the result of all
+each refusal holds. `Release OK` requires `test-suite`, and a matrix job's result is the result of all
 its cells, so one red slice is a red gate. The checker pins the slice matrix to `[1, 2, 3]` with
 `fail-fast: false`, and refuses any step condition in `test-suite`, so every cell runs every step
 and none can go missing while the others stay green.
@@ -1190,7 +1206,7 @@ Other dispatches validate and log the report without publishing. The issue recor
 revision observed at runtime; the full findings are in the run log. Library maintainers decide what to
 re-stamp or investigate before advancing `ENGINE_PIN`. A clean observation comments and closes
 it. The job serializes issue updates across runs. A failed fetch, build, unknown layout,
-missing verdict or reporting error fails the run and `CI OK`. To replay offline, build the
+missing verdict or reporting error fails the run and `Release OK`. To replay offline, build the
 `oce-registry` example `read_index` under `examples/` beside `oce` in the same profile and run
 `python3 scripts/ci/library_canary.py LIBRARY_CHECKOUT PATH_TO_OCE`; only CI publishes.
 
@@ -1393,8 +1409,10 @@ with the full CDLA-Permissive-2.0 text for the bundled Mozilla trust roots (GitH
    small project that depends on its tag are tested in open-control-docs, by `npm run commands` when
    its pin moves to the tag.
 
-2. Open the release PR from `development` into `main`. Once `release-gate.yml` reports `CI OK`
-   on the release head, merge it **by merge commit** so `main` contains the milestone history.
+2. Open the release PR from `development` into `main`. Before the merge, check that `Release OK` is
+   there, is green and comes from the run of this pull request: `gh pr checks <number> --json name,state,event,workflow`
+   shows it with the event `pull_request`. Do not read it from the commit's own list of checks: a nightly
+   or dispatched run may have left a `Release OK` there, which does not count for the pull request. Then merge it **by merge commit** so `main` contains the milestone history.
 3. Put an **annotated** `v0.x.0` tag on that merge commit on `main` and push the tag. The tag
    push runs only the `verify` job of `release.yml`; it neither publishes crates nor creates a
    GitHub Release.

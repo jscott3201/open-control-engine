@@ -108,8 +108,9 @@ or `scripts/ci/install-wasmtime.sh`, still owes the `full` row on the PR itself;
 it. A change to `release-gate.yml`, or to anything
 else only `full` or the nightly run executes, also dispatches that workflow on the branch
 (`gh workflow run release-gate.yml --ref <branch>`) and waits for it to finish green before
-merging;** no local run stands in for it. That run posts its own `CI OK` on the head, without the
-strict-bit matrix: the merge decision still reads `CI OK` from the `pr-gate` run on the head SHA.
+merging;** no local run stands in for it. That run posts `Release OK` on the commit, not `CI OK`,
+and the pull request does not list it: the merge decision still reads `CI OK` from the `pr-gate` run
+on the head SHA.
 No row runs every crate's suite, and the PR owes the changed crates' suites itself
 (`cargo nextest run -p <crate> --locked --profile ci --no-tests=fail`). An update of the branch
 from `development` **with no conflicts** needs `CI OK` reported on the new head, not a local
@@ -129,7 +130,8 @@ cover several impacts of a change. Use absolute links and run
 `python3 scripts/changelog.py check`. Assembly adds the commit link. A fix round pushes to
 the **same branch**; never a second PR for the same work.
 
-**Merge.** `CI OK` is the one required status; confirm it **reported**, not merely that nothing is
+**Merge.** A PR into `development` has one required status, `CI OK`; a release PR into `main` has
+`Release OK`. Confirm that it **reported**, not merely that nothing is
 red (a PR with no checks looks like a PR with no failing checks). Squash-merge into `development`
 once CI OK is green on a branch that is up to date with `development` (branch protection requires
 both) and any requested review is addressed. The merge is a push to `development`, which starts
@@ -253,8 +255,8 @@ The Linear team document "How agents work in Open Control" has the full conventi
   PRs, so cite PRs merged on GitHub as `(GitHub #N)` outside fragments.)
 - **CI is GitHub Actions** in `.github/workflows/`, on Linux runners plus two platform observation
   cells: the macOS arm64 portable snapshot in `pr-gate.yml` and the Windows std build and nextest
-  in `merge-gate.yml` and `release-gate.yml`. The single required status is `CI OK`: from
-  `pr-gate.yml` into `development`, from `release-gate.yml` into `main`. `pr-gate.yml` runs once
+  in `merge-gate.yml` and `release-gate.yml`. `development` and `main` each have one required status: `CI OK` from
+  `pr-gate.yml` into `development`, `Release OK` from `release-gate.yml` into `main`. `pr-gate.yml` runs once
   per change, on the PR. A merge into `development` then runs `merge-gate.yml` on the merge
   commit — the Windows cell alone, not a required
   status, so a red run is fixed forward or reverted — and `release-gate.yml`, the heavy gate, runs

@@ -18,7 +18,7 @@
 # their comparisons and the Windows cell together. Those short jobs were what a merge needed
 # reported before the next one, so they became merge-gate.yml (the determinism cells have since
 # gone back to pr-gate.yml, issue #556); everything except the library canary still runs every
-# night on the `development` tip and on the release PR, whose `CI OK` is the required status on
+# night on the `development` tip and on the release PR, whose `Release OK` is the required status on
 # `main`. A red nightly is fixed forward or reverted before the next determinism-lane merge
 # (AGENTS.md, "Merge").
 #
@@ -46,7 +46,10 @@
 # nightly run on `development` (the default branch) seeds the cache scope every PR into
 # `development` can read; merge-gate.yml's Windows cell does the same after each merge.
 # nextest JUnit reports are required to exist but are not uploaded as artifacts.
-# `CI OK` at the bottom is the single required status for branch protection on `main`.
+# `Release OK` at the bottom is the single required status on `main`. Only this workflow reports that
+# name, and it reports no other workflow's: a required status matches by name, not by workflow, so
+# `CI OK` is pr-gate.yml's alone (issue #1472). Every event runs every check of a release; a scheduled
+# or dispatched run adds the library canary.
 #
 # WHAT RUNS HERE vs. pr-gate.yml:
 #   * NEW value — the FULL test suite. pr-gate.yml runs only the targeted `oce-api`/`oce-blocks`/`oce-expr`
@@ -139,7 +142,7 @@ defaults:
 
 jobs:
   # Serialize issue updates to prevent duplicates. A superseded queued job is cancelled
-  # and fails closed in CI OK. Only development observations publish. Only engine code runs;
+  # and fails closed in Release OK. Only development observations publish. Only engine code runs;
   # the public library tip is data, fetched without credentials and never pinned here.
   library-canary:
     if: contains(fromJSON('["schedule","workflow_dispatch"]'), github.event_name)
@@ -177,11 +180,11 @@ jobs:
       ref: ${{ github.event_name == 'schedule' && 'development' || (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.sha || github.ref }}
 
   # The book that docs-pages.yml publishes from `main` (mdBook, until the documentation site
-  # replaces it). A release PR, a push to `main` and a dispatch on `main` render and check it here,
-  # under `CI OK`, so a book that cannot be published stops the release before the merge and not
-  # after it. Every other run leaves it out: release-book.sh ends at once with success.
+  # replaces it). Every run renders and checks it here, under `Release OK`, so a book that cannot be
+  # published turns the nightly run red and stops a release before the merge and not after it.
+  # Pull requests and pushes into `development` do not render it (issue #1100).
   docs-book:
-    name: published book renders (release PRs and main)
+    name: published book renders
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -189,7 +192,7 @@ jobs:
         with:
           ref: ${{ env.CHECKOUT_REF }}
           persist-credentials: false
-      - run: bash scripts/docs/release-book.sh promotion
+      - run: bash scripts/docs/release-book.sh release
 
   # The workspace suite in debug codegen, in three slices, one job each (issue #1147). The commands
   # are `.agents/gate.sh`'s: its `full` block runs the same three slices one after another, and
@@ -201,7 +204,7 @@ jobs:
   # heavy constructed-budget cases included. The first step lists all three slices and requires
   # every test in exactly one of them; check-workflow-gates.sh pins the matrix to exactly
   # [1, 2, 3], the slice command to the script's, and refuses any step condition here, so every
-  # cell runs every step; `CI OK` needs this job, whose result is success only when every slice
+  # cell runs every step; `Release OK` needs this job, whose result is success only when every slice
   # succeeded. Which slice runs longest varies from run to run with the runner. The doctests and
   # the release-codegen workspace suite are `gate (full)`'s. A scheduled run's cells can hold
   # different commits (CHECKOUT_REF, above).
@@ -787,11 +790,11 @@ jobs:
       - name: Require the nextest JUnit report
         run: test -s target/nextest/ci-windows/junit.xml
 
-  # The single required status for branch protection on `main`. It reports on every run
+  # The single required status on `main`. It reports on every run.
   # Drift is a successful observation. Require a working canary on schedule and dispatch;
   # only that job must skip on release PRs and pushes. All other skips remain failures.
-  ci-ok:
-    name: CI OK
+  release-ok:
+    name: Release OK
     if: always()
     needs:
       - library-canary
