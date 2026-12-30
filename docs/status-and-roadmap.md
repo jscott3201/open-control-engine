@@ -412,8 +412,7 @@ arm64 cells under one required `CI OK` status ([CI and the gate](ci-and-the-gate
 ## What `development` carries
 
 The changes since 0.14.0 stand in
-[`changelog.d/`](https://github.com/jscott3201/open-control-engine/tree/development/changelog.d),
-one file for each. A file whose name ends in `-migration` says what to do about a breaking change.
+[`changelog.d/`](../changelog.d/), one file for each. A file whose name ends in `-migration` says what to do about a breaking change.
 
 Use the exact commit shown in a development preview. Different commits can
 print the same version. For a release build, use the matching tag. The
