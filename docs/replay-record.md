@@ -188,12 +188,15 @@ manifest validation. A post-execution mismatch does not undo a prior accepted tr
 
 ## Evidence and remaining qualification
 
-- `tests/fixtures/replay_{add,limit_slew_rate,values,warning}.hex` are **hand-authored expected
-  payload bytes**, not blessed engine output. The existing hand-authored descriptor golden and
-  independent `tests/replay_oracle/mod.rs` compose complete header/body/trailer bytes. Its two-word
-  multiplication implements the specified checksum independently of the product's u128 hashing.
-  Add's 3.75 output and warning fields are analytical expectations. No external Modelica oracle
-  exists for this OCE-specific record grammar.
+- `tests/fixtures/replay_{add,values,warning}.hex` are **hand-authored expected payload bytes**, not
+  blessed engine output: one frame of an adder, each value kind, and a frame with a warning. The
+  existing hand-authored descriptor golden and independent `tests/replay_oracle/mod.rs` compose
+  complete header/body/trailer bytes. Its two-word multiplication implements the specified checksum
+  independently of the product's u128 hashing. Add's 3.75 output and warning fields are analytical
+  expectations. No external Modelica oracle exists for this OCE-specific record grammar.
+- `tests/fixtures/replay_limit_slew_rate.hex` is **engine output**: the payloads of four records that
+  an earlier build of `development` wrote, before `LimitSlewRate` refused rates with the wrong sign
+  (issue #1338). `tests/replay.rs` shows that they still load and replay.
 - `tests/replay_codec.rs` covers complete-domain decoding, every truncation boundary, rechecksummed
   hostility, descriptor fields, key ordering/duplicates, target labels, all unknown value tags,
   other closed tags, native bits, enum bounds, UTF-8, counts/lengths/trailing bytes, integrity,

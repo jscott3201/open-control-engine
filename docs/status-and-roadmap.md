@@ -411,7 +411,7 @@ arm64 cells under one required `CI OK` status ([CI and the gate](ci-and-the-gate
 
 ## What `development` carries
 
-The changes since 0.14.0 stand in [`changelog.d/`](../changelog.d/), one file for each. A file whose
+The changes since 0.14.0 are in [`changelog.d/`](../changelog.d/), one file for each. A file whose
 name ends in `-migration` says what to do about a breaking change.
 
 Use the exact commit shown in a development preview. Different commits can
@@ -736,8 +736,8 @@ port; file-backed series for a vector's inputs and its `of` (#685); the conforma
 From 0.7.0: `SunRiseSet`'s next instant at or before `time` (#884). Evidence:
 OpenModelica pilots for `TrueDelay`, `TrueFalseHold` and a `TimerAccumulating` reset (#885),
 the `OptimalStart` fixtures' fidelity re-checkable in the tree (#850). A general bound
-on peak memory for CXF import and facade load remains
-open; #886 measures selected inputs only.
+on peak memory for CXF import and facade load is open
+and has no issue of its own; #886, which is closed, measured selected inputs only.
 
 From the 0.9.0 API pass:
 

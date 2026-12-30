@@ -84,8 +84,10 @@ public API to export the full index-to-IRI map; a supported exporter is tracked 
 warning without a path unless it has independently qualified the map and the blob together.
 Compare authored IRIs, rather than indices, across recompilations.
 
-Library, Studio and Edge retain their roles; Runtime is only an additive future M05-PR03
-consumer/host qualification candidate. BOPTEST is Runtime host evidence, not OCE equivalence.
+The Library ([open-control-library](https://github.com/jscott3201/open-control-library), the rules and
+test cases that run on this engine), Studio and Edge retain their roles; Runtime is only an additive
+future M05-PR03 consumer/host qualification candidate. BOPTEST is Runtime host evidence, not OCE
+equivalence.
 No host services or second evaluator/snapshot/replay stack move into OCE.
 
 ## Canonical per-frame replay
@@ -763,14 +765,16 @@ readings to model time.
 
   1. Model time goes on by one period, and the outage is not counted: choose the origin so that the
      first frame follows the restored last frame time by one period.
-  2. Model time includes the outage: running timers, averages and integrators count it, with the
-     last input before the snapshot held over it
-     ([restore continues model
+  2. Model time includes the outage. Integrators, `MovingAverage` and `TimerAccumulating` count it
+     with the last input before the snapshot, and a reset at the first frame discards it. A `Timer`
+     or a `TrueDelay` counts it only if its input was true at the snapshot and is true at the first
+     frame; a false reading there resets it. A delay that would have run out during the outage ends
+     at that frame at the earliest, so nothing behind it saw it sooner ([restore continues model
      time](state-compatibility.md#continuation-of-published-library-rules)).
   3. A fresh start: load the model again and restore nothing.
 
-  A Library rule takes the first only when no frame was missed, and otherwise the third
-  ([what "restart" means for a
+  A Library rule takes the first only under the conditions its schema names, one of which is that no
+  frame was missed, and otherwise the third ([what "restart" means for a
   rule](https://github.com/jscott3201/open-control-library/blob/v0.4.1/SCHEMA.md#rules)).
 - With model time kept contiguous, a rule that looks for a gap in model time does not see the
   outage. The frame-continuity flag is what tells it: the first frame after a restore reads false.
