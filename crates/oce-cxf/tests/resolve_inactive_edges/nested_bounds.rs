@@ -1,6 +1,6 @@
 //! The walk through pruned containers that tells which side of a nested composite a disabled
-//! node sits on, past its bound (issue #855), and the cost of the dropped-driver rule on hostile
-//! fan-in, fan-out and depth.
+//! node sits on, past its bound (issue #855). What the dropped-driver rule costs on hostile fan-in,
+//! fan-out and depth is counted in `src/resolve/cost_tests/inactive_fanout.rs`.
 //!
 //! The walk takes at most 65 hops. Where an inactive end related to an active nested port, or a
 //! pruned node listing one as its output, sits beyond it, its side cannot be derived: before
