@@ -879,7 +879,8 @@ verb adds to this note, and the choices the issue left open:
   for deletion.
 - **No validation, so no exit 1.** The verb is the importer and a writer. A sequence it writes
   may still be one `oce validate` refuses (decision 13 carries a reserved word for the validator
-  to name).
+  to name). *(Amended 2026-12-30, issue #1430: once the sequence is written, the verb validates it
+  and names on stderr what `oce validate` refuses. The exit, stdout and the file do not change.)*
 - **Written only if it reads back.** `print_text` refuses what the text form cannot spell;
   `to_wire_string` is infallible and can write a string or a list the wire reader refuses. The
   verb runs the output form's reader over what its writer produced and refuses, as

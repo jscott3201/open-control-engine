@@ -11,6 +11,9 @@ use oce_cli::{Exit, Streams, run};
 const DIFF_BASE: &str = "../oce-diff/tests/fixtures/examples/pressure_request.base.oce";
 const DIFF_HEAD: &str = "../oce-diff/tests/fixtures/examples/pressure_request.head.oce";
 
+/// A document that imports and that the engine refuses.
+const SELF_LOOP: &str = "../../oce-api/src/tests/fixtures/extract_signal_block_loop.jsonld";
+
 /// A writer that refuses every write, as a closed pipe does.
 struct Closed;
 
@@ -77,6 +80,25 @@ fn a_closed_stdout_is_named_in_the_rendering_when_asked() {
     let (exit, stderr) = run_with(&["oce", "vocab", "--render", "always"], &mut Closed);
     assert_eq!(exit, Exit::Error);
     assert_eq!(stderr, b"oce vocab: stdout could not be written\n");
+}
+
+#[test]
+fn an_import_stdout_could_not_carry_leaves_no_warning_about_what_was_written() {
+    // The engine refuses this document's sequence for a loop, so the import warns (issue #1430),
+    // but only about a document that reached stdout.
+    let import = ["oce", "import", SELF_LOOP];
+    let mut stdout = Vec::new();
+    let (exit, stderr) = run_with(&import, &mut stdout);
+    assert_eq!(exit, Exit::Yes);
+    assert!(!stdout.is_empty());
+    let warning = String::from_utf8(stderr).expect("UTF-8");
+    assert!(
+        warning.contains(": warning[block-algebraic-loop] "),
+        "{warning}"
+    );
+    let (exit, stderr) = run_with(&import, &mut Closed);
+    assert_eq!(exit, Exit::Error);
+    assert_eq!(stderr, b"");
 }
 
 #[test]

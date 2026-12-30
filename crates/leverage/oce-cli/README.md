@@ -557,9 +557,22 @@ oce import rule.cxf.jsonld | oce emit - --from text | oce id - --from cxf
   no file, so `cat doc | oce emit - --from text -o doc` is not refused and replaces `doc`.
   **On Windows stdin is not checked** (std has no stable file index); the check also
   reads the process's own descriptor 0, never a reader a host passes in.
-- **Nothing is judged.** The importer decodes; whether a class is in the catalog, a name is a
-  reserved word or the graph has a loop is `oce validate`'s answer on the result. So `import`
-  never exits `1`, and a sequence it writes may still be one `oce emit` refuses.
+- **Nothing is refused by judgement.** The importer decodes; whether a class is in the catalog, a
+  name is a reserved word or the graph has a loop is `oce validate`'s answer on the result. So
+  `import` never exits `1`, and a sequence it writes may still be one `oce emit` refuses.
+- **A warning says that the validator refuses the result** (issue #1430). Once the document is
+  written, `import` runs both stages of `oce validate` on the sequence. For each error finding
+  stderr gets a line with its code, its subject (the block, and the parameter where the finding is
+  about one) and its detail, then one line with the count. The exit stays `0`, and stdout, the file and
+  the report are those of an import without a warning. `--render` does not change it: `never` turns
+  off the rendering, not the warning. A finding `oce validate` accepts (`stage-zero-hold`) gives none,
+  and neither does a run that wrote nothing. The text is bounded for a hostile document: at most ten
+  findings, each with at most 160 bytes of its subject and 480 of its detail, and a count of the rest.
+
+  ```text
+  rule.cxf.jsonld: warning[parameter-out-of-range] hys.h: block `hys`: parameter `h` on block `CDL.Reals.GreaterThreshold` must be >= 0; got -1
+  oce import rule.cxf.jsonld: warning: written, but oce validate refuses it: 1 error finding(s)
+  ```
 - **The document is read back before it is written.** The form's writer runs, then the form's
   own reader over what it wrote, and the document is produced only when that reads back equal
   to the imported sequence: exit `0` means `oce` reads what it wrote. With the name rule above
@@ -770,6 +783,9 @@ line feed, and the program is always named `oce` whatever path started it. No pa
 was not given as an argument: `input` and `output` are echoed exactly as given (`-` for stdin), and
 I/O failures are reported by kind, never with an operating-system message that could carry one.
 
+Stderr carries clap's messages, the rendering and one warning, which `--render` does not turn off:
+that of an [`import`](#oce-import) whose sequence `oce validate` refuses.
+
 The rendering on stderr (`--render`) is for a terminal, and a report quotes strings a
 document wrote: a wire file's block `class` in a `class-not-found` finding, a CXF node's `@id`
 in an `import` refusal. Every CXF invisible character (Unicode format or control, default
@@ -845,7 +861,7 @@ Command keys:
 | `id` | `form` (`cxf`, `text`, `wire`, or `null` before the form is known); `content_id`, only when the input has one (so only with `--json`, exit `0`); `stages` as for `validate`, only once a validation stage of a text or wire file ran (absent after a read, parse or namespace refusal, and for a CXF document) |
 | `points`, `doc` | `form` and applicable `stages`; on success, `content_id`, `root`, `controlled_device`, `list_request`, `enabled_empty`, `counts`, `discovery`, `load_warnings`, `load_warnings_total` and either `points` or the three tables `declarations`, `connectors`, `keys` ([guide](engineering.md)) |
 | `check` | `form` and `stages` as for `id`; at exit `0` only, the load keys ([above](#oce-check)): `content_id` (the line `id` prints, without its line feed), `block_count` (an integer), `inputs` (each `{ "path", "type", "enumeration", "min", "max", "unit", "quantity", "display_unit" }`), `outputs` (each `{ "path", "driver_path", "type", "enumeration", "unit", "quantity", "display_unit" }`), `parameters` (each `{ "path", "type", "enumeration", "value", "min", "max" }`), `load_warnings` (codes, at most 64) and `load_warnings_total`. `type` is `Real`, `Integer`, `Boolean`, `String` or `Enum`, `enumeration` an Enum's class path or `null`, each value `{ "kind", "value" }` or `null` where absent, each label a string or `null` |
-| `import` | `output_form` (`text` or `wire`, always); once the importer accepted the document, `dropped` and `normalised` ([above](#oce-import)), so they are absent after an output-guard, read or importer refusal and present beside an `unspellable` or `write-failed` error; with `-o`, only once the write succeeded, `output` (the path as given) and `bytes`. Never `stages`: no validation stage runs |
+| `import` | `output_form` (`text` or `wire`, always); once the importer accepted the document, `dropped` and `normalised` ([above](#oce-import)), so they are absent after an output-guard, read or importer refusal and present beside an `unspellable` or `write-failed` error; with `-o`, only once the write succeeded, `output` (the path as given) and `bytes`. Never `stages`: the validation behind the [warning](#oce-import) on stderr is not part of the report |
 | `verify` | `subject` (the subject's path as given; not for `--commission`); with `--out`, only once the receipt is written, `passed`, `status` (`pass`, `fail`, `no_data`), `receipt_id` and `output` (`DIR/receipt.json`, with `/`); with `--out`, not for `--commission`, once the run reached a verdict, a `write-failed` report included, `checked_refusals`, one closed object for each scenario that Checked execution refused, in file order and `[]` when there is none: `scenario`, `reference_status`, `t`, `tick`, `refusal`, and where the engine names them `subject`, `block`, `block_index`, `value`, `pass` and `site`, as the receipt spells them; and for `--commission` `curves` (per compared output its `index`, its canonical path as `output` and the `files` written for it, `DIR` as given then `/outputs/<k>/<name>`); after a text or wire subject's validation, `stages` as for `validate` |
 | `fetch` | On exit 0 only, `fetch` contains `path`, `pair`, nearest-first `bases`, `snapshot`, `stamped_engine_version`, `running_engine_version` and `differing_catches` (mutant paths). See [fetch](#oce-fetch). |
 | `diff` | `head` (the head's path as given, `-` for stdin); `form` (`cxf`, `text`, `wire`, or `null` until both sides are known to be one form); `diff`, only once a diff is made (exit `0` and `1`): the `oce-diff/1` object `oce_diff::Diff::to_json` writes, its keys sorted as the report's are. Never `stages`: nothing is validated. An error about one side carries `at`, `base` or `head`; `mixed-forms` and `stdin-twice` are about the pair and carry none |
@@ -1281,9 +1297,14 @@ For `import`:
   both lists, stdin, and one refusal per construct outside the authoring subset (a nested
   composite, a conditional component, an expression value, a block-port attribute,
   `hasInstance`, `hasConstant`, an array connector, an array sequence parameter), each over a
-  tracked fixture read in place;
+  tracked fixture read in place; and one threshold block with a value the validator refuses and
+  with one it accepts, on stdout and under `-o`: the first pair warns, the second does not;
+- `tests/import_warnings.rs` holds the warning: the same under every `--render` and in both output
+  forms, none when nothing was written, ten findings shown and the rest counted (at ten, at eleven
+  and at 22,000), a long name cut, and every character of a file name escaped;
 - `tests/import_corpus.rs` is the round trip over every CXF fixture tracked under `crates/`
-  ([above](#the-round-trip)); its table, `tests/fixtures/import_corpus.tsv`, regenerates with
+  ([above](#the-round-trip)), and holds the warning of each document to what `oce emit` refuses;
+  its table, `tests/fixtures/import_corpus.tsv`, regenerates with
   the transcripts. It asserts one split by hand, the G36 catalog's, and builds the two shapes
   of issue #683 that no tracked fixture writes: an Integer element of a Real array, which
   keeps its id, and an Integer above 2^53 on a Real parameter, which has none;

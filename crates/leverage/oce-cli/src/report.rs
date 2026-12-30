@@ -396,13 +396,35 @@ impl Report {
 /// U+202E from the eight characters `\u{202E}` a document spelled out: it is advice for a
 /// person, the JSON report preserves the diagnostic fields, and doubling every backslash would double every
 /// separator of a Windows path in the lines a person reads.
-fn printable(text: &str) -> String {
+pub(crate) fn printable(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for character in text.chars() {
         if oce_api::is_cxf_invisible(character) {
             out.push_str(&format!("\\u{{{:04X}}}", u32::from(character)));
         } else {
             out.push(character);
+        }
+    }
+    out
+}
+
+/// The start of `text` as [`printable`] writes it, in at most `limit` bytes: a longer text ends in
+/// `…`, whose three bytes count too, and is never cut inside an escape. The work is bounded by
+/// `limit` as well, not by the text.
+pub(crate) fn excerpt(text: &str, limit: usize) -> String {
+    const CUT: &str = "…";
+    let mut out = String::new();
+    // Where the text is cut if it does not fit: the last end that leaves room for the mark.
+    let mut cut = 0;
+    for character in text.chars() {
+        out.push_str(&printable(character.encode_utf8(&mut [0; 4])));
+        if out.len() > limit {
+            out.truncate(cut);
+            out.push_str(CUT);
+            return out;
+        }
+        if out.len() + CUT.len() <= limit {
+            cut = out.len();
         }
     }
     out
@@ -526,6 +548,23 @@ mod tests {
         // The input name on each of the four lines, a finding's code, subject and detail, an error's
         // detail, the note and the verdict.
         assert_eq!(human.matches(escaped).count(), 10, "{human:?}");
+    }
+
+    #[test]
+    fn an_excerpt_keeps_what_fits_and_never_cuts_an_escape() {
+        assert_eq!(excerpt("", 8), "");
+        assert_eq!(excerpt("12345678", 8), "12345678");
+        assert_eq!(excerpt("123456789", 8), "12345…");
+        // An escape is kept whole or left out whole, and a character of two bytes too.
+        assert_eq!(excerpt("ab\u{202e}", 10), "ab\\u{202E}");
+        assert_eq!(excerpt("ab\u{202e}c", 10), "ab…");
+        assert_eq!(excerpt("éééé", 8), "éééé");
+        assert_eq!(excerpt("ééééé", 8), "éé…");
+        for limit in 3..40 {
+            let shown = excerpt(&"é\u{1b}x".repeat(100), limit);
+            assert!(shown.len() <= limit, "{limit}: {shown}");
+            assert!(shown.ends_with('…') && !shown.contains('\u{1b}'));
+        }
     }
 
     #[test]

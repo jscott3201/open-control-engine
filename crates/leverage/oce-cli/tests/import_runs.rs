@@ -1,6 +1,7 @@
 //! `oce import` through the built binary, one golden transcript per outcome class (importer note
 //! `docs/design/importer.md`; GitHub issue #514): the canonical text or the wire form on stdout
-//! (exit 0), the report with the importer's `dropped` and `normalised` lists under `-o`, and the
+//! (exit 0), the warning about a value the validator refuses, the report with the importer's
+//! `dropped` and `normalised` lists under `-o`, and the
 //! report for every refusal (exit 2), one per construct outside the authoring subset. `--help`
 //! is pinned here beside them. Every input is a tracked fixture read in
 //! place and named relative to the crate directory: a G36 corpus fixture, an in-repo library
@@ -11,6 +12,7 @@
 
 mod support;
 
+use support::cxf_edit::threshold;
 use support::{case, case_in, crate_dir, scratch};
 
 /// A G36 corpus fixture whose import drops ten descriptive attributes and normalises one
@@ -91,6 +93,21 @@ fn the_report_of_a_wire_output_names_its_form() {
         std::fs::read(dir.join("rule.json")).expect("the output"),
         plain.stdout
     );
+}
+
+// --- the warning about what the validator refuses ---
+
+#[test]
+fn a_refused_value_is_written_with_a_warning_and_a_clean_one_without() {
+    // One document, but for the value of a threshold's hysteresis (issue #1430).
+    for (hysteresis, name) in [("-1.0", "refused_value"), ("1.0", "accepted_value")] {
+        let dir = scratch(&format!("import_{name}"));
+        std::fs::write(dir.join("rule.cxf.jsonld"), threshold(hysteresis)).expect("write");
+        let import = ["import", "rule.cxf.jsonld"];
+        case_in(&dir, &format!("import_{name}"), 0, &import);
+        let to_file = [&import[..], &["-o", "rule.oce"]].concat();
+        case_in(&dir, &format!("import_{name}_output"), 0, &to_file);
+    }
 }
 
 // --- one refusal per construct outside the authoring subset ---

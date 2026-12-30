@@ -7,7 +7,8 @@
 //! own, or one the command gives (a diff's text). A document comes with exit `0`, except a
 //! `verify` receipt (of a vector set or a commissioning spec) and a `diff` table, which are also
 //! stdout for an answer of exit `1` (vectors note, "CLI"; commissioning note, "CLI"; diff note,
-//! "CLI").
+//! "CLI"). A command can also leave a warning (`import`, issue #1430): it is worked out and written
+//! to stderr only once stdout carries the answer, whatever `--render` says, and changes no status.
 
 mod atomic_write;
 pub(crate) mod bind;
@@ -25,6 +26,7 @@ mod file_identity;
 pub(crate) mod fmt;
 pub(crate) mod id;
 pub(crate) mod import;
+mod import_warning;
 pub(crate) mod inventory;
 pub(crate) mod replay;
 mod steps;
@@ -60,7 +62,13 @@ pub(crate) struct Outcome {
     /// The human-readable rendering stderr carries instead of the report's, already made safe
     /// for a terminal; `None` for the report's own.
     pub(crate) rendering: Option<String>,
+    /// Works out a warning for stderr, already made safe for a terminal, or `None`. [`finish`] runs
+    /// it once stdout is written, so that no cost of the warning can lose the answer.
+    pub(crate) warning: Option<Warning>,
 }
+
+/// See [`Outcome::warning`].
+pub(crate) type Warning = Box<dyn FnOnce() -> Option<String>>;
 
 impl Outcome {
     /// A report-only outcome whose status follows the report: `2` with an error, `1` with an
@@ -78,6 +86,7 @@ impl Outcome {
             report,
             document: None,
             rendering: None,
+            warning: None,
         }
     }
 
@@ -88,6 +97,7 @@ impl Outcome {
             report,
             document: None,
             rendering: None,
+            warning: None,
         }
     }
 
@@ -98,6 +108,7 @@ impl Outcome {
             report,
             document: Some(document),
             rendering: None,
+            warning: None,
         }
     }
 
@@ -109,6 +120,7 @@ impl Outcome {
             report,
             document: Some(document),
             rendering: None,
+            warning: None,
         }
     }
 
@@ -116,6 +128,12 @@ impl Outcome {
     /// `rendering` must already be safe for a terminal (`report::printable_lines`).
     pub(crate) fn rendered_as(mut self, rendering: String) -> Self {
         self.rendering = Some(rendering);
+        self
+    }
+
+    /// The outcome with `warning` to run after stdout is written.
+    pub(crate) fn warning_after(mut self, warning: Warning) -> Self {
+        self.warning = Some(warning);
         self
     }
 }
@@ -127,6 +145,7 @@ pub(crate) fn finish(outcome: Outcome, render: bool, streams: &mut Streams<'_>) 
         mut report,
         document,
         rendering,
+        warning,
     } = outcome;
     let ok = exit == Exit::Yes;
     let bytes = document.unwrap_or_else(|| report.to_json(ok).into_bytes());
@@ -134,6 +153,14 @@ pub(crate) fn finish(outcome: Outcome, render: bool, streams: &mut Streams<'_>) 
         .stdout
         .write_all(&bytes)
         .and_then(|()| streams.stdout.flush());
+    // A warning is about an answer stdout carries. As with the rendering, a failed stderr write
+    // changes nothing.
+    if written.is_ok()
+        && let Some(warning) = warning.and_then(|work_out| work_out())
+    {
+        let _ = streams.stderr.write_all(warning.as_bytes());
+        let _ = streams.stderr.flush();
+    }
     if render {
         // A command's own rendering describes an answer stdout did not carry when the write
         // failed, so the report's, with that failure as its verdict, is rendered instead.

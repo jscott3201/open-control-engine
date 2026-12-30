@@ -42,7 +42,8 @@
 //! report (`report.rs`, documented in the crate README) — with sorted keys, LF
 //! line endings and no timestamps; a human-readable rendering goes to stderr only when stderr is a
 //! terminal or `--render always` asks for it, with every format and control character written as
-//! an escape. Nothing here panics on hostile input, and no path the tool prints is one it did not
+//! an escape. An `import` whose sequence `validate` refuses also warns there, whatever `--render`
+//! says. Nothing here panics on hostile input, and no path the tool prints is one it did not
 //! receive as an argument.
 //!
 //! The `pub` items ([`Exit`], [`Streams`], [`run`], [`REPORT_SCHEMA`],
@@ -516,8 +517,8 @@ enum Command {
     ///
     /// Stdout is the sequence as canonical text (the wire form with --wire), exit 0. With -o it
     /// is written to a file and stdout is the JSON report, which lists what the importer read
-    /// and did not carry. A document the importer refuses is exit 2 with the report. The
-    /// sequence is not validated: run validate or emit on the result.
+    /// and did not carry. A document the importer refuses is exit 2 with the report. A sequence
+    /// that validate refuses is written all the same: a warning on stderr names the findings.
     Import(ImportArgs),
     /// Compare two sequences, or two CXF documents, and print the structural diff.
     ///
@@ -537,7 +538,8 @@ pub struct Streams<'a> {
     pub stdin: &'a mut dyn Read,
     /// Standard output: exactly one document per run.
     pub stdout: &'a mut dyn Write,
-    /// Standard error: clap's messages and the optional human-readable rendering.
+    /// Standard error: clap's messages, the warning of an import and the optional human-readable
+    /// rendering.
     pub stderr: &'a mut dyn Write,
     /// Whether stderr is a terminal (`--render auto`).
     pub stderr_is_terminal: bool,

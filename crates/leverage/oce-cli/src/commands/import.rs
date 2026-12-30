@@ -8,7 +8,8 @@
 //! answers `1`: it reads and writes, and judges nothing. In particular it does not validate, so
 //! the sequence it writes may still carry what `oce validate` reports (a reserved word as a name,
 //! a class the catalog lacks): the importer carries such things by design, for the validator to
-//! name in the author's terms.
+//! name in the author's terms. Once the document is written, a warning on stderr names what
+//! `oce validate` refuses in it (`import_warning`, issue #1430); the exit and stdout do not change.
 //!
 //! Order, the first refusal winning:
 //!
@@ -54,7 +55,8 @@ use serde_json::{Value, json};
 
 use super::id::{form_by_name, form_name};
 use super::{
-    Named, Outcome, report_for, same_file, stdin_is_file, target_accepted, write_atomically,
+    Named, Outcome, Warning, import_warning, report_for, same_file, stdin_is_file, target_accepted,
+    write_atomically,
 };
 use crate::report::{Facts, Report};
 use crate::{Exit, IdForm, ImportArgs, Streams, codes, input};
@@ -115,7 +117,8 @@ pub(crate) fn run(args: &ImportArgs, streams: &mut Streams<'_>) -> Outcome {
             "{} bytes of {form} on stdout; {carried}",
             document.len()
         ));
-        return Outcome::document(report, document);
+        return Outcome::document(report, document)
+            .warning_after(warning_about(args, imported.sequence));
     };
     match write_atomically(Path::new(path), &document) {
         Ok(()) => {
@@ -128,6 +131,7 @@ pub(crate) fn run(args: &ImportArgs, streams: &mut Streams<'_>) -> Outcome {
                 input::display_name(path)
             ));
             Outcome::with_exit(Exit::Yes, report)
+                .warning_after(warning_about(args, imported.sequence))
         }
         Err((code, detail)) => {
             report.error(code, detail, None);
@@ -135,6 +139,12 @@ pub(crate) fn run(args: &ImportArgs, streams: &mut Streams<'_>) -> Outcome {
             Outcome::judged(report)
         }
     }
+}
+
+/// The warning about the `sequence` just written, to be worked out after stdout is.
+fn warning_about(args: &ImportArgs, sequence: Sequence) -> Warning {
+    let input = input::display_name(&args.file);
+    Box::new(move || import_warning::about(&input, &sequence))
 }
 
 /// Whether `-o output` may be written for a document read from `input` in the form `asked`: it

@@ -106,6 +106,43 @@ fn finding_codes(report: &Value) -> String {
     codes.join(",")
 }
 
+/// Hold the stderr of an `import` to what `oce emit` answers for the sequence it wrote (issue
+/// #1430): nothing where that writes a document, else its error findings, the first ten by code and
+/// subject, and how many there are.
+fn assert_warned(label: &str, import: &Run, emitted: &Run) {
+    let warning = std::str::from_utf8(&import.stderr).expect("UTF-8");
+    if emitted.code == 0 {
+        assert_eq!(warning, "", "{label}");
+        return;
+    }
+    let report = emitted.report();
+    let errors: Vec<&Value> = report["findings"]
+        .as_array()
+        .expect("findings")
+        .iter()
+        .filter(|finding| finding["severity"] == "error")
+        .collect();
+    let lines: Vec<&str> = warning.lines().collect();
+    for (line, finding) in lines.iter().zip(errors.iter().take(10)) {
+        let named = format!(
+            ": warning[{}] {}: ",
+            finding["code"].as_str().expect("code"),
+            finding["subject"].as_str().expect("subject")
+        );
+        assert!(line.contains(&named), "{label}: {named} in {warning}");
+    }
+    // One line for each finding shown, one that counts the rest, and the closing one.
+    let expected = errors.len().min(10) + usize::from(errors.len() > 10) + 1;
+    assert_eq!(lines.len(), expected, "{label}: {warning}");
+    assert!(
+        warning.ends_with(&format!(
+            ": warning: written, but oce validate refuses it: {} error finding(s)\n",
+            errors.len()
+        )),
+        "{label}: {warning}"
+    );
+}
+
 /// Run one document through the verbs and classify it. `label` names it in the row and in a
 /// failure, `file` is where it is, and `dir` is the caller's scratch directory.
 fn classify(label: &str, file: &Path, dir: &Path) -> Row {
@@ -115,10 +152,10 @@ fn classify(label: &str, file: &Path, dir: &Path) -> Row {
     let _ = std::fs::remove_file(&out);
     let out_arg = out.to_string_lossy().into_owned();
     let run = oce(&["import", &file_arg, "-o", &out_arg], b"");
-    assert!(run.stderr.is_empty(), "{label}: {}", run.transcript());
     let report = run.report();
     let library = oce_author::import_cxf(&original, &ImportOptions::new());
     if run.code == 2 {
+        assert!(run.stderr.is_empty(), "{label}: {}", run.transcript());
         let errors = report["errors"].as_array().expect("errors");
         assert_eq!(errors.len(), 1, "{label}: {}", run.transcript());
         let code = errors[0]["code"].as_str().expect("code");
@@ -185,6 +222,10 @@ fn classify(label: &str, file: &Path, dir: &Path) -> Row {
     let emitted = oce(&["emit", "-", "--from", "text"], &text);
     let from_wire = oce(&["emit", "-", "--from", "wire"], &wire.stdout);
     assert_eq!(emitted.code, from_wire.code, "{label}: the forms disagree");
+    // The warning is there exactly when the sequence is refused, whichever form was written.
+    for (form, import) in [("text", &run), ("wire", &wire)] {
+        assert_warned(&format!("{label} {form}"), import, &emitted);
+    }
     let row = |class, detail| Row {
         class,
         detail,
