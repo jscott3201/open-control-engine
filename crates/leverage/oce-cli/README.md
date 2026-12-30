@@ -109,7 +109,9 @@ links:
 Under each parameter and port: its description, then the declared `unit` and `quantity` where
 the CDL source declares one, then (parameters only) `range:` with the bounds and relations that a
 load enforces on the value, joined by `; `. Not every check gives a line: the key `range` below says
-which do not. A section with nothing in it prints `(none)`. Lines are never wrapped.
+which do not. A section with nothing in it prints `(none)`. Lines are never wrapped. A listing with a
+range that ends in `(not part of the catalog tag)` closes with one line that says what the mark
+means (issue #1432): the engine enforces the limit, and the catalog's identity does not hold it.
 
 **Warning findings.** Every finding of `validate` is an error but one: stage 2 reports the
 engine's `stage-zero-hold` (a `CDL.Integers.Stage` at `holdDuration = 0`, which CDL admits, whose
@@ -915,6 +917,7 @@ from the facade's catalog; the meanings come from the block vocabulary
   catalog tag can differ in these limits, so compare the lines too where that matters. Such a line
   can also be about a parameter that is left out: `Td left out is checked as raisingSlewRate * 10.0`,
   with the same end. It is listed for `Td` and for `raisingSlewRate`, which is the value to correct.
+  The text listing explains the mark in its last line; the JSON has no such line.
 - **`notes`** are the curated notes: `kind` is `convention`, `pitfall`, `port-order`, `loop` or
   `units`; `subject` names a parameter or connector, or is `""` for the class; `text` is the
   note. A note's `evidence` (where the claim comes from) is for reviewers and is **never

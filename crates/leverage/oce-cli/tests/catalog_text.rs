@@ -9,7 +9,7 @@
 
 mod support;
 
-use oce_api::class_metadata;
+use oce_api::{class_metadata, parameter_limits};
 use serde_json::Value;
 use support::{TIMETABLES, case, describe, describe_timetable};
 
@@ -141,7 +141,26 @@ fn text_of(class: &Value) -> String {
             string(&class["links"], "latest_help")
         ));
     }
+    if shows_a_mark(class) {
+        out.push_str(&format!("\n{LEGEND}\n"));
+    }
     out
+}
+
+/// The last line of a listing that marks a limit (issue #1432).
+const LEGEND: &str =
+    "(not part of the catalog tag): engine-enforced, not in the catalog's identity";
+
+/// Whether a range line of the report's class carries the mark.
+fn shows_a_mark(class: &Value) -> bool {
+    array(class, "parameters")
+        .iter()
+        .flat_map(|parameter| array(parameter, "range"))
+        .any(|line| {
+            line.as_str()
+                .expect("a range line")
+                .ends_with(" (not part of the catalog tag)")
+        })
 }
 
 /// How many entries of `entries` declare a unit, and how many a quantity.
@@ -201,6 +220,45 @@ fn the_text_of_every_class_is_exactly_what_its_json_says() {
     // controllers gave `controllerType` one), 134 notes excluding TimeTables, and the four classes without links (the three
     // reserved identities and `TrueHoldWithReset`).
     assert_eq!((ranges, notes, unlinked), (102, 134, 4));
+}
+
+#[test]
+fn the_legend_stands_once_where_a_limit_is_marked_and_nowhere_else() {
+    assert!(LEGEND.chars().count() <= 80, "{LEGEND}");
+    let marked: Vec<&str> = parameter_limits()
+        .iter()
+        .map(|row| row.class_path)
+        .collect();
+    let (mut with, mut without) = (0, 0);
+    for meta in class_metadata() {
+        let path = meta.class_path;
+        let run = if TIMETABLES.contains(&path) {
+            describe_timetable(path, false)
+        } else {
+            describe(meta, false)
+        };
+        assert_eq!(run.code, 0, "{path}");
+        let lines: Vec<&str> = run.stdout_text().lines().collect();
+        let legends = lines.iter().filter(|line| **line == LEGEND).count();
+        if marked.contains(&path) {
+            assert_eq!((legends, lines.last()), (1, Some(&LEGEND)), "{path}");
+            with += 1;
+        } else {
+            assert_eq!(legends, 0, "{path}");
+            assert!(!run.stdout_text().contains("catalog tag"), "{path}");
+            without += 1;
+        }
+        // The JSON has no legend: its reader has the README.
+        let json = if TIMETABLES.contains(&path) {
+            describe_timetable(path, true)
+        } else {
+            describe(meta, true)
+        };
+        assert!(!json.stdout_text().contains(LEGEND), "{path}");
+    }
+    // Both sides were seen, the marked one for every row of the engine's limits.
+    assert_eq!(with, marked.len());
+    assert!(with > 0 && without > with, "{with} with, {without} without");
 }
 
 #[test]

@@ -34,4 +34,6 @@ notes:
 links:
   source at the pinned Buildings commit: https://github.com/lbl-srg/modelica-buildings/blob/a131864e4c4df22ebcd52bb8da439de0087ac365/Buildings/Controls/OBC/CDL/Reals/LimitSlewRate.mo
   help in the latest Buildings release (may drift from the pin): https://simulationresearch.lbl.gov/modelica/releases/latest/help/Buildings_Controls_OBC_CDL_Reals.html#Buildings.Controls.OBC.CDL.Reals.LimitSlewRate
+
+(not part of the catalog tag): engine-enforced, not in the catalog's identity
 --- stderr

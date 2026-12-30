@@ -30,13 +30,19 @@ use oce_api::{
     Value as EngineValue, ValueType, catalog, class_metadata, class_ports, enumeration_by_id,
     enumeration_class_path,
 };
-use oce_vocab::{ClassVocab, Side, class_vocab, parameter_base_name, parameter_range};
+use oce_vocab::{
+    ClassVocab, NOT_IN_CATALOG_TAG, Side, class_vocab, parameter_base_name, parameter_range,
+};
 use serde_json::{Value, json};
 
 use super::Outcome;
 use super::catalog_params::{parse_params, text_type_name, type_name};
 use crate::report::Report;
 use crate::{Exit, codes};
+
+/// What [`NOT_IN_CATALOG_TAG`] means, after the mark itself on the last line of a text listing that
+/// shows it (issue #1432). The whole line fits 80 characters.
+const MARK_MEANING: &str = "engine-enforced, not in the catalog's identity";
 
 /// Run `catalog`.
 pub(crate) fn run(class: Option<&str>, json: bool, params: &[String]) -> Outcome {
@@ -436,7 +442,19 @@ impl<'a> ClassView<'a> {
             }
         }
         self.write_notes_and_links(&mut text);
+        if self.shows_a_marked_limit() {
+            let _ = writeln!(text, "\n{NOT_IN_CATALOG_TAG}: {MARK_MEANING}");
+        }
         text
+    }
+
+    /// Whether a range line of the class ends in [`NOT_IN_CATALOG_TAG`].
+    fn shows_a_marked_limit(&self) -> bool {
+        self.meta.parameters.iter().any(|parameter| {
+            self.parameter_range(parameter)
+                .iter()
+                .any(|line| line.ends_with(NOT_IN_CATALOG_TAG))
+        })
     }
 
     /// The `notes:` and `links:` sections of the text rendering.
