@@ -1,6 +1,6 @@
 ---
-section: Changed
+section: Fixed
 ---
-- The ingest bounds in the host responsibilities state what each node of a CXF document costs a read
-  as the ceiling the tests hold, such as at most 1,660 bytes, with the measured figure as a dated
-  example. A check keeps the two the same. No limit changes (#1471).
+- The host responsibilities promised too little memory for the nodes of a CXF document. They now give
+  a tested ceiling for each named document and node count: 254 MB for the heaviest load found (was
+  49 MB for 65,536 nodes) and 25 MB for a refusal with an escaped key. No limit changes (#1471).
