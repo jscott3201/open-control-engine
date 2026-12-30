@@ -506,7 +506,8 @@ The now-retired steady-state `Engine::tick()` on real G36 fixtures, through the 
 Stated explicitly, because the gap between these and the numbers below is where a wrong
 conclusion would come from.
 
-- **Load / parse / resolve throughput** beyond the single `load_ms` column.
+- **Load / parse / resolve throughput** beyond the load table below and the `load_cxf` row under
+  [Capture, encoding and restore](#capture-encoding-and-restore).
 - **Tail latency.** These are means over millions of ticks. For equipment control the tail
   usually matters more than the mean, and one property that governs it — whether the evaluator
   thread allocates during a block tick — is gated separately and much more strictly, by
@@ -529,9 +530,13 @@ conclusion would come from.
   child owns: a host reads the figures above or counts with an allocator of its own.
   [#1252](https://github.com/jscott3201/open-control-engine/issues/1252) is the design issue for
   one.
-- **Store-backed input staging under a real durable store.** Runs below use the in-memory store.
+- **Storage.** `oce-api` calls no storage port. The runs below date from before that and used the
+  in-memory store.
 
 ## Runs
+
+The runs in this section are the oldest on the page. The first table times the removed `tick()`, the
+second `load_cxf`. Later measurements have sections of their own above.
 
 ### 2026-07-30 · `b5b19e7` · Apple M5 (10 cores) · rustc 1.95.0 · macOS 26.6 · `--release`
 
@@ -627,7 +632,8 @@ report both. Time `Engine::new()` inside the measured region and let the engine 
 
 ## Adding a run
 
-Append a new `### <date> · <short SHA> · <host> · <toolchain> · <profile>` section above the
-previous ones, newest first. Never edit an older run to match a newer one: the value of this file
-is the trend, and a rewritten history has no trend in it. If a run regresses, record it and say
-so — that is the entire point of keeping the record.
+Give a new measurement a section of its own above
+[What the historical throughput runs measured](#what-the-historical-throughput-runs-measured), and
+name the date, short SHA, host, toolchain and profile in it. Never edit an older run to match a
+newer one: the value of this file is the trend, and a rewritten history has no trend in it. If a run
+regresses, record it and say so — that is the entire point of keeping the record.

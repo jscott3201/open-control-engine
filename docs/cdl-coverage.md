@@ -769,20 +769,20 @@ which it equals at every frame (issues #670 and #1212); runs of
 upstream's `CoolingCoilValve` check `PIDWithReset`'s resets and its integral, through both limits,
 on the 78 synthetic Building 33 frames, to the solver's tolerance (issues #787 and #1214). Two of them showed the engine and OpenModelica apart where a pulse such as
 `Change` is true on two consecutive frames; the settled-value rule of issue #800 resolved both, and
-eight pilots against the pinned Buildings classes check it, with ten registered differences, nine
-of them limits of a frame-sampled engine and one, the fall of a sample, open until the engine
-iterates events (issue #1166) ([execution profile](execution-profile.md#pulses-on-an-event-input)).
-Three more runs, from negative start times, equal the tool at every frame: `SampleTrigger`
-fires its instants before `t = 0` as the pinned source does (issue #835, which resolved
-`DVG-000014`). Runs of the
-pinned `Stage.mo` (issue #874) found that `Integers.Stage` evaluated its `when` once per frame
-where the tool iterates the event to a fixed point (`DVG-000015`, resolved by that issue: the
-block stores its settled state, and every NaN-free run equals the tool); at a hold that is not a
-multiple of the frame period the engine keeps its own hold and the tool fires on another
-sequence, an accepted limit registered as `DVG-000016`. The Line and Reliefs results do not cover arbitrary Real
-inputs, general tolerances, solver behavior, or broader G36 behavior. `CDL.Logical.Pre` is
-explicitly excluded from an expected-green OpenModelica differential under HostTick v1. The global
-Tier-3 report remains skipped, and no number on this page stands in for that deferred coverage.
+eight pilots against the pinned Buildings classes check it, with ten registered differences: eight
+are limits of a frame-sampled engine, and two that involve the fall of a sample (`DVG-000013` and
+`DVG-000018`) are open until the engine iterates events (issue #1166) ([execution
+profile](execution-profile.md#pulses-on-an-event-input)). Three more runs, from negative start
+times, equal the tool at every frame: `SampleTrigger` fires its instants before `t = 0` as the
+pinned source does (issue #835, which resolved `DVG-000014`). Runs of the pinned `Stage.mo` (issue
+#874) found that `Integers.Stage` evaluated its `when` once per frame where the tool iterates the
+event to a fixed point (`DVG-000015`, resolved by that issue: the block stores its settled state,
+and every NaN-free run equals the tool); at a hold that is not a multiple of the frame period the
+engine keeps its own hold and the tool fires on another sequence, an accepted limit registered as
+`DVG-000016`. The Line and Reliefs results do not cover arbitrary Real inputs, general tolerances,
+solver behavior, or broader G36 behavior. `CDL.Logical.Pre` is explicitly excluded from an
+expected-green OpenModelica differential under HostTick v1. The global Tier-3 report remains
+skipped, and no number on this page stands in for that deferred coverage.
 
 For what happens when you export a loaded sequence back out to CXF, see
 [`cxf-round-trip.md`](cxf-round-trip.md).

@@ -16,9 +16,8 @@ The leverage crates are outside the 1.0 API freeze (owner decision of 2026-12-18
 facade, with one exception: `oce-cadence`
 ([issue #1190](https://github.com/jscott3201/open-control-engine/issues/1190)) joins the freeze. It
 has no dependencies and is the one leverage crate built to be embedded, in firmware too. Whether other supported entries join it, such as the `no_std` `oce-graph` frame and blob
-entries and `oce_blocks::catalog()`, is the separate inventory in section O-04 of the design note
-`docs/design/observation.md`; this section does not settle it. It covers `oce-api` and the
-leverage crates only.
+entries and `oce_blocks::catalog()`, is not decided yet, and this section does not settle it. It
+covers `oce-api` and the leverage crates only.
 
 Nothing is published to crates.io, so a host depends on `oce-api` through git, pinned to a release
 tag or an exact commit. The leverage crates under [`crates/leverage/`](../crates/leverage/README.md)
@@ -48,7 +47,7 @@ of one copy do not match the other.
 
 | Crate | May a host pin it by commit? | What may change without notice before 1.0 (not an exhaustive list: behaviour, limits and defaults may change too) | In the 1.0 API freeze? |
 | --- | --- | --- | --- |
-| `oce-api` | Yes, at a release tag or an exact commit | Its surface may still change until the freeze | Yes; what else the freeze covers is open (O-04 of `docs/design/observation.md`) |
+| `oce-api` | Yes, at a release tag or an exact commit | Its surface may still change until the freeze | Yes; what else the freeze covers is not decided yet |
 | `oce-author` | Yes, at the host's own risk | Public types; the wire form and its JSON Schema, the text form and the CXF it emits; the finding, wire, parse and import codes | No |
 | `oce-registry` | Yes, at the host's own risk | Public types; the `oce/registry/v1` index and its schema, the selector and the path grammar; the refusal codes | No |
 | `oce-verify` | Yes, at the host's own risk | Public types; `oce/vectors/v1`, `oce/receipt/v1`, `oce/commissioning-spec/v1`, the `units/v1` table and the schemas; every error code | No |
@@ -126,8 +125,8 @@ is distinct from authored model identity and is neither portable nor serialized 
 `oce_api::catalog()` returns facade-owned `CatalogEntry` values with static metadata strings and
 owned vectors. A caller can clone them without retaining an engine or depending directly on
 `oce-blocks`. The [sole-facade consumer fixture](../crates/oce-api/tests/fixtures/catalog_consumer.rs)
-adapts every rule payload and all Studio-shaped catalog fields under the default build; `oce-api`
-declares no cargo features. The companion catalog is also supported.
+adapts every rule payload and the catalog fields to a host's own types under the default build;
+`oce-api` declares no cargo features. The companion catalog is also supported.
 
 Entries retain registry order; ports, rules, defaults and enum members retain declaration order.
 The projection includes canonical class paths, ordered port kinds/names, named/positional/width-driven
@@ -283,7 +282,7 @@ uses `Import` for byte refusals without adding/reordering stages or changing des
 
 ## Consumer responsibilities
 
-Adapters can depend on `oce-api` alone for the typed catalog and receipts. Studio owns its
+Adapters can depend on `oce-api` alone for the typed catalog and receipts. A host owns its
 source/build/features identity, catalog policy, diagnostic truncation and authored-target mapping.
 The facade catalog content tag identifies catalog bytes, not the consumer's build. The
 [compiler controls](../scripts/facade_contract/check.py) check selected public and absent names;

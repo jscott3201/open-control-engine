@@ -34,8 +34,8 @@ one graph differs between engine versions; the fixpoint holds within a version.
 
 The carve-out belongs right here rather than in a footnote: **bit-identity holds over the survivor
 cone, not necessarily over the whole input graph.** When nothing is deferred the survivor cone *is*
-the whole graph. When deferral fires, it is not, and no re-import can restore what was omitted. The
-next-but-one section is about exactly that.
+the whole graph. When deferral fires, it is not, and no re-import can restore what was omitted. [The
+deferral trap](#the-deferral-trap) is about exactly that.
 
 That promise is for graphs produced by `import_cxf`. A hand-built legacy graph may carry
 `external_inputs` with an empty `boundary_inputs` sidecar. Export keeps accepting that shape and
@@ -313,7 +313,9 @@ way, because they are attributable to no single block's presence in the document
 Imported graphs preserve the expanded root, declarations and original child endpoints.
 If deferral would omit a captured endpoint, `export`, `export_with_report` and
 `Engine::export_cxf` refuse with `io-identity-loss`, even without annotations.
-The survivor-cone behavior below applies to flat graphs without a captured interface.
+So an imported document is exported whole or refused.
+The survivor-cone behavior below applies to flat graphs without a captured interface, such as one
+built by hand.
 
 Ordinary enum-carrying blocks — any `ValueType::Enum` connector or `Value::Enum` parameter — are
 **deferred, not rejected**. The block *and its entire transitive downstream cone* are omitted from
@@ -323,8 +325,9 @@ despite being selected for deferral. Each omission is reported as a `DiagCode::E
 **warning**, which is non-aborting (`crates/oce-cxf/src/export_defer.rs`). The cone is a least
 fixpoint: a single enum connector near the front of a chain dooms everything downstream of it.
 
-How large does that get in practice? The G36 corpus pins two cases as tripwires
-(`crates/oce-cxf/tests/export_g36_roundtrip.rs`):
+How large can that get? `export` refuses these two G36 graphs as imported. The test
+`crates/oce-cxf/tests/export_g36_roundtrip.rs` takes their captured interface away and pins what is
+deferred then:
 
 | Fixture | Blocks in graph | Blocks deferred | Share |
 | --- | --- | --- | --- |
@@ -337,8 +340,8 @@ shell (`crates/oce-cxf/src/export.rs`). In principle, then, all but one block ca
 from an export that returns `Ok`.
 
 And `export()` **discards the warnings** (`crates/oce-cxf/src/lib.rs` — it destructures them
-into `_warnings`). A caller using `export()` alone cannot distinguish a complete export from one
-that dropped 39 % of the graph. Both return `Ok(Vec<u8>)`.
+into `_warnings`). For such a flat graph, a caller using `export()` alone cannot distinguish a
+complete export from one that dropped 39 % of the graph. Both return `Ok(Vec<u8>)`.
 
 **Use `export_with_report`** (`oce_cxf::export_with_report` in `crates/oce-cxf/src/lib.rs`). It returns an `ExportReport` with
 `bytes` and `warnings` (`ExportReport` in `crates/oce-cxf/src/lib.rs`); the bytes are identical to what

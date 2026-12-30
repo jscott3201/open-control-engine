@@ -403,6 +403,7 @@ x86_64 and arm64 never share one):
 | `gate` | — | `gate (full)` |
 | `clippy`, `build`, `rustdoc`, `default-no-db` | the job of that name | the job of that name |
 | `facade-contract`, `leverage` | `facade contract and Quickstart`, `leverage lane` | — |
+| `no-std-build` | the job of that name | — |
 | `nextest-macos` | `portable snapshot (macOS arm64, debug)` | — |
 | `workspace-windows` | — | `std build and nextest (Windows x86_64, debug)` (both) |
 | `blob-round-trip-wasm` | `blob round trip (wasm32-wasip1 under wasmtime)` | — |
@@ -916,6 +917,10 @@ accuracy claim.
 **A runner type that is unavailable fails the check closed.** A cell that cannot get an
 `ubuntu-24.04-arm` runner stays queued, its fan-in never starts, and `CI OK` never reports success;
 there is no fallback to emulation and no skipped cell.
+
+The whole suites of `oce-graph`, `oce-validate`, `oce-model`, `oce-cxf` and `oce-store` run per PR
+too, on x86_64 in debug codegen (`crate-tests`), and the leverage lane runs those of the leverage
+crates.
 
 The remainder waits for the nightly release gate. A change outside the named test subsets can show
 a fully green PR having executed none of its own tests, and its [local proof](#the-local-proof)
