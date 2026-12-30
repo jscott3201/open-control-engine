@@ -154,7 +154,7 @@ fn many_deep_listers_of_a_disabled_output_are_each_walked_to_the_bound_once_a_pa
             let own = format!("{name}.y");
             block[0]["S231:hasOutput"] = references(&[own.as_str(), "sub.yd"]);
         });
-        // The most measured is 17.8 steps an item and 73.1 reads of keys a lister.
+        // The most measured is 17.8 steps an item and 75.1 reads of keys a lister.
         let (outcome, cost) = counted_claims(
             graph,
             Walks::new(blocks, 3),
@@ -220,7 +220,7 @@ fn many_deep_blocks_that_both_list_and_read_a_disabled_output_are_each_walked_on
             block[0]["S231:hasOutput"] = references(&[own.as_str(), "sub.yd"]);
             block[2]["S231:isConnectedTo"] = references(&["sub.yd"]);
         });
-        // The most measured is 25.1 steps an item and 74.1 reads of keys a lister.
+        // The most measured is 25.1 steps an item and 75.1 reads of keys a lister.
         let (outcome, cost) = counted_claims(
             graph,
             Walks::new(blocks, 4),
