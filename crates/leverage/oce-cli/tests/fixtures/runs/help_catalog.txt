@@ -21,7 +21,7 @@ Options:
           [possible values: auto, always, never]
 
       --param <NAME=VALUE>
-          A parameter value for port resolution (`nin=3`, `k_2=1.5`), spelled as in a sequence; repeatable
+          A parameter value for port resolution (`nin=3`, `k_2=1.5`), a number spelled as in a sequence; repeatable
 
   -h, --help
           Print help (see a summary with '-h')

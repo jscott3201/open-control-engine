@@ -5,11 +5,11 @@
 //! as the canonical wire form (`oce_author::to_wire_string`), exit `0`. With `-o FILE` the
 //! document is written atomically (`atomic_write`) and stdout is the `oce-report/1` report.
 //! Anything that leaves the run without a document is exit `2` with the report. The verb never
-//! answers `1`: it reads and writes, and judges nothing. In particular it does not validate, so
-//! the sequence it writes may still carry what `oce validate` reports (a reserved word as a name,
-//! a class the catalog lacks): the importer carries such things by design, for the validator to
-//! name in the author's terms. Once the document is written, a warning on stderr names what
-//! `oce validate` refuses in it (`import_warning`, issue #1430); the exit and stdout do not change.
+//! answers `1`: no judgement refuses a document that the importer can carry. The sequence it writes
+//! may still hold what `oce validate` refuses (a reserved word as a name, a class the catalog
+//! lacks), by design. So the verb validates the sequence once the document is written, and a warning
+//! on stderr names each refusal in the author's terms (`import_warning`, issue #1430). The warning
+//! changes neither the exit nor stdout.
 //!
 //! Order, the first refusal winning:
 //!

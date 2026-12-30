@@ -215,7 +215,27 @@ fn a_very_long_name_is_cut() {
         }
         // The document has each name whole.
         assert!(run.stdout.len() > 12 * class.len(), "{form}");
+        // At the bound, not only below it: the text is ASCII up to the mark.
+        for (index, line) in lines[..10].iter().enumerate() {
+            let named = format!("in.cxf.json: warning[class-not-found] b{index}: ");
+            let detail = line.strip_prefix(&named).expect("the subject is whole");
+            assert_eq!(detail.len(), 480, "{detail}");
+        }
     }
+    // A block and a parameter, each shorter than the bound, whose subject is not.
+    let (block, parameter) = ("b".repeat(121), "p".repeat(121));
+    let one = with_blocks(1, "Reals.GreaterThreshold", &parameter, &real("1.0"));
+    let one = String::from_utf8(one)
+        .expect("UTF-8")
+        .replace(&format!("{ROOT}.b0"), &format!("{ROOT}.{block}"));
+    let run = import_hostile("long_subject", one.as_bytes(), &[]);
+    let line = stderr(&run).lines().next().expect("a warning");
+    let rest = line
+        .strip_prefix("in.cxf.json: warning[unknown-parameter] ")
+        .unwrap_or_else(|| panic!("{line}"));
+    let (subject, _) = rest.split_once(": ").expect("a subject and a detail");
+    assert_eq!(subject, format!("{block}.{}…", "p".repeat(160 - 122 - 3)));
+    assert_eq!(subject.len(), 160);
 }
 
 /// The importer refuses an invisible character in every name and value it reads, so the one string

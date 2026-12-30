@@ -940,7 +940,8 @@ from the facade's catalog; the meanings come from the block vocabulary
   listed, in `classes` and as `class`. `inputs` and `outputs` are `null` for the eight whose ports
   depend on a value (the three `TimeTable` sources, `MatrixMax`, `MatrixMin` and the three vector
   filters) and wherever a given value is refused. Ports in the report are therefore no sign that the
-  class resolved: the exit status and `findings` say that.
+  class resolved. For one class the exit status and `findings` say that. In the class list, a class
+  that needs values has a parameter whose `default.kind` is `required`.
 - **`(not part of the catalog tag)`** ends a line of `range` about a limit that a load enforces
   beside the catalog's rules: `h >= 0.0 (not part of the catalog tag)`. Two engines with the same
   catalog tag can differ in these limits, so compare the lines too where that matters. Such a line
@@ -958,13 +959,16 @@ from the facade's catalog; the meanings come from the block vocabulary
 - A **reserved** lowering identity has no vocabulary: its strings are `""`, its `notes` `[]` and
   its `links` `null`.
 
-A `--param` number is spelled as a sequence spells it (issue #534): `nin=+3`, `nin=003`, `p=1.` and
-`p=.5` are `malformed-value`, exit `2`, because the text form refuses the same spellings and an
-author copies the value from one to the other. An element past its array's length (`k_3=1` at `nin=2`)
-is the engine's refusal, exit `1`.
+A `--param` number is taken exactly where a sequence takes the same text, and with the same value
+(issues #534 and #1506), because an author copies it from one to the other. `nin=+3`, `nin=003`,
+`p=1.` and `p=.5` are `malformed-value`, exit `2`, and so is a whole number above 2^53 in magnitude for a
+Real parameter (`p=9007199254740993`), which its Real may round: written `9007199254740993.0` it is
+taken, rounded as in a sequence. A unit suffix (`1 h`) belongs to a sequence alone. An element past
+its array's length (`k_3=1` at `nin=2`) is the engine's refusal, exit `1`.
 
 The report schema is still `oce-report/1`: these keys were added (issues #500 and #534) and none was
-removed or changed, so a reader of the earlier shape still reads this one.
+removed. The values of two changed: `inputs` and `outputs` are lists for the 31 classes above, where
+they were `null` until issue #534. A reader that took `null` as "needs a value" looks at `default.kind`.
 
 ### Scale factors
 
@@ -1229,7 +1233,9 @@ class's JSON report and requires the binary's text to be exactly that, for all 1
 required values given and again without any (every port's and parameter's `unit:` line included);
 `tests/catalog_elements.rs` breaks each `elements` line in a table the engine refuses, and puts it
 right in one it takes; `tests/catalog_missing_values.rs` holds the ports shown without a value to
-those the engine resolves with one, and the refusals that keep the report; `tests/files.rs` covers `fmt`
+those the engine resolves with one, and the refusals that keep the report; `tests/catalog_ports.rs`
+holds over every class that ports are shown without resolving only where no connector is an array and
+no value of a sweep changes them; a unit test holds `--param` numbers to a loaded sequence, bit for bit; `tests/files.rs` covers `fmt`
 over the `oce-author` text fixtures (referenced in place), `--write`, `-o` and a warning-free
 engine load of every emitted bundle; `tests/atomic_writes.rs` the write hardening (a planted link
 or file at the temporary name, permissions, a link or directory target refused, a failed write's

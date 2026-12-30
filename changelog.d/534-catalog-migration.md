@@ -1,7 +1,7 @@
 ---
 section: Migration notes
 ---
-- **CLI:** For `oce catalog`: a script that reads the report of a class without its required values
-  passes `--json`; one that takes a `null` port list as "does not resolve" reads the exit status or
-  `findings`; and a `--param` number drops a leading `+` or zero and has a digit on each side of its
-  `.` (`3`, `1.0`, `0.5`) (#534).
+- **CLI:** A script that reads the report of one `oce catalog` class without its required values passes
+  `--json`. Ports that are not `null` no longer mean that a class resolved. For one class, read the exit
+  status or `findings`. In the class list, a class that needs values has a parameter whose
+  `default.kind` is `required` (#534).

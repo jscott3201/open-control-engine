@@ -50,6 +50,13 @@ fn a_given_value_is_not_named_as_missing() {
     assert_eq!(limiter(&["--param", "uMax=0"]), (1, vec![lower.into()]));
     let both = ["--param", "uMin=0", "--param", "uMax=1"];
     assert_eq!(limiter(&both), (0, vec![]));
+    // An element given is its array given: the listing names the period alone.
+    let cells = ["--param", "table_1_1=0", "--param", "table_1_2=1"];
+    let run = oce(&[&["catalog", TIMETABLES[1]], &cells[..]].concat(), b"");
+    assert_eq!(run.code, 1);
+    let start =
+        "\n\nmissing (required, no default):\n  --param period=VALUE (Real)\n\nparameters:\n";
+    assert!(run.stdout_text().contains(start), "{}", run.stdout_text());
     // One cell counts as a table: the engine says which other cells it needs.
     let table = ["catalog", TIMETABLES[0], "--param", "table_1_1=0"];
     let run = oce(&table, b"");
@@ -58,6 +65,44 @@ fn a_given_value_is_not_named_as_missing() {
         run.report()["findings"][0]["code"],
         "parameter-out-of-range"
     );
+}
+
+#[test]
+fn the_rendering_says_that_a_value_is_missing_and_not_that_one_is_refused() {
+    let rendered = |params: &[&str]| {
+        let args = ["catalog", "CDL.Integers.Stage", "--render", "always"];
+        let run = oce(&[&args[..], params].concat(), b"");
+        assert_eq!(run.code, 1);
+        String::from_utf8(run.stderr).expect("UTF-8")
+    };
+    let missing = "a required value is missing\n";
+    let refused = "ports do not resolve at this parameter table\n";
+    let text = rendered(&[]);
+    assert!(text.ends_with(missing), "{text}");
+    let text = rendered(&["--param", "n=0"]);
+    assert!(text.ends_with(refused), "{text}");
+}
+
+/// The class list has no exit status and no finding for one class, so this is how its reader tells
+/// a class that needs values, whatever its ports are (the migration step of issue #534).
+#[test]
+fn a_class_of_the_list_needs_values_exactly_when_a_default_is_required() {
+    let run = oce(&["catalog", "--json"], b"");
+    assert_eq!(run.code, 0);
+    let report = run.report();
+    assert_eq!(report["findings"], serde_json::json!([]));
+    let (mut needing, mut complete) = (0, 0);
+    for class in report["classes"].as_array().expect("classes") {
+        let path = class["class_path"].as_str().expect("a path");
+        let needs = class["parameters"]
+            .as_array()
+            .expect("parameters")
+            .iter()
+            .any(|parameter| parameter["default"]["kind"] == "required");
+        assert_eq!(needs, class_ports(path, &[]).is_err(), "{path}");
+        if needs { needing += 1 } else { complete += 1 }
+    }
+    assert_eq!((needing, complete), (39, 97));
 }
 
 /// A refused value is the answer, whatever is missing beside it: no listing, no ports.

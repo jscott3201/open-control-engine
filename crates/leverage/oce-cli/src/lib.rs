@@ -456,8 +456,8 @@ enum Command {
         /// Print the JSON report instead of text.
         #[arg(long)]
         json: bool,
-        /// A parameter value for port resolution (`nin=3`, `k_2=1.5`), spelled as in a sequence;
-        /// repeatable.
+        /// A parameter value for port resolution (`nin=3`, `k_2=1.5`), a number spelled as in a
+        /// sequence; repeatable.
         #[arg(long = "param", value_name = "NAME=VALUE", requires = "class")]
         params: Vec<String>,
     },
