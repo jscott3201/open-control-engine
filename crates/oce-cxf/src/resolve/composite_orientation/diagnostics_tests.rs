@@ -5,7 +5,8 @@ use std::collections::HashMap;
 use serde_json::json;
 
 use super::{CompositeOrientation, Polarity};
-use crate::dto::{CxfDocument, Node};
+use crate::dto::CxfDocument;
+use crate::node_map::NodeMap;
 use crate::resolve::specialize::Specialization;
 
 /// A top composite whose nested composite input `sub.u` (erased by lowering) drives one leaf
@@ -40,7 +41,7 @@ fn document() -> CxfDocument {
 #[test]
 fn memoized_expansion_verdict_equals_a_fresh_evaluation_per_target_and_polarity() {
     let doc = document();
-    let by_id: HashMap<&str, &Node> = doc
+    let by_id: NodeMap<'_> = doc
         .graph
         .iter()
         .map(|node| (node.id.as_str(), node))

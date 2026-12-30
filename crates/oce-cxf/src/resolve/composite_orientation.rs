@@ -29,7 +29,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::dto::{CxfDocument, Node};
+use crate::dto::CxfDocument;
+use crate::key::Key;
+use crate::node_map::NodeMap;
 use crate::work;
 use oce_diag::{DiagCode, Diagnostic};
 
@@ -112,18 +114,18 @@ pub(super) struct CompositeOrientation {
     pruned_parents: HashMap<NodeIx, Option<NodeIx>>,
     /// Each active port a pruned node lists as its own output, with every such pruned node
     /// (`dropped_drivers`): the port was reinstated for an active composite that declares it.
-    pruned_output_listers: HashMap<String, Vec<NodeIx>>,
+    pruned_output_listers: HashMap<String, Vec<Key<NodeIx>>>,
     /// Each disabled boundary port of a nested composite, input or output, a pruned node lists as
     /// its own output, with every such pruned node (`same_composite` and `dropped_drivers`): a
     /// disabled port's neighbours are often disabled with it.
-    disabled_boundary_listers: HashMap<String, Vec<NodeIx>>,
+    disabled_boundary_listers: HashMap<String, Vec<Key<NodeIx>>>,
 }
 
 impl CompositeOrientation {
     /// Index active port ownership, composite boundaries, containment, and graph order.
     pub(super) fn new(
         doc: &CxfDocument,
-        by_id: &HashMap<&str, &Node>,
+        by_id: &NodeMap<'_>,
         root: &str,
         specialization: &Specialization,
     ) -> Self {
@@ -286,7 +288,7 @@ impl CompositeOrientation {
     pub(super) fn canonical_connections<'a>(
         &self,
         doc: &'a CxfDocument,
-        by_id: &HashMap<&str, &Node>,
+        by_id: &NodeMap<'_>,
         specialization: &Specialization,
     ) -> CanonicalConnections<'a> {
         let mut endpoints = LoweringEndpoints::default();
@@ -479,7 +481,7 @@ impl CompositeOrientation {
 }
 
 fn reachable_containment_members<'a>(
-    by_id: &HashMap<&'a str, &'a Node>,
+    by_id: &NodeMap<'a>,
     root: &'a str,
     specialization: &Specialization,
 ) -> HashSet<&'a str> {
@@ -542,7 +544,7 @@ mod tests {
             value["@graph"].as_array_mut().expect("@graph").swap(3, 4);
         }
         let doc: CxfDocument = serde_json::from_value(value).expect("document");
-        let by_id: HashMap<&str, &Node> = doc
+        let by_id: NodeMap<'_> = doc
             .graph
             .iter()
             .map(|node| (node.id.as_str(), node))
@@ -632,7 +634,7 @@ mod tests {
             ]
         });
         let doc: CxfDocument = serde_json::from_value(value).expect("document");
-        let by_id: HashMap<&str, &Node> = doc
+        let by_id: NodeMap<'_> = doc
             .graph
             .iter()
             .map(|node| (node.id.as_str(), node))
@@ -664,7 +666,7 @@ mod tests {
             ]
         });
         let first_doc: CxfDocument = serde_json::from_value(value.clone()).expect("document");
-        let first_by_id: HashMap<&str, &Node> = first_doc
+        let first_by_id: NodeMap<'_> = first_doc
             .graph
             .iter()
             .map(|node| (node.id.as_str(), node))
@@ -690,7 +692,7 @@ mod tests {
             }
         }
         let second_doc: CxfDocument = serde_json::from_value(value).expect("canonical document");
-        let second_by_id: HashMap<&str, &Node> = second_doc
+        let second_by_id: NodeMap<'_> = second_doc
             .graph
             .iter()
             .map(|node| (node.id.as_str(), node))

@@ -2,8 +2,6 @@
 //! constraints by graph position after resolving direction within each owner.
 //! Repeated references never rescan the target's type or duplicate its diagnostic.
 
-use std::collections::HashMap;
-
 use oce_diag::{DiagCode, Diagnostic, quoted_identifier};
 
 use super::instance_interface::{
@@ -12,6 +10,7 @@ use super::instance_interface::{
 };
 use super::{CxfDocument, Node, ResolverDiagnostics, bridge, first_type, local_name};
 use crate::expand::{Role, node_role};
+use crate::node_map::NodeMap;
 
 #[derive(Clone, Copy, Default)]
 struct Listings {
@@ -49,7 +48,7 @@ impl Listings {
 /// multi-type declarations and instance cardinality keep their existing reader.
 pub(super) fn check(
     doc: &CxfDocument,
-    index: &HashMap<&str, (usize, &Node)>,
+    index: &NodeMap<'_, (usize, &Node)>,
     diags: &mut ResolverDiagnostics,
 ) {
     let mut listings = vec![Listings::default(); doc.graph.len()];

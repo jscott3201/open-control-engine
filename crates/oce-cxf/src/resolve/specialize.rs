@@ -9,6 +9,7 @@ use oce_model::{EnumClassId, enum_class_id, enum_member_ordinal};
 use crate::bridge::class_path_of;
 use crate::document_groundings::DocumentGroundings;
 use crate::dto::{IriRef, Node};
+use crate::node_map::NodeMap;
 use crate::resolve::ResolverDiagnostics;
 use crate::scope_chain::ScopeFrame;
 use crate::work;
@@ -51,7 +52,7 @@ impl Specialization {
 ///   after the propagation loop completes ([`mark_pruned_instance_members`]).
 pub(super) fn specialize<'a>(
     doc: &'a crate::dto::CxfDocument,
-    by_id: &HashMap<&str, &'a Node>,
+    by_id: &NodeMap<'a>,
     diags: &mut ResolverDiagnostics,
 ) -> (Specialization, WithheldFindings<'a>) {
     let mut specialization = Specialization::default();
@@ -128,10 +129,7 @@ pub(super) fn specialize<'a>(
 /// pair is never owner-legal — both members refuse under `colliding-member-identity` — so what
 /// array order can still move there is the attribution on an already-refused import, never
 /// whether a document is accepted and never a grounded value on one that is.
-fn valued_member_declarations<'a>(
-    parent: &'a Node,
-    by_id: &HashMap<&str, &'a Node>,
-) -> Vec<&'a str> {
+fn valued_member_declarations<'a>(parent: &'a Node, by_id: &NodeMap<'a>) -> Vec<&'a str> {
     let mut members: Vec<&str> = parent
         .has_instance
         .iter()
@@ -215,7 +213,7 @@ fn mark_pruned_instance_members(
     specialization.inactive.extend(marks);
 }
 
-fn mark_inactive(node: &Node, by_id: &HashMap<&str, &Node>, inactive: &mut HashSet<String>) {
+fn mark_inactive(node: &Node, by_id: &NodeMap<'_>, inactive: &mut HashSet<String>) {
     let mut work = vec![node];
     let mut visited = HashSet::new();
     while let Some(node) = work.pop() {
@@ -261,7 +259,7 @@ fn mark_inactive(node: &Node, by_id: &HashMap<&str, &Node>, inactive: &mut HashS
 fn complete_scope<'a>(
     parent: &'a Node,
     members: &[&'a str],
-    by_id: &HashMap<&str, &'a Node>,
+    by_id: &NodeMap<'a>,
     groundings: &mut DocumentGroundings,
     withheld: &mut WithheldFindings<'a>,
     diags: &mut ResolverDiagnostics,

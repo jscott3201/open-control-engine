@@ -205,7 +205,7 @@ impl CompositeOrientation {
                 };
                 listers
                     .iter()
-                    .any(|&lister| self.on_driven_side(boundary, lister) == Ok(true))
+                    .any(|lister| self.on_driven_side(boundary, *lister.value()) == Ok(true))
                     .then_some(port)
             })
             .filter_map(|port| endpoints.lookup(port))

@@ -57,6 +57,7 @@ use oce_model::{EnumClassId, Value};
 
 use crate::dto::{CxfValue, Node};
 use crate::ground::{GroundErr, ground_param_value};
+use crate::node_map::NodeMap;
 use crate::parameter_reads::Grounded;
 
 /// A result kept for later owners, with its evaluation-only replay charge.
@@ -132,10 +133,7 @@ impl DocumentGroundings {
     /// Nothing kept yet, for owners `owners` whose parameter nodes `by_id` finds: a node any two
     /// of them list (`hasParameter` and `hasConstant`, an owner counted once however often it
     /// lists the node) is shared. Linear in the listings.
-    pub(crate) fn of<'n>(
-        owners: impl IntoIterator<Item = &'n Node>,
-        by_id: &HashMap<&str, &Node>,
-    ) -> Self {
+    pub(crate) fn of<'n>(owners: impl IntoIterator<Item = &'n Node>, by_id: &NodeMap<'_>) -> Self {
         let mut owners_of: HashMap<&str, (usize, &str)> = HashMap::new();
         let mut shared = BTreeSet::new();
         for owner in owners {

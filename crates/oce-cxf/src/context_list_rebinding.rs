@@ -45,24 +45,29 @@
 //! has room, so no hash order reaches the output and a document sets neither the size of a
 //! diagnostic nor the work of building one the list has no room for.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use crate::authored_diagnostics::AuthoredDiagnostics;
+use crate::key::Key;
 use crate::work;
 use oce_diag::quoted_identifier;
 use oce_diag::{DiagCode, Diagnostic};
 
 use super::token_expansion::PrefixTable;
 
+/// A term as the maps below hold it, owned; one borrowed from the document looks it up.
+type Term<'t> = Key<Cow<'t, str>>;
+
 /// The bindings of a `@context` list as its maps are merged in order: which entry first bound each
 /// term to the IRI in force, and the terms a later entry bound to a different one.
 #[derive(Debug, Default)]
 pub(super) struct ListBindings {
     /// The entry of the list that first bound each term to its IRI in force.
-    first: BTreeMap<String, usize>,
+    first: BTreeMap<Term<'static>, usize>,
     /// Each term a later entry bound to a different IRI: the entry of its first binding and that
     /// of the first later binding that differs from it.
-    rebound: BTreeMap<String, (usize, usize)>,
+    rebound: BTreeMap<Term<'static>, (usize, usize)>,
 }
 
 impl ListBindings {
@@ -71,21 +76,23 @@ impl ListBindings {
     /// rebind it); the later binding still replaces the earlier one in `table`, so every other rule
     /// reads the context as JSON-LD merges it.
     pub(super) fn bind(&mut self, table: &mut PrefixTable, term: &str, iri: &str, entry: usize) {
+        let key = Term::new(Cow::Borrowed(term));
+        let owned = || Term::new(Cow::Owned(term.to_owned()));
         work::read_text(term);
         match table.get_mut(term) {
             Some(held) if held.as_str() == iri => {}
             Some(held) => {
                 work::read_text(term);
-                if !self.rebound.contains_key(term) {
+                if !self.rebound.contains_key(&key) {
                     work::read_text(term);
-                    let first = self.first.get(term).copied().unwrap_or(entry);
-                    self.rebound.insert(term.to_owned(), (first, entry));
+                    let first = self.first.get(&key).copied().unwrap_or(entry);
+                    self.rebound.insert(owned(), (first, entry));
                 }
                 iri.clone_into(held);
             }
             None => {
                 work::read_text(term);
-                self.first.insert(term.to_owned(), entry);
+                self.first.insert(owned(), entry);
                 table.insert(term.to_owned(), iri.to_owned());
             }
         }
@@ -94,6 +101,7 @@ impl ListBindings {
     /// Raise the refusal of each rebound term into `diags`, in term order.
     pub(super) fn refuse(&self, diags: &mut AuthoredDiagnostics) {
         for (term, &(first, later)) in &self.rebound {
+            let term = term.value();
             diags.raise_on(term, || rebound_refusal(term, first, later));
         }
     }

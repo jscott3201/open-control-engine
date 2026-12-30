@@ -1,12 +1,12 @@
 //! Interning identity of lowering endpoints, shared lowered allocations, and repeat determinism.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use serde_json::json;
 
 use super::{EndpointIx, LoweringEndpoints};
-use crate::dto::{CxfDocument, Node};
+use crate::dto::CxfDocument;
+use crate::node_map::NodeMap;
 use crate::resolve::ResolverDiagnostics;
 use crate::resolve::composite::{LoweredCxf, lower};
 use crate::resolve::composite_orientation::CompositeOrientation;
@@ -56,7 +56,7 @@ fn document() -> CxfDocument {
     .expect("document")
 }
 
-fn by_id(doc: &CxfDocument) -> HashMap<&str, &Node> {
+fn by_id(doc: &CxfDocument) -> NodeMap<'_> {
     doc.graph
         .iter()
         .map(|node| (node.id.as_str(), node))

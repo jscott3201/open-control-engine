@@ -15,7 +15,8 @@ use oce_diag::{DiagCode, Diagnostic};
 use oce_model::{ModelGraph, Value};
 
 use super::{DocumentGroundings, heads_parsed_by};
-use crate::dto::{CxfDocument, CxfValue, Node};
+use crate::dto::{CxfDocument, CxfValue};
+use crate::node_map::NodeMap;
 use crate::parameter_reads::reads_counted_by;
 use crate::{CxfError, ResolveOptions, import_cxf, parse_document};
 
@@ -543,7 +544,7 @@ fn exactly_the_expression_values_of_nodes_two_owners_list_are_shared() {
           { "@id": "urn:d", "S231:value": "1 + 1" } ] }"#,
     )
     .expect("parses");
-    let by_id: std::collections::HashMap<&str, &Node> = doc
+    let by_id: NodeMap<'_> = doc
         .graph
         .iter()
         .map(|node| (node.id.as_str(), node))

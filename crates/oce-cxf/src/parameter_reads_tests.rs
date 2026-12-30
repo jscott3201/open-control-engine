@@ -13,6 +13,7 @@ use super::{
 };
 use crate::dto::{CxfValue, Node};
 use crate::ground::{ground_failure, ground_param_value};
+use crate::node_map::NodeMap;
 use crate::resolve::local_name;
 use crate::scope_chain::{ParamScope, ScopeFrame};
 use crate::sibling_bindings::SiblingBindings;
@@ -156,7 +157,7 @@ fn the_string_budget_counts_bytes_not_characters() {
 
 /// The groundings of a document whose nodes no two owners list: nothing is shared.
 fn unshared() -> DocumentGroundings {
-    DocumentGroundings::of(std::iter::empty(), &std::collections::HashMap::new())
+    DocumentGroundings::of(std::iter::empty(), &NodeMap::default())
 }
 
 /// A parameter node `urn:q` with no value, standing for the node a value belongs to.

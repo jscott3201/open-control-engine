@@ -11,6 +11,7 @@ use oce_model::{
 use crate::dto::{CxfDocument, Node};
 use crate::export_defer::deferral_set;
 use crate::export_pass_through::is_pass_through_class;
+use crate::node_map::NodeMap;
 use crate::resolve::ResolverDiagnostics;
 
 use super::attrs::connector_attrs;
@@ -193,7 +194,7 @@ pub(super) fn warn_unread(
     top: &Node,
     boundary_in: &HashSet<&str>,
     boundary_out: &HashSet<&str>,
-    by_id: &HashMap<&str, &Node>,
+    by_id: &NodeMap<'_>,
     role_aliases: &HashSet<&str>,
     read: &HashSet<&str>,
     diags: &mut ResolverDiagnostics,

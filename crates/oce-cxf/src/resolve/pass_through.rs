@@ -9,6 +9,7 @@ use oce_model::{
 };
 
 use crate::dto::{CxfDocument, Node};
+use crate::node_map::NodeMap;
 use crate::resolve::ResolverDiagnostics;
 use crate::work;
 
@@ -104,7 +105,7 @@ fn try_derive_pass_through_value_type(
 pub(super) fn materialize(
     pairs: Vec<(SharedIri, SharedIri)>,
     boundary_types: &HashMap<&str, Option<ValueType>>,
-    by_id: &HashMap<&str, &Node>,
+    by_id: &NodeMap<'_>,
     blocks: &mut Vec<BlockInstance>,
     connectors: &mut Vec<Connector>,
     external_inputs: &mut Vec<ConnectorId>,

@@ -24,6 +24,7 @@ use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use crate::node_map::NodeMap;
 use crate::resolve::ResolverDiagnostics;
 use oce_model::{ConnectorId, Dir, ValueType};
 
@@ -87,7 +88,7 @@ pub(super) struct EndpointLookups<'a> {
     /// Connector directions indexed by `ConnectorId`; Step 9 never changes a direction.
     pub(super) connector_dirs: &'a [Dir],
     /// The lowered `@graph` index.
-    pub(super) by_id: &'a HashMap<&'a str, &'a Node>,
+    pub(super) by_id: &'a NodeMap<'a>,
     /// Derived boundary types (`None` where the derivation already diagnosed the declaration).
     pub(super) boundary_types: &'a HashMap<&'a str, Option<ValueType>>,
     /// Each inactive port's declared direction

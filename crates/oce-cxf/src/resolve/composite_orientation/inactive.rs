@@ -35,6 +35,7 @@
 
 use std::collections::hash_map::Entry;
 
+use crate::key::KeySet;
 use crate::resolve::ResolverDiagnostics;
 use crate::work;
 use oce_model::Dir;
@@ -67,7 +68,7 @@ impl CompositeOrientation {
     ) {
         // Every distinct claimant, in `@graph` order, of each port more than one pruned node
         // claims; the first claimant first.
-        let mut claimants: HashMap<&'d str, Vec<NodeIx>> = HashMap::new();
+        let mut claimants: HashMap<&'d str, Vec<Key<NodeIx>>> = HashMap::new();
         let positions = &self.positions;
         for node in &doc.graph {
             let Some(&position) = positions.get(node.id.as_str()) else {
@@ -86,8 +87,8 @@ impl CompositeOrientation {
                                 {
                                     claimants
                                         .entry(port)
-                                        .or_insert_with(|| vec![first])
-                                        .push(position);
+                                        .or_insert_with(|| vec![Key::new(first)])
+                                        .push(Key::new(position));
                                 }
                             }
                             Entry::Vacant(entry) => {
@@ -102,13 +103,13 @@ impl CompositeOrientation {
                             self.disabled_boundary_listers
                                 .entry(port.to_owned())
                                 .or_default()
-                                .push(position);
+                                .push(Key::new(position));
                         }
                     } else if !input {
                         self.pruned_output_listers
                             .entry(port.to_owned())
                             .or_default()
-                            .push(position);
+                            .push(Key::new(position));
                     }
                 };
                 for port in node.has_input.iter() {
@@ -158,15 +159,15 @@ impl CompositeOrientation {
     /// its bound or at a node two composites list, so that its place, and the port's side, cannot
     /// be derived. Each claimant costs at most two bounded walks, and nothing returns early on a
     /// condition, so no condition depends on the order the claimants are read in.
-    fn claimant_owner(&self, owners: &[NodeIx]) -> ClaimOwner {
+    fn claimant_owner(&self, owners: &[Key<NodeIx>]) -> ClaimOwner {
         work::steps(owners.len());
         let mut distinct = owners.to_vec();
         distinct.sort_unstable();
         distinct.dedup();
-        if let [only] = distinct[..] {
-            return ClaimOwner::One(only);
+        if let [only] = &distinct[..] {
+            return ClaimOwner::One(*only.value());
         }
-        let claimants: HashSet<NodeIx> = distinct.iter().copied().collect();
+        let claimants: KeySet<NodeIx> = distinct.iter().copied().collect();
         let mut unowned = Unowned::default();
         let mut innermost = Vec::new();
         let mut reached_top = Vec::new();
@@ -179,14 +180,14 @@ impl CompositeOrientation {
                 Err(Sideless::NotATree) => {}
             }
         }
-        match innermost[..] {
-            [only] => return ClaimOwner::One(only),
+        match &innermost[..] {
+            [only] => return ClaimOwner::One(*only.value()),
             // Claimants that each contain the other sit in a cycle among pruned composites,
             // whose walks never reach the top: as past the bound (issue #855).
             [] => {}
             _ => unowned.too_deep = true,
         }
-        let topped: HashSet<NodeIx> = reached_top.iter().copied().collect();
+        let topped: KeySet<NodeIx> = reached_top.iter().copied().collect();
         // Every walk from a member of `topped` reached the top before, so none fails here.
         unowned.shared = reached_top.len() > 1
             && !reached_top
@@ -203,13 +204,15 @@ impl CompositeOrientation {
     /// once and `item` never counts as met.
     fn meets_every_other(
         &self,
-        item: NodeIx,
-        claimants: &HashSet<NodeIx>,
+        item: Key<NodeIx>,
+        claimants: &KeySet<NodeIx>,
     ) -> Result<bool, Sideless> {
-        let mut met = HashSet::new();
+        let item = *item.value();
+        let mut met = KeySet::default();
         self.walk_up(item, |parent| {
-            if parent != item && claimants.contains(&parent) {
-                met.insert(parent);
+            let key = Key::new(parent);
+            if parent != item && claimants.contains(&key) {
+                met.insert(key);
             }
             met.len() + 1 == claimants.len()
         })

@@ -3,13 +3,13 @@
 //! member, beside the composite chain's declared types (issue #735). Whole-document behaviour
 //! is pinned through the facade in `oce-api/tests/leaf_guard_types.rs`.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use oce_expr::EvalResult;
 use oce_model::{Value, enum_class_id};
 
 use crate::dto::Node;
+use crate::node_map::NodeMap;
 use crate::scope_chain::ScopeFrame;
 
 use super::declaration_scope::{Pass, evaluate_declarations};
@@ -41,7 +41,7 @@ fn scope(
             .map(|(name, _)| serde_json::json!({ "@id": format!("ex:M.blk.{name}") }))
             .collect::<Vec<_>>(),
     }));
-    let map: HashMap<&str, &Node> = nodes.iter().map(|n| (n.id.as_str(), n)).collect();
+    let map: NodeMap<'_> = nodes.iter().map(|n| (n.id.as_str(), n)).collect();
     evaluate_declarations(
         &leaf,
         &[],
