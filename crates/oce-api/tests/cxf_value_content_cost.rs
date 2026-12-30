@@ -682,7 +682,8 @@ fn the_list_budget_admits_its_limit_and_refuses_one_more_before_anything_is_buil
         assert!(facade.bytes_max <= reader.bytes_max + 64 * 1_024);
     }
     // One element more is refused before the document is parsed: the count builds nothing, and
-    // the refusal costs its one diagnostic. [measured: 576 for the read, 650 for the load]
+    // the refusal costs its one diagnostic, since the document has no escaped text, long number
+    // or deep nesting (`cxf_node_cost.rs` has those). [measured: 584 for the read and the load]
     let past = list(MAX_DOCUMENT_LIST_ELEMENTS + 1);
     let message = "CXF document's lists hold more than 1048576 elements, the most one document \
                    may hold in @type, S231:label, the edges and S231:value, min, max and \
@@ -707,7 +708,7 @@ fn the_value_budget_admits_its_limit_and_refuses_one_more_before_anything_is_bui
                    counts them before it reads any. Remedy: remove annotations the engine does \
                    not read.";
     // A pass-through list beside the minimal loop: the key, its elements and the loop's values
-    // one short of the budget, at it and one past it. [measured: the refusal 642 for the read
+    // one short of the budget, at it and one past it. [measured: the refusal 650 for the read
     // and for the load]
     let list = |values: usize| {
         beside(&format!(

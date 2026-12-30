@@ -3,11 +3,17 @@
 test_check_links.py imports the test class, so the documentation checks of each pull request run it.
 A change of the page alone runs no Rust test, so the two are compared here (issue #1471).
 
-The comparison reads three things from the tests: their constants, each call of `assert_at_most`,
-and that no figure is compared in another way. So a figure of the page is one that a named call
-holds, and a ceiling cannot move, or a call lose it, on one side alone. What it cannot see: whether a
-label tells the truth about the document a call measures, a figure that another file holds, and a
-sentence elsewhere on the page that contradicts the table.
+The comparison reads from the tests their constants, each call of `assert_at_most` with what it
+measures, that no figure is compared in another way, and that each test with such a call is a plain
+`#[test]` that runs from its first line to its last. So a figure of the page is one that a named call
+holds, and a ceiling cannot move, or a call lose it, on one side alone. The two sentences of the page
+that keep a reader from taking the table for a maximum, and that give the cost of a refusal, are held
+word for word.
+
+What it cannot see: whether a function the tests call builds or measures what its name says (a lighter
+builder that keeps its published sizes passes), whether a label tells the truth about its document, a
+figure that another file holds, and a sentence that contradicts the table without a new figure under
+its heading, or anywhere else on the page.
 """
 
 from __future__ import annotations
@@ -28,7 +34,7 @@ TABLE_HEAD = ["| Document | Nodes | Cost | At most, bytes | Measured, bytes |",
 
 
 class Line(NamedTuple):
-    """One line of the table: `counts` names a constant of the tests, or holds one in braces."""
+    """One line of the table; a name in braces is a constant of the tests."""
 
     document: str
     counts: str
@@ -43,10 +49,13 @@ EMPTY = "`{}`, refused for its missing `@id`"
 BARE = "a small model, and nodes with only an `@id`"
 BLOCKS = "`AddParameter` blocks of four nodes, in a chain"
 ATTRIBUTED = "the same with a `unit`, `quantity`, `min` and `max` on each port"
-READ_DOCUMENT = ("the heaviest read found: three empty terms, a `max` and a key no field models on each "
-                 "node, and one `min` of about 2^20 zeros")
-LOAD_DOCUMENT = ("the heaviest load found: `AddParameter` blocks with port attributes and long labels, a "
-                 "`TriggeredMovingMean` that fills the run state and a written 360 × 360 `MatrixGain`")
+BOXED = ("a small model, three empty terms, a `max` and a key no field models on each other node, and one "
+         "`min` of {BOXED_MEMBERS_ZEROS} zeros")
+LISTS = ("{REPEATED_LISTS[0]} lists of {REPEATED_LISTS[1]} `\"0\"`, which one block lists twice, refused in the "
+         "resolver")
+GAIN = ("a `TriggeredMovingMean` that fills the run state, a written {WIDE_GAIN[0]} × {WIDE_GAIN[1]} "
+        "`MatrixGain` and {WIDE_GAIN_BLOCKS} `AddParameter` blocks, their inputs driven by one output with long "
+        "labels")
 
 LINES = (
     Line(EMPTY, "{NODE_COUNTS}", EACH, "BARE_NODE_CEILING",
@@ -75,33 +84,32 @@ LINES = (
     Line(ATTRIBUTED, "{CHAIN_COUNTS_PAST_DOUBLING}", EACH, "ATTRIBUTED_BLOCK_NODE_PAST_DOUBLING_CEILING",
          ('assert_at_most("blocks with port attributes, past a doubling", node_peak(|n| chain(n, true), '
           '&CHAIN_COUNTS_PAST_DOUBLING, true), ATTRIBUTED_BLOCK_NODE_PAST_DOUBLING_CEILING)',)),
-    Line(BARE + ", or with only a relative one", "{NODE_COUNTS[2]}", "the read, above its parse",
+    Line(BARE + ", or with only a relative one, refused", "{NODE_COUNTS[2]}", "the read, above its parse",
          "READ_ABOVE_PARSE_CEILING",
          ('assert_at_most("only an @id, the read above the parse", read_above_parse(&orphans(NODE_COUNTS[2])), '
           'READ_ABOVE_PARSE_CEILING)',
           'assert_at_most("a relative @id, the read above the parse", '
           'read_above_parse(&relative_ids(NODE_COUNTS[2])), READ_ABOVE_PARSE_CEILING)')),
     Line(BARE, "{BUDGET_NODES}", "the read", "BARE_BUDGET_READ_CEILING",
-         ('assert_at_most("a budget of nodes with only an @id, read", reader, BARE_BUDGET_READ_CEILING)',)),
+         ('assert_at_most("a budget of nodes with only an @id, read", read_peak(&orphans(BUDGET_NODES)), '
+          'BARE_BUDGET_READ_CEILING)',)),
     Line(EMPTY, "{BUDGET_NODES}", "the read", "EMPTY_BUDGET_READ_CEILING",
-         ('assert_at_most("a budget of {} nodes, refused", reader.bytes_max, EMPTY_BUDGET_READ_CEILING)',)),
-    Line(READ_DOCUMENT, "{BUDGET_NODES}", "the read", "HEAVIEST_READ_CEILING",
-         ('assert_at_most("the heaviest read", reader, HEAVIEST_READ_CEILING)',)),
-    Line("each per-node line above, the small model at the node budget and the heaviest read",
+         ('assert_at_most("a budget of {} nodes, refused", late_refusal_peak(&empty_nodes(BUDGET_NODES), '
+          'DiagCode::MissingConnectorId), EMPTY_BUDGET_READ_CEILING)',)),
+    Line("each per-node line above, and the small model at the node budget",
          "as in each line", "the load, above its read", "LOAD_ABOVE_READ_CEILING",
          ('assert_at_most("the load above the read", facade.bytes_max.saturating_sub(reader.bytes_max), '
           'LOAD_ABOVE_READ_CEILING)',
           'assert_at_most("a budget of nodes with only an @id, the load above the read", '
-          'facade.saturating_sub(reader), LOAD_ABOVE_READ_CEILING)',
-          'assert_at_most("the heaviest read, the load above it", facade.saturating_sub(reader), '
-          'LOAD_ABOVE_READ_CEILING)')),
-    Line(LOAD_DOCUMENT, "{BUDGET_NODES}", "the read", "HEAVIEST_LOAD_READ_CEILING",
-         ('assert_at_most("the heaviest load, read", reader, HEAVIEST_LOAD_READ_CEILING)',)),
-    Line("the same document", "{BUDGET_NODES}", "the load", "HEAVIEST_LOAD_CEILING",
-         ('assert_at_most("the heaviest load", facade, HEAVIEST_LOAD_CEILING)',)),
-    Line("the same document", "{BUDGET_NODES}", "the load, above its read", "HEAVIEST_LOAD_ABOVE_READ_CEILING",
-         ('assert_at_most("the heaviest load, above its read", facade.saturating_sub(reader), '
-          'HEAVIEST_LOAD_ABOVE_READ_CEILING)',)),
+          'load_above_read(&orphans(BUDGET_NODES)), LOAD_ABOVE_READ_CEILING)')),
+    Line(BOXED, "{BUDGET_NODES}", "the read, and the load", "BOXED_MEMBERS_CEILING",
+         ('assert_at_most("boxed members, read", read_peak(&boxed_members()), BOXED_MEMBERS_CEILING)',
+          'assert_at_most("boxed members, loaded", load_peak(&boxed_members()), BOXED_MEMBERS_CEILING)')),
+    Line(LISTS, "{BUDGET_NODES}", "the read", "REPEATED_LISTS_CEILING",
+         ('assert_at_most("repeated lists, refused", late_refusal_peak(&repeated_lists(), '
+          'DiagCode::ResourceLimitExceeded), REPEATED_LISTS_CEILING)',)),
+    Line(GAIN, "{BUDGET_NODES}", "the load", "WIDE_GAIN_CEILING",
+         ('assert_at_most("a wide gain, loaded", load_peak(&wide_gain()), WIDE_GAIN_CEILING)',)),
     Line("past the budget by one node with only an `@id`, or 8 MiB of `{}`", "more than {BUDGET_NODES}",
          "the refusal", "REFUSAL_CEILING",
          ('assert_at_most("a node past the budget, refused", refusal_peak(&orphans(BUDGET_NODES + 1)), '
@@ -109,12 +117,27 @@ LINES = (
           'assert_at_most("8 MiB of {} nodes, refused", '
           'refusal_peak(&empty_nodes(oce_api::MAX_CXF_BYTES / 3 - 40)), REFUSAL_CEILING)')),
     Line("8 MiB of `{}` after one key that fills the rest, or one text under a key no field models, with an "
-         "escape at each end", "more than {BUDGET_NODES}",
-         "the refusal", "ESCAPED_REFUSAL_CEILING",
-         ('assert_at_most("an escaped key, refused", refusal_peak(&escaped_text(r#"{""#, r#"":0}"#)), '
-          'ESCAPED_REFUSAL_CEILING)',
+         "escape at each end", "more than {BUDGET_NODES}", "the refusal", "ESCAPED_REFUSAL_CEILING",
+         ('assert_at_most("an escaped key, refused", refusal_peak(&filled(r#"{"\\u0041"#, "a", '
+          '&then_past_the_budget(r#"\\u0041":0}"#))), ESCAPED_REFUSAL_CEILING)',
           'assert_at_most("an escaped text under a key no field models, refused", '
-          'refusal_peak(&escaped_text(r#"{"k":""#, r#""}"#)), ESCAPED_REFUSAL_CEILING)')),
+          'refusal_peak(&filled(r#"{"k":"\\u0041"#, "a", &then_past_the_budget(r#"\\u0041"}"#))), '
+          'ESCAPED_REFUSAL_CEILING)')),
+    Line("8 MiB of one key with an escape at each end, then a list of {LISTED_PAST} in a `min`, or of "
+         "{JSON_PAST} under a key no field models", "1", "the refusal", "ESCAPED_REFUSAL_CEILING",
+         ('assert_at_most("an escaped key, refused for the list budget", refusal_peak(&filled(r#"{"\\u0041"#, '
+          '"a", &then_a_list(r#"\\u0041":0"#, "S231:min", LISTED_PAST))), ESCAPED_REFUSAL_CEILING)',
+          'assert_at_most("an escaped key, refused for the plain-JSON budget", '
+          'refusal_peak(&filled(r#"{"\\u0041"#, "a", &then_a_list(r#"\\u0041":0"#, "k", JSON_PAST))), '
+          'ESCAPED_REFUSAL_CEILING)')),
+    Line("8 MiB of `{}` after one number that fills the rest, under a key no field models",
+         "more than {BUDGET_NODES}", "the refusal", "LONG_NUMBER_REFUSAL_CEILING",
+         ('assert_at_most("a long number, refused", refusal_peak(&filled(r#"{"k":1."#, "1", '
+          '&then_past_the_budget("}"))), LONG_NUMBER_REFUSAL_CEILING)',)),
+    Line("{NESTED_LISTS} lists nested in each other as an `@id`, then `{}`", "more than {BUDGET_NODES}",
+         "the refusal", "NESTED_REFUSAL_CEILING",
+         ('assert_at_most("nested lists in an @id, refused", refusal_peak(&nested_id()), '
+          'NESTED_REFUSAL_CEILING)',)),
 )
 
 # The other lines that say what the tests hold, each whole.
@@ -129,18 +152,29 @@ ROW_START = ("| Nodes of one document's `@graph` (`oce_cxf::import_cxf`, so both
 ROW_TEXT = ("A node is held whole whatever it writes, {NODE_BYTES} bytes (",
             "at most (2^15 + 2^16) × {NODE_BYTES} bytes, {NODE_ARRAY_PEAK}, ")
 ROW_OTHERS = "672 1,120 1,082 114 200 353 684 140 8 59,500 128 8 2.8 3.1 7.8 8 127"
-TEXT_OTHERS = "64 2026 12 30 32 66"
+TEXT_OTHERS = "64 2026 12 30 32 8 2026 12 30 214,081,621 292,943,618 64"
+# The sentences that say what the table is not, and what a refusal can cost.
+SENTENCES = (
+    "These lines are examples and no maximum: no test holds an upper bound for every document that the "
+    "budgets admit.",
+    "The buffer grows by doubling, so a refusal can cost up to about three times the length of the longest of "
+    "these.",
+)
 
 HELPER = ('fn assert_at_most(what: &str, measured: u64, ceiling: u64) { '
           'println!("measured: {what}: {measured} of {ceiling}"); '
           'assert!(measured <= ceiling, "{what}: {measured}, past {ceiling}"); }')
-NODE_SIZE = "assert_eq!(std::mem::size_of::<oce_cxf::Node>() as u64, NODE_BYTES);"
+NODE_SIZE = ('#[test] #[cfg(target_pointer_width = "64")] fn a_node_is_held_in_496_bytes() { '
+             'assert_eq!(std::mem::size_of::<oce_cxf::Node>() as u64, NODE_BYTES); }')
 DERIVATIONS = (
     "BUDGET_NODES == MAX_DOCUMENT_NODES",
     "NODES_HELD == BUDGET_NODES as u64 * NODE_BYTES",
     "NODE_ARRAY_PEAK == NODES_HELD / 2 + NODES_HELD",
     "BARE_BUDGET_READ_CEILING == NODE_ARRAY_PEAK + 1_024 * 1_024",
     "EMPTY_BUDGET_READ_CEILING == NODES_HELD + 22 * 1_024 * 1_024",
+    "BOXED_MEMBERS_ZEROS == oce_cxf::MAX_DOCUMENT_LIST_ELEMENTS - 100",
+    "LISTED_PAST == oce_cxf::MAX_DOCUMENT_LIST_ELEMENTS + 1",
+    "JSON_PAST == oce_cxf::MAX_DOCUMENT_JSON_VALUES + 1",
     "ESCAPED_REFUSAL_CEILING == 3 * oce_api::MAX_CXF_BYTES as u64 + REFUSAL_CEILING",
 )
 # Constants of the tests that are no figure of the page.
@@ -168,6 +202,24 @@ def calls_of(code: str, name: str) -> list[str]:
             end += 1
         found.append(code[match.start():end])
     return found
+
+
+def held_test_mistakes(code: str) -> list[str]:
+    """Where a test that holds a figure may not run, or not to its end. `code` has no strings."""
+    mistakes = [f"{TESTS} has {found[0]}, so a test may not run" for found in
+                re.finditer(r"\b(?:ignore|cfg|cfg_attr|should_panic)\b", code)]
+    functions = list(re.finditer(r"((?:#\[[^\]]*\] )*)(?:\w+ )?fn (\w+)", code))
+    for at, function in enumerate(functions):
+        end = functions[at + 1].start() if at + 1 < len(functions) else len(code)
+        body = code[function.end():end]
+        # node_peak asserts for the tests that call it.
+        if "assert_at_most(" not in body or function[2] == "node_peak":
+            continue
+        if function[1] != "#[test] ":
+            mistakes.append(f"{TESTS} does not run {function[2]} as a plain #[test]: {function[1]}")
+        for found in re.finditer(r"\b(?:if|match|while|for|loop|return)\b|\?|#\[|\|\|", body):
+            mistakes.append(f"{TESTS} may leave {function[2]} before its end: {found[0]}")
+    return mistakes
 
 
 def in_words(figures: list[int]) -> str:
@@ -199,6 +251,7 @@ def read_tests(source: str) -> tuple[dict[str, list[int]], list[str]]:
             mistakes.append(f"{TESTS} does not say once: {text}")
         code = code.replace(text, " ")
     code = CONSTANT.sub(" ", code)
+    mistakes += held_test_mistakes(re.sub(r'r(#*)".*?"\1|"(?:\\.|[^"\\])*"', '""', code))
     expected = Counter(call for line in LINES for call in line.calls)
     found = Counter(calls_of(code, "assert_at_most"))
     mistakes += [f"{TESTS} has {found[call]} of {expected[call]} calls: {call}"
@@ -208,14 +261,12 @@ def read_tests(source: str) -> tuple[dict[str, list[int]], list[str]]:
     for call in found:
         code = code.replace(call, " ")
     code = re.sub(r'r(#*)".*?"\1|"(?:\\.|[^"\\])*"', '""', code)
-    ceilings = "|".join(name for name in values if not name.endswith(("NODES", "COUNTS", "DOUBLING")))
+    ceilings = "|".join(name for name in values if name.endswith(("CEILING", "PEAK", "HELD")))
     for left in re.finditer(rf"\b(?:{ceilings or 'NONE'})\b", code):
         mistakes.append(f"{TESTS} uses {left[0]} outside a call of assert_at_most")
     for left in COMPARISON.finditer(code):
         around = code[max(0, left.start() - 40):left.end() + 40]
         mistakes.append(f"{TESTS} compares outside assert_at_most: {around.strip()}")
-    if "#[ignore" in code:
-        mistakes.append(f"{TESTS} ignores a test")
     return values, mistakes
 
 
@@ -256,6 +307,8 @@ def node_cost_mistakes(source: str, page: str) -> list[str]:
         elif int(measured[1].replace(",", "")) > ceiling:
             mistakes.append(f"{PAGE} gives a measured figure past its ceiling: {shown}")
 
+    mistakes += [f"the text under {HEADING!r} of {PAGE} does not say once: {sentence}"
+                 for sentence in SENTENCES if text.count(sentence) != 1]
     rows = [line for line in lines if line.startswith(ROW_START.partition(" | ")[0])]
     row = rows[0] if len(rows) == 1 else ""
     for expected in (ROW_START, *ROW_TEXT):
@@ -320,17 +373,20 @@ class NodeCostFigures(unittest.TestCase):
 
     def test_a_test_that_stops_holding_its_ceiling_is_reported(self) -> None:
         self.require_agreement()
-        budget = "reader,\n        BARE_BUDGET_READ_CEILING,"
+        budget = "        BARE_BUDGET_READ_CEILING,"
+        held = "#[test]\nfn the_load_of_a_model_that_outweighs_its_document_stays_under_its_ceiling() {\n"
+        name_of = held.removeprefix("#[test]\n")
         end = self.source + "\n"
         for name, changed in {
-            "an inline number": self.source.replace(budget, "reader,\n        60_000_000,"),
+            "an inline number": self.source.replace(budget, "        60_000_000,"),
             "a ceiling and more": self.source.replace("        BARE_NODE_CEILING,", "        BARE_NODE_CEILING + 300,", 1),
             "a ceiling times four": self.source.replace("        REFUSAL_CEILING,", "        REFUSAL_CEILING * 4,", 1),
             "twice a ceiling": self.source.replace("            LOAD_ABOVE_READ_CEILING,",
                                                    "            2 * LOAD_ABOVE_READ_CEILING,"),
             "a weaker helper": self.source.replace("assert!(measured <= ceiling,", "assert!(measured <= 2 * ceiling,"),
-            "a call in a comment": self.source.replace('    assert_at_most("the heaviest read", reader, HEAVIEST_READ_CEILING);',
-                                                       '    // assert_at_most("the heaviest read", reader, HEAVIEST_READ_CEILING);'),
+            "a call in a comment": self.source.replace("    assert_at_most(\n        \"a wide gain, loaded\",",
+                                                       "    // assert_at_most(\n        \"a wide gain, loaded\","),
+            "a load measured by the read": self.source.replace("load_peak(&wide_gain())", "read_peak(&wide_gain())"),
             "smaller counts": self.source.replace("node_peak(empty_nodes, &NODE_COUNTS, false)",
                                                   "node_peak(empty_nodes, &[100, 200], false)"),
             "a comparison of its own": end + "fn f(x: u64) { assert!(x <= 60_000_000); }\n",
@@ -340,7 +396,17 @@ class NodeCostFigures(unittest.TestCase):
             "a `static`": end + "static NEW_CEILING: u64 = 9;\n",
             "an expression": self.source.replace("u64 = 1_260;", "u64 = 1_200 + 60;"),
             "a derivation dropped": self.source.replace("const _: () = assert!(BUDGET_NODES == MAX_DOCUMENT_NODES);", ""),
-            "an ignored test": self.source.replace("#[test]", "#[test]\n#[ignore]", 1),
+            "an ignored test": self.source.replace(held, "#[test]\n#[ignore]\n" + name_of),
+            "a test ignored for a reason": self.source.replace(held, '#[test]\n#[ignore = "slow"]\n' + name_of),
+            "a test ignored in debug": self.source.replace(
+                held, "#[test]\n#[cfg_attr(debug_assertions, ignore)]\n" + name_of),
+            "a test compiled in release": self.source.replace(
+                held, "#[test]\n#[cfg(not(debug_assertions))]\n" + name_of),
+            "a test that must panic": self.source.replace(held, "#[test]\n#[should_panic]\n" + name_of),
+            "a test without its attribute": self.source.replace(held, "#[allow(dead_code)]\n" + name_of),
+            "a file compiled out": "#![cfg(any())]\n" + self.source,
+            "a call compiled out": self.source.replace(held, held + "    #[cfg(any())]\n"),
+            "an early return": self.source.replace(held, held + "    if true {\n        return;\n    }\n"),
         }.items():
             with self.subTest(name=name):
                 self.assertNotEqual(changed, self.source)
@@ -356,6 +422,9 @@ class NodeCostFigures(unittest.TestCase):
             ("another figure in the row", "A node is held whole", "A node costs at most 900 bytes. A node is held whole"),
             ("another figure under the heading", HEADING + "\n", HEADING + "\n\nA node costs 900 bytes.\n"),
             ("another line of the table", last, last + "\n| any | 1 | the read | 9 | 9 |"),
+            ("examples said to be a maximum", "examples and no maximum", "the maximum"),
+            ("no bound said to be one", "no test holds an\nupper bound", "a test holds an\nupper bound"),
+            ("three times said to be twice", "about three times the length", "about twice the length"),
             ("a line removed", last + "\n", ""),
             ("the table in a comment", table, f"<!--\n{table}\n-->"),
             ("the row in a comment", row, f"<!--\n{row}\n-->"),
