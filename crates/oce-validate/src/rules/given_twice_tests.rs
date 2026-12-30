@@ -398,9 +398,16 @@ fn a_cell_of_a_table_given_twice_leaves_the_errors_about_the_other_rows() {
         codes_in_both_orders(TABLE, &late, periods),
         [TWICE, RANGE, RANGE]
     );
-    // A level that is no Integer, and one of another kind.
+    // A level that is no Integer, one above 2^53 in either kind of number, and one of another kind.
     let sound = without(cells([0.0, 1.0, 2.0, 3.0]), "table_3_2");
-    for other in [Value::Real(0.5), Value::Boolean(true)] {
+    for other in [
+        Value::Real(0.5),
+        Value::Real(1e300),
+        Value::Integer((1 << 53) + 2),
+        Value::Boolean(true),
+    ] {
+        let once = [&sound[..], &[("table_3_2", other.clone())]].concat();
+        assert_eq!(codes(TABLE, &once), [RANGE], "{other:?}");
         let pair = [("table_3_2", other), real("table_3_2", 1.0)];
         assert_eq!(codes_in_both_orders(TABLE, &sound, pair), [TWICE]);
     }

@@ -4,7 +4,10 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use crate::findings::Findings;
-use oce_blocks::{MAX_RESOLVED_PORT_WIDTH, MIN_TIMETABLE_PERIOD, SMALL, TimeTableValues};
+use oce_blocks::{
+    MAX_EXACT_INTEGER_AS_REAL, MAX_RESOLVED_PORT_WIDTH, MIN_TIMETABLE_PERIOD, SMALL,
+    TimeTableValues,
+};
 use oce_diag::quoted_identifier;
 use oce_diag::{DiagCode, Diagnostic};
 use oce_model::{BlockInstance, ParamTable, Value};
@@ -240,14 +243,14 @@ pub(super) fn check_time_table_matrix(
     // grows with the time cells bound, never with a shape no cell fills. A time in doubt is NaN, which
     // each comparison below passes, so that the other rows are still compared. So is a scale in doubt.
     let mut times = Vec::new();
-    for (&(row, col), &value) in &cells {
-        let Some(value) = value else {
+    for (&(row, col), &given) in &cells {
+        let Some(given) = given else {
             if col == 1 {
                 times.push(f64::NAN);
             }
             continue;
         };
-        let Some(value) = real_value(value) else {
+        let Some(value) = real_value(given) else {
             push_range_error_about(
                 blk,
                 diags,
@@ -276,7 +279,7 @@ pub(super) fn check_time_table_matrix(
             }
             times.push(value);
         } else {
-            check_table_output_value(blk, diags, rule.base, row, col, value, rule.values);
+            check_table_output_value(blk, diags, rule.base, (row, col), given, rule.values);
         }
     }
     if times.len() != n_row {
@@ -538,39 +541,43 @@ fn check_table_output_value(
     blk: &BlockInstance,
     diags: &mut Findings,
     base: &str,
-    row: usize,
-    col: usize,
-    value: f64,
+    (row, col): (usize, usize),
+    given: &Value,
     kind: TimeTableValues,
 ) {
-    match kind {
-        TimeTableValues::Real => {}
-        TimeTableValues::Integer if integer_encoded(value) => {}
-        TimeTableValues::Integer => push_range_error_about(
-            blk,
-            diags,
-            [cell(base, row, col)],
-            format!(
-                "table value `{base}_{row}_{col}` on block `{}` must encode an Integer; got \
-                 {}",
-                blk.class_iri,
-                number_text(value)
-            ),
+    let Some(value) = real_value(given) else {
+        return;
+    };
+    let must = match kind {
+        TimeTableValues::Real => return,
+        TimeTableValues::Integer if !integer_encoded(value) => "encode an Integer".to_owned(),
+        // The kind rule has the one finding about a cell given as an Integer above this limit.
+        TimeTableValues::Integer
+            if matches!(given, Value::Real(_)) && value.abs() > LARGEST_INTEGER_CELL =>
+        {
+            let limit = number_text(LARGEST_INTEGER_CELL);
+            format!("encode an Integer from -{limit} to {limit}")
+        }
+        TimeTableValues::Integer => return,
+        TimeTableValues::Boolean if value.abs() < SMALL || (value - 1.0).abs() < SMALL => return,
+        TimeTableValues::Boolean => "encode Boolean 0 or 1".to_owned(),
+    };
+    push_range_error_about(
+        blk,
+        diags,
+        [cell(base, row, col)],
+        format!(
+            "table value `{base}_{row}_{col}` on block `{}` must {must}; got {}",
+            blk.class_iri,
+            number_text(value)
         ),
-        TimeTableValues::Boolean if (value.abs() < SMALL) || ((value - 1.0).abs() < SMALL) => {}
-        TimeTableValues::Boolean => push_range_error_about(
-            blk,
-            diags,
-            [cell(base, row, col)],
-            format!(
-                "table value `{base}_{row}_{col}` on block `{}` must encode Boolean 0 or 1; got \
-                 {}",
-                blk.class_iri,
-                number_text(value)
-            ),
-        ),
-    }
+    );
 }
+
+/// The largest magnitude of an output cell of an Integer table, 2^53 (issue #1509). Up to it a Real
+/// holds every Integer exactly. Far above it, outside the range of a 64-bit Integer, the block has no
+/// output for a cell and gives 0.
+const LARGEST_INTEGER_CELL: f64 = MAX_EXACT_INTEGER_AS_REAL as f64;
 
 fn integer_encoded(value: f64) -> bool {
     value.is_finite() && (value - value.floor()).abs() < SMALL

@@ -16,7 +16,7 @@ parameters:
       elements: the last table_<row>_1 * timeScale < period
   table_<row>_<col> : Real (required)
       Table matrix with time as a first table column (in seconds, unless timeScale is not 1) and Integers in all other columns
-      elements: the largest <row> and <col> given set the shape of table, and every cell of it is given, in at least 2 columns, at most 1048576; table_<row>_1 is the time and never decreases from row to row; table_1_1 == 0; the last table_<row>_1 * timeScale < period; the cells of column 2 and up are whole numbers
+      elements: the largest <row> and <col> given set the shape of table, and every cell of it is given, in at least 2 columns, at most 1048576; table_<row>_1 is the time and never decreases from row to row; table_1_1 == 0; the last table_<row>_1 * timeScale < period; the cells of column 2 and up are whole numbers; the cells of column 2 and up are from -9007199254740992 to 9007199254740992
 
 inputs:
   (none)

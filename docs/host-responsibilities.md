@@ -1267,7 +1267,8 @@ issue #1344), and `MovingAverage`, `Ramp` and `SampleTrigger` with a value below
 source declares, and an `h` of `Stage` one rounding step outside its limits
 ([limits](#parameter-values-that-are-checked-from-0150), issue #1346), and `PID` and `PIDWithReset` in PD
 or PID mode with a derivative time `Td/Nd` below `1e-13` s
-([limits](#parameter-values-that-are-checked-from-0150), issue #1401). A document that loaded in 0.14 can
+([limits](#parameter-values-that-are-checked-from-0150), issue #1401), and an Integer `TimeTable` with an
+output cell above 2^53 in magnitude ([limits](#parameter-values-that-are-checked-from-0150), issue #1509). A document that loaded in 0.14 can
 fail here with `parameter-out-of-range` or `non-finite-parameter`. One value that 0.14 refused loads now:
 an `h` of `Stage` equal to its lower limit, for some `n` from 16767 on.
 
@@ -1518,7 +1519,8 @@ the Modelica classes behind these blocks declare. From 0.15.0 it refuses them wi
 a parameter change; a refused change leaves the engine as it was. With an engine before 0.15.0, check them
 yourself before you load a model and before each parameter change, also where a site enters the value.
 `oce catalog` lists these limits. `oce_api::parameter_limits()` does too, except for those of `Stage`, which
-are a rule of the class in `oce_api::catalog()`.
+are a rule of the class in `oce_api::catalog()`, and that of the cells of an Integer `TimeTable`. This last
+one is the engine's own: the source declares none.
 
 Two of these cases also break an `assert` that stops the source: a `raisingSlewRate` of zero or below, and
 a `fallingSlewRate` of zero or above. The source only declares the other limits, as a `min` or a `max`.
@@ -1596,6 +1598,14 @@ The hysteresis `h` of `CDL.Integers.Stage` had its limits before. The engine now
 so the old check was wrong in two ways. For some `n` it accepted the closest Real outside a limit, which
 is refused now. For some `n` from 16767 on it refused the lower limit `0.001/n` itself, which is accepted
 now.
+
+An output cell of `CDL.Integers.Sources.TimeTable` (`table_<row>_<col>` from column 2 on) must be a whole
+number from -9007199254740992 to 9007199254740992, which is 2^53 on both sides
+([#1509](https://github.com/jscott3201/open-control-engine/issues/1509)). Up to 2^53 a Real holds every
+Integer exactly. Up to 0.14 every finite whole number was accepted. For one outside the range of a 64-bit
+Integer, such as `1e300`, the output was 0 without a message, in Checked execution too, and for exactly 2^63
+it was one too small. The cells between 2^53 and 2^63 ran as written and are refused as well, so that
+there is one limit.
 
 ### A short period of `VariablePulse`
 

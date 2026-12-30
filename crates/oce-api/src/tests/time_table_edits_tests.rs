@@ -21,6 +21,10 @@ const CLASSES: [&str; 3] = [REALS, LOGICAL, INTEGERS];
 const HOLD_LAST_POINT: u32 = 1;
 const PERIODIC: u32 = 3;
 
+/// 2^53, the largest magnitude of an output cell of an Integer table, and the Real above it.
+const LIMIT: f64 = 9_007_199_254_740_992.0;
+const ABOVE_LIMIT: f64 = 9_007_199_254_740_994.0;
+
 /// The parameters of a table with one output column, by name.
 type Edits = Vec<(String, Value)>;
 
@@ -167,7 +171,8 @@ fn runs_like_a_load_of(mut engine: Engine, class: &str, values: &Edits) {
 #[test]
 fn each_check_of_a_load_refuses_the_same_change_with_the_same_text() {
     let step = &[LOGICAL, INTEGERS][..];
-    let cases: [(&[&str], &str, f64, &str); 14] = [
+    let outside = "must encode an Integer from -9007199254740992 to 9007199254740992; got";
+    let cases: [(&[&str], &str, f64, &str); 18] = [
         (
             &CLASSES,
             "table_2_1",
@@ -196,6 +201,15 @@ fn each_check_of_a_load_refuses_the_same_change_with_the_same_text() {
             1.5,
             "must encode an Integer; got 1.5",
         ),
+        (&[INTEGERS], "table_2_2", ABOVE_LIMIT, outside),
+        (&[INTEGERS], "table_2_2", -ABOVE_LIMIT, outside),
+        (
+            &[INTEGERS],
+            "table_2_2",
+            9_223_372_036_854_775_808.0,
+            outside,
+        ),
+        (&[INTEGERS], "table_2_2", 1e300, outside),
         (&CLASSES, "table_2_1", f64::NAN, "must be finite; got NaN"),
         (
             &CLASSES,
@@ -219,7 +233,7 @@ fn each_check_of_a_load_refuses_the_same_change_with_the_same_text() {
             tried += 1;
         }
     }
-    assert_eq!(tried, 32);
+    assert_eq!(tried, 36);
     // A periodic Real table must span some time, whichever of the two values closes it.
     let flat = [
         ("extrapolation", 0.0, extrapolation(HOLD_LAST_POINT)),
@@ -294,6 +308,30 @@ fn a_fractional_time_is_accepted_in_a_step_table_as_at_a_load() {
         let mut engine = stopped(class, &table(class, &[0.0, 1.0, 3.0], 1.0, 4.0));
         set(&mut engine, class, "table_2_1", &Value::Real(1.5)).unwrap();
         runs_like_a_load_of(engine, class, &table(class, &[0.0, 1.5, 3.0], 1.0, 4.0));
+    }
+}
+
+/// Up to 2^53 a model built in code gives each cell as written, loaded with it or changed to it.
+#[test]
+fn an_integer_cell_at_the_limit_runs_as_written() {
+    let start = table(INTEGERS, &[0.0, 2.0], 1.0, 4.0);
+    for (limit, whole) in [(LIMIT, 1_i64 << 53), (-LIMIT, -(1_i64 << 53))] {
+        let mut target = start.clone();
+        target[1].1 = Value::Real(limit);
+        let mut engine = stopped(INTEGERS, &start);
+        set(&mut engine, INTEGERS, "table_1_2", &Value::Real(limit)).unwrap();
+        assert!(engine.resume().unwrap().warnings.is_empty());
+        let mut loaded = stopped(INTEGERS, &target);
+        assert!(loaded.resume().unwrap().warnings.is_empty());
+        for engine in [&mut engine, &mut loaded] {
+            for (time, expected) in [(0.0, whole), (1.0, whole), (2.0, 0), (5.0, whole)] {
+                advance(engine, time, &[]).unwrap();
+                let [(_, value)] = &output_image(engine)[..] else {
+                    panic!("one output");
+                };
+                assert!(value.bit_eq(&Value::Integer(expected)), "{time}: {value:?}");
+            }
+        }
     }
 }
 

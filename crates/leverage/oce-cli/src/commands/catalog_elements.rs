@@ -11,6 +11,7 @@ use oce_api::{
     CatalogPortKind, CatalogRule, PARAM_COL_PLACEHOLDER, PARAM_INDEX_PLACEHOLDER,
     PARAM_ROW_PLACEHOLDER, catalog,
 };
+use oce_author::MAX_EXACT_INTEGER;
 
 /// The most cells of a matrix or a time table that a load takes. The facade has no constant for it;
 /// `tests/catalog_elements.rs` holds the number to the engine at the bound and one past it.
@@ -157,6 +158,11 @@ fn time_table(
     if let Some(output) = output {
         lines.push(on_table(format!(
             "the cells of column 2 and up are {output}"
+        )));
+    }
+    if values == CatalogPortKind::Integer {
+        lines.push(on_table(format!(
+            "the cells of column 2 and up are from -{MAX_EXACT_INTEGER} to {MAX_EXACT_INTEGER}"
         )));
     }
     lines

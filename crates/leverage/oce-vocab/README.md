@@ -327,7 +327,7 @@ line:
   cells, or a time table of one column;
 - the cells of a time table: times that decrease or do not fit `timeScale`, `period` or
   `extrapolation`; in an Integer or Boolean table also a first time other than 0, and an output cell
-  that is no Integer, or no 0 or 1;
+  that is no Integer up to 2^53 in magnitude, or no 0 or 1;
 - the start in Checked execution, which is the default: a `MultiMax` or `MultiMin` with `nin` 0, and
   values from which a block works out a start state that is not finite;
 - the size of the whole model, which a large array or table can exceed.

@@ -852,7 +852,7 @@ pub trait Block: Send + Sync {
 pub enum TimeTableValues {
     /// Output columns are numeric Real values.
     Real,
-    /// Output columns must be integer-valued Reals.
+    /// Output columns must be integer-valued Reals, at most [`MAX_EXACT_INTEGER_AS_REAL`] in magnitude.
     Integer,
     /// Output columns must be `0`/`1` Boolean encodings.
     Boolean,
