@@ -84,6 +84,7 @@ fn between_samples(scenario: &Scenario, parts: u32, shift: f64) -> Scenario {
         .collect();
     Scenario {
         name: format!("{}, changes {shift} s after a sample", scenario.name),
+        start: scenario.start,
         step: scenario.step / f64::from(parts),
         ticks: scenario.ticks * u64::from(parts),
         schedule,
@@ -93,13 +94,50 @@ fn between_samples(scenario: &Scenario, parts: u32, shift: f64) -> Scenario {
     }
 }
 
+/// Eight changes, each 120 s after a sample instant, on a 60 s cadence. The restarts are one after
+/// each frame of three stretches: around the eighth change, in the alarm delay up to the alarm, and
+/// across the first full window, where `yWindowValid` rises.
+pub(super) fn changes_between_samples() -> Run {
+    let all = scenarios(&AHU_0004);
+    let fine = between_samples(scenario(&all, "eight_per_hour_trips"), 5, 120.0);
+    let points = [(5700.0, 6360.0), (9540.0, 9960.0), (3300.0, 3960.0)]
+        .into_iter()
+        .flat_map(|(from, to)| tick_at(&fine, from)..=tick_at(&fine, to))
+        .collect();
+    Run {
+        rule: AHU_0004,
+        scenario: fine,
+        points,
+    }
+}
+
+/// The same eight changes on the Library's cadence, on a clock that started a day earlier: the
+/// sample grid of every `Sampler` and `UnitDelay` has another origin than zero.
+pub(super) fn late_start() -> Run {
+    let mut all = scenarios(&AHU_0004);
+    let at = all.iter().position(|s| s.name == "eight_per_hour_trips");
+    let late = Scenario {
+        name: "eight_per_hour_trips, on a late clock".to_owned(),
+        start: LATE_START,
+        expect: Vec::new(),
+        ..all.swap_remove(at.unwrap())
+    };
+    Run::restarted_at_every_tick(AHU_0004, late)
+}
+
+#[test]
+fn a_rule_on_a_late_clock_continues_identically_after_every_tick() {
+    let a = late_start().assert_restarts();
+    assert_eq!(a[0].time, LATE_START);
+    assert!(a.iter().any(|row| outputs(row).0), "the alarm rises");
+}
+
 #[test]
 fn a_change_the_sampler_has_not_read_survives_a_restart_inside_the_sample_interval() {
-    let rule = &AHU_0004;
-    let all = scenarios(rule);
-    let fine = between_samples(scenario(&all, "eight_per_hour_trips"), 5, 120.0);
+    let run = changes_between_samples();
+    let (rule, fine) = (&run.rule, &run.scenario);
     assert_eq!(fine.step, 60.0);
-    let a = uninterrupted(rule, &fine);
+    let a = run.assert_restarts();
     // The eighth change comes at 6120 s and is counted at once, but the window reads it at the
     // next sample instant, 6300 s, where the alarm delay starts.
     let counted = |row: &Row| integer(row, "changeCount.y");
@@ -113,26 +151,19 @@ fn a_change_the_sampler_has_not_read_survives_a_restart_inside_the_sample_interv
         (6240.0, 8, 7.0),
         (6300.0, 8, 8.0),
     ] {
-        let row = &a[tick_at(&fine, seconds) as usize];
+        let row = &a[tick_at(fine, seconds) as usize];
         assert_eq!((counted(row), sampled(row)), (total, read), "{seconds} s");
     }
     let rise = a.iter().position(|row| outputs(row).0).unwrap();
     assert_eq!(a[rise].time, 6300.0 + 3600.0);
 
-    // One restart after each frame of three stretches: around the eighth change, in the alarm
-    // delay up to the alarm, and across the first full window, where `yWindowValid` rises.
-    let mut inside = 0;
-    for (from, to) in [(5700.0, 6360.0), (9540.0, 9960.0), (3300.0, 3960.0)] {
-        for tick in tick_at(&fine, from)..=tick_at(&fine, to) {
-            inside += u32::from(fine.time(tick) % 300.0 != 0.0);
-            assert_single_restart(rule, &fine, &a, Some(tick));
-        }
-    }
+    let between = |tick: &&u64| fine.time(**tick) % 300.0 != 0.0;
+    let inside = run.points.iter().filter(between).count();
     assert_eq!(inside, 24, "restarts that fall between two sample instants");
     // And after every frame of the run, the state bytes compared each time.
     let every: Vec<_> = (0..=fine.ticks).map(Some).collect();
-    let b = interrupted(rule, &fine, &every);
-    assert_identical(rule, &fine, "restart after every tick", &a, &b);
+    let b = interrupted(rule, fine, &every);
+    assert_identical(rule, fine, "restart after every tick", &a, &b);
 }
 
 #[test]

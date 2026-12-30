@@ -427,6 +427,19 @@ block in either rule loses state across a restart. Neither rule holds a `Reals.M
 more, so the same restarts also run over an engine-owned counter that does
 (`tests/fixtures/moving_window_count.jsonld`).
 
+The restarts are also held to notice a lost state word. The `state_words` module sets each state word
+of each stateful class in these programs (`Integers.Change`, `Integers.OnCounter`,
+`Discrete.Sampler`, `Discrete.UnitDelay`, `Logical.TrueDelay` and `Reals.MovingAverage`) to 0 in a
+capture, one at a time, and a restart has to refuse the capture or give another output or warning.
+In the Library's schedules some words are 0 from start to end, or tell only what another word tells
+too, so further runs join them: a clock that starts at 86,400 s, a counter of held levels, a counter
+whose reset is high except at a sample instant (`Logical.Sources.SampleTrigger`, walked as well), a
+delay that expires within its tolerance, a ring that a declared frame period makes small enough to
+wrap, and frames close enough to coalesce checkpoints. While a window still
+needs its start time or the time of a checkpoint, the state contract refuses a capture that lost it.
+Only the slots that no checkpoint has reached in the larger ring are left out; the smaller ring is
+walked slot by slot.
+
 Restore continues **model time**; it does not decide what a gap in that time means. If the first
 frame after a restart arrives later than one tick after the snapshot, the restored blocks treat the
 gap as elapsed time: a satisfied `TrueDelay` counts the outage toward its delay, and
