@@ -66,8 +66,11 @@ macro_rules! for_each_counting_scenario {
 
 mod level_counter;
 mod moving_average_window;
+mod restarted_run;
 mod sampled_window;
 mod state_words;
+
+use restarted_run::{LATE_START, Run};
 
 use oce_api::{
     Engine, EngineOptions, EngineStateError, EngineStateSnapshot, FramePeriod, OcError,
@@ -144,37 +147,6 @@ impl Scenario {
                 (path.clone(), value.clone())
             })
             .collect()
-    }
-}
-
-/// A clock that did not start at zero: one day, a sample instant of every rule here.
-const LATE_START: f64 = 86_400.0;
-
-/// One run beside the scenario sweeps, and where its test restarts it.
-struct Run {
-    rule: Rule,
-    scenario: Scenario,
-    /// The ticks after which Run B restarts, each in a continuation of its own.
-    points: Vec<u64>,
-}
-
-impl Run {
-    fn restarted_at_every_tick(rule: Rule, scenario: Scenario) -> Self {
-        let points = (0..scenario.ticks).collect();
-        Self {
-            rule,
-            scenario,
-            points,
-        }
-    }
-
-    /// Restart at every point and return Run A.
-    fn assert_restarts(&self) -> Vec<Row> {
-        let a = uninterrupted(&self.rule, &self.scenario);
-        for point in &self.points {
-            assert_single_restart(&self.rule, &self.scenario, &a, Some(*point));
-        }
-        a
     }
 }
 
@@ -527,7 +499,8 @@ fn library_fixtures_meet_their_own_vectors_uninterrupted() {
 /// any frame) resume a fresh engine, which must then reproduce Run A's remaining rows.
 ///
 /// To keep the sweeps inside the per-PR CI budget, continuation rows compare every boundary and
-/// internal output bit-exactly and the final row also compares the full canonical state bytes.
+/// internal output bit-exactly and the first and the final row also compare the full canonical state
+/// bytes.
 /// The chained and mid-window tests compare state bytes after every frame.
 fn assert_single_restart(rule: &Rule, scenario: &Scenario, a: &[Row], point: Option<u64>) {
     let captured = match point {
@@ -537,32 +510,44 @@ fn assert_single_restart(rule: &Rule, scenario: &Scenario, a: &[Row], point: Opt
     let mut engine = resume(rule, captured, 1);
     let next = point.map_or(0, |k| k + 1);
     let departure = departure(&mut engine, scenario, a, next);
-    assert!(
-        departure == Departure::default(),
-        "{} / {} / restart after {point:?}: {departure:?}",
-        rule.id,
-        scenario.name,
-    );
+    let label = format!("{} / {} / restart after {point:?}", rule.id, scenario.name);
+    if let Some((reference, row)) = departure.outputs {
+        panic!(
+            "{label}: diverged at t = {} s\nA: {:?} {:?}\nB: {:?} {:?}",
+            row.time, reference.connectors, reference.warnings, row.connectors, row.warnings
+        );
+    }
+    let state = departure.state;
+    assert_eq!(state, None, "{label}: the state bytes diverged");
 }
 
-/// Where a continuation leaves Run A: the time of the first row that differs, in seconds.
-#[derive(Debug, Default, PartialEq)]
-struct Departure {
-    /// In an output or a warning. The continuation stops there.
-    outputs: Option<f64>,
-    /// In the state bytes, of the rows that compare them: the first and the last.
+/// Where a continuation leaves Run A.
+struct Departure<'a> {
+    /// The first row of Run A, and of the continuation, that differ in an output or a warning.
+    /// The continuation stops there.
+    outputs: Option<(&'a Row, Row)>,
+    /// The time of the first row with other state bytes, of the two that compare them: the first
+    /// and the last.
     state: Option<f64>,
 }
 
 /// Drive `engine` from tick `next` to the end of the scenario beside Run A.
-fn departure(engine: &mut Engine, scenario: &Scenario, a: &[Row], next: u64) -> Departure {
-    let mut departure = Departure::default();
+fn departure<'a>(
+    engine: &mut Engine,
+    scenario: &Scenario,
+    a: &'a [Row],
+    next: u64,
+) -> Departure<'a> {
+    let mut departure = Departure {
+        outputs: None,
+        state: None,
+    };
     for tick in next..=scenario.ticks {
         let capture = tick == next || tick == scenario.ticks;
         let row = advance(engine, scenario, tick, capture);
         let reference = &a[tick as usize];
         if !same_outputs(reference, &row) {
-            departure.outputs = Some(row.time);
+            departure.outputs = Some((reference, row));
             break;
         }
         if capture && departure.state.is_none() && reference.state != row.state {

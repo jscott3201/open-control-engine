@@ -179,8 +179,8 @@ impl Subject {
             return Seen::Notice(format!("refused: {error}"));
         }
         let left = departure(&mut engine, &self.run.scenario, &self.a, point + 1);
-        left.outputs.map_or(Seen::Nothing, |time| {
-            Seen::Notice(format!("differs at {time} s"))
+        left.outputs.map_or(Seen::Nothing, |(_, row)| {
+            Seen::Notice(format!("differs at {} s", row.time))
         })
     }
 }
