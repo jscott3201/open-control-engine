@@ -54,6 +54,9 @@ exit: 0
           "value": 0
         },
         "description": "Number of input signals",
+        "elements": [
+          "k_<i> has <i> from 1 to nin"
+        ],
         "enumeration": null,
         "name": "nin",
         "quantity": "",
@@ -71,6 +74,9 @@ exit: 0
           "value": 1.0
         },
         "description": "Input gains",
+        "elements": [
+          "k_<i> has <i> from 1 to nin"
+        ],
         "enumeration": null,
         "name": "k_<i>",
         "quantity": "",

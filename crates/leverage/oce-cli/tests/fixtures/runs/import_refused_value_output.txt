@@ -1,0 +1,19 @@
+exit: 0
+--- stdout
+{
+  "bytes": 533,
+  "command": "import",
+  "dropped": [],
+  "errors": [],
+  "findings": [],
+  "input": "rule.cxf.jsonld",
+  "normalised": [],
+  "ok": true,
+  "output": "rule.oce",
+  "output_form": "text",
+  "schema": "oce-report/1",
+  "tool": "oce"
+}
+--- stderr
+rule.cxf.jsonld: warning[parameter-out-of-range] hys.h: block `hys`: parameter `h` on block `CDL.Reals.GreaterThreshold` must be >= 0; got -1
+oce import rule.cxf.jsonld: warning: written, but oce validate refuses it: 1 error finding(s)

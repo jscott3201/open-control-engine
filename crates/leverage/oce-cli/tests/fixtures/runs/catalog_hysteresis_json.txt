@@ -40,6 +40,7 @@ exit: 0
           "value": null
         },
         "description": "if y=true and u<uLow, switch to y=false",
+        "elements": [],
         "enumeration": null,
         "name": "uLow",
         "quantity": "",
@@ -57,6 +58,7 @@ exit: 0
           "value": null
         },
         "description": "if y=false and u>uHigh, switch to y=true",
+        "elements": [],
         "enumeration": null,
         "name": "uHigh",
         "quantity": "",
@@ -74,6 +76,7 @@ exit: 0
           "value": false
         },
         "description": "Value of pre(y) at initial time",
+        "elements": [],
         "enumeration": null,
         "name": "pre_y_start",
         "quantity": "",

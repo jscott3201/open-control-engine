@@ -1,0 +1,17 @@
+exit: 0
+--- stdout
+{
+  "bytes": 532,
+  "command": "import",
+  "dropped": [],
+  "errors": [],
+  "findings": [],
+  "input": "rule.cxf.jsonld",
+  "normalised": [],
+  "ok": true,
+  "output": "rule.oce",
+  "output_form": "text",
+  "schema": "oce-report/1",
+  "tool": "oce"
+}
+--- stderr

@@ -333,6 +333,10 @@ joined view and any other reader share it. `oce catalog --json` without a class 
 the single-class shape, notes included, because the benchmark harness reads that listing; the
 report schema stays `oce-report/1`, since keys were added and none changed. A note's `evidence` is
 never printed, which a test holds over every class.)*
+*(Amended 2026-12-30, issue #534: rules about array shape and time-table cells now render, as
+`elements` beside `range`, in the CLI and not in `parameter_range`. `oce catalog --json` lists the ports
+of a class that lacks a required value where no value changes them, and the text listing of such a
+class names the missing values and exits `1`.)*
 
 **13. The text form does not show the vocabulary inline in v1.** `fmt` stays a canonicaliser and
 inserts nothing; hover text needs an editor and inline annotation needs `doc`, both outside M2.

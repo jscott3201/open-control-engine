@@ -1,0 +1,32 @@
+exit: 1
+--- stdout
+CDL.Reals.Limiter
+  Limit the range of a signal
+
+missing (required, no default):
+  --param uMin=VALUE (Real)
+  --param uMax=VALUE (Real)
+
+parameters:
+  uMin : Real (required)
+      Lower limit of input signal
+      range: uMin <= uMax; uMin == uMax warns
+  uMax : Real (required)
+      Upper limit of input signal
+      range: uMin <= uMax; uMin == uMax warns
+
+inputs:
+  u : Real
+      Input to be limited
+
+outputs:
+  y : Real
+      Limited value of input signal
+
+notes:
+  pitfall (uMin): Supply both limits with uMin below uMax. The engine refuses inverted limits. Equality with a bound passes the input itself: at a lower limit of +0.0, an input of -0.0 keeps its sign.
+
+links:
+  source at the pinned Buildings commit: https://github.com/lbl-srg/modelica-buildings/blob/a131864e4c4df22ebcd52bb8da439de0087ac365/Buildings/Controls/OBC/CDL/Reals/Limiter.mo
+  help in the latest Buildings release (may drift from the pin): https://simulationresearch.lbl.gov/modelica/releases/latest/help/Buildings_Controls_OBC_CDL_Reals.html#Buildings.Controls.OBC.CDL.Reals.Limiter
+--- stderr

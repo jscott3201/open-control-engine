@@ -1,0 +1,82 @@
+exit: 1
+--- stdout
+{
+  "class": {
+    "class_path": "CDL.Reals.MultiSum",
+    "description": "Sum of Reals, y = k[1]*u[1] + k[2]*u[2] + ... + k[n]*u[n]",
+    "inputs": null,
+    "links": {
+      "latest_help": "https://simulationresearch.lbl.gov/modelica/releases/latest/help/Buildings_Controls_OBC_CDL_Reals.html#Buildings.Controls.OBC.CDL.Reals.MultiSum",
+      "pinned_source": "https://github.com/lbl-srg/modelica-buildings/blob/a131864e4c4df22ebcd52bb8da439de0087ac365/Buildings/Controls/OBC/CDL/Reals/MultiSum.mo"
+    },
+    "notes": [
+      {
+        "kind": "pitfall",
+        "subject": "k",
+        "text": "Set nin separately from the weights. With nin = 3 and only k_2 = -2, the engine weights [4,3,5] as 4 - 6 + 5 = 3. Omitted weights are 1, not 0. An empty sum is zero."
+      }
+    ],
+    "outputs": null,
+    "parameters": [
+      {
+        "default": {
+          "kind": "integer",
+          "value": 0
+        },
+        "description": "Number of input signals",
+        "elements": [
+          "k_<i> has <i> from 1 to nin"
+        ],
+        "enumeration": null,
+        "name": "nin",
+        "quantity": "",
+        "range": [
+          "nin >= 0",
+          "nin <= 1048576"
+        ],
+        "settable": true,
+        "type": "Integer",
+        "unit": ""
+      },
+      {
+        "default": {
+          "kind": "real",
+          "value": 1.0
+        },
+        "description": "Input gains",
+        "elements": [
+          "k_<i> has <i> from 1 to nin"
+        ],
+        "enumeration": null,
+        "name": "k_<i>",
+        "quantity": "",
+        "range": [],
+        "settable": true,
+        "type": "Real",
+        "unit": ""
+      }
+    ],
+    "reserved": false
+  },
+  "command": "catalog",
+  "errors": [],
+  "findings": [
+    {
+      "code": "parameter-out-of-range",
+      "detail": "parameter `k_3` on block `CDL.Reals.MultiSum` is outside resolved array length 2",
+      "origin": "engine",
+      "severity": "error",
+      "span": null,
+      "subject": "CDL.Reals.MultiSum"
+    }
+  ],
+  "input": null,
+  "ok": false,
+  "params": [
+    "nin=2",
+    "k_3=1"
+  ],
+  "schema": "oce-report/1",
+  "tool": "oce"
+}
+--- stderr

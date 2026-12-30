@@ -1,0 +1,22 @@
+exit: 2
+--- stdout
+{
+  "class": null,
+  "command": "catalog",
+  "errors": [
+    {
+      "code": "malformed-value",
+      "detail": "`+3` is not a Integer value for `nin`: write it as a sequence does, with no leading `+` or zero and a digit on each side of a `.`",
+      "span": null
+    }
+  ],
+  "findings": [],
+  "input": null,
+  "ok": false,
+  "params": [
+    "nin=+3"
+  ],
+  "schema": "oce-report/1",
+  "tool": "oce"
+}
+--- stderr

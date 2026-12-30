@@ -44,6 +44,7 @@ exit: 0
           "value": 0.0
         },
         "description": "Minimum time, in seconds, that the output stays true once it turns true, unless clr clears it",
+        "elements": [],
         "enumeration": null,
         "name": "duration",
         "quantity": "",
