@@ -17,6 +17,8 @@
 //! ceilings have headroom over what was measured (in brackets, with what the same document cost
 //! on the base); a ceiling sits below what one copy of the nodes more would cost.
 
+#![allow(clippy::print_stdout)] // What a test measured is the example the published row gives.
+
 use allocation_counter::{AllocationInfo, measure};
 use oce_api::{Engine, OcError};
 use oce_cxf::{CxfError, MAX_DOCUMENT_NODES, ResolveOptions, import_cxf, parse_document};
@@ -29,9 +31,48 @@ const CONTEXT: &str = r#""@context":{"S231":"http://data.ashrae.org/S231#"}"#;
 /// The `@graph` nodes of [`MODEL`], the minimal loop.
 const MODEL_NODES: usize = 23;
 
+// The figures the tests below hold, which the ingest-bounds row of `docs/host-responsibilities.md`
+// publishes (issue #1471). Every `u64` constant of this file is one of them, written as a plain
+// number: `scripts/docs/test_check_links.py`, in the `docs` job of every pull request, reads them
+// here and holds the row to them, so a figure changes in both places or the check fails. The row
+// gives what was measured beside each as a dated example; `cargo nextest run -p oce-api --test
+// facade_allocation_census --success-output final -E 'test(cxf_node_cost::)'` prints it again.
+
+/// What the parse holds one node in, whatever the node writes.
+const NODE_BYTES: u64 = 496;
+
 /// The room the parse's node array holds at most while it grows to the budget: room for 32,768
-/// nodes and for 65,536 at once, 496 bytes each (48,758,784 bytes).
-const BUDGET_ARRAY_PEAK: u64 = (MAX_DOCUMENT_NODES as u64 / 2 + MAX_DOCUMENT_NODES as u64) * 496;
+/// nodes and for 65,536 at once.
+const NODE_ARRAY_PEAK: u64 = 48_758_784;
+const _: () = assert!(
+    NODE_ARRAY_PEAK == (MAX_DOCUMENT_NODES as u64 / 2 + MAX_DOCUMENT_NODES as u64) * NODE_BYTES
+);
+
+/// The read's peak a node for a node that nothing references: `{}`, or only an `@id`, relative
+/// or absolute.
+const BARE_NODE_CEILING: u64 = 1_260;
+
+/// The read's peak a node for `AddParameter` blocks of four nodes.
+const BLOCK_NODE_CEILING: u64 = 1_520;
+
+/// The same with a `unit`, a `quantity`, a `min` and a `max` on each port.
+const ATTRIBUTED_BLOCK_NODE_CEILING: u64 = 1_660;
+
+/// What the facade's load peaks at above the reader's.
+const LOAD_ABOVE_READ_CEILING: u64 = 65_536;
+
+/// The read's peak for a document of the budget that loads: the node array and 1 MiB.
+const BUDGET_READ_CEILING: u64 = 49_807_360;
+const _: () = assert!(BUDGET_READ_CEILING == NODE_ARRAY_PEAK + 1_024 * 1_024);
+
+/// The read's peak for a budget of `{}` nodes, each refused: the nodes and 22 MiB of refusals.
+const EMPTY_BUDGET_READ_CEILING: u64 = 55_574_528;
+const _: () = assert!(
+    EMPTY_BUDGET_READ_CEILING == MAX_DOCUMENT_NODES as u64 * NODE_BYTES + 22 * 1_024 * 1_024
+);
+
+/// What a document past the budget costs, whatever its size.
+const REFUSAL_CEILING: u64 = 1_024;
 
 /// The issue's shape: `n` nodes `{"@id":"n<i>"}`, which expansion refuses as relative.
 fn relative_ids(n: usize) -> Vec<u8> {
@@ -122,7 +163,7 @@ fn warm_up() {
 
 /// The reader's peak a node over `n`, 2n and 4n units of `build` (`nodes(n)` nodes each), and
 /// the peak over the nodes at each size; whether each reads is `reads`, and the facade's load
-/// peaks no more than 64 KiB above the reader's.
+/// peaks no more than [`LOAD_ABOVE_READ_CEILING`] above the reader's.
 fn per_node(
     build: impl Fn(usize) -> Vec<u8>,
     nodes: impl Fn(usize) -> usize,
@@ -138,11 +179,15 @@ fn per_node(
         let (facade, loaded) = load(&document);
         assert_eq!(loaded.is_ok(), reads, "{}: {loaded:?}", n * scale);
         assert!(
-            facade.bytes_max <= reader.bytes_max + 64 * 1_024,
+            facade.bytes_max <= reader.bytes_max + LOAD_ABOVE_READ_CEILING,
             "{}: the load peaked at {}, the reader at {}",
             n * scale,
             facade.bytes_max,
             reader.bytes_max
+        );
+        println!(
+            "measured: the load {} above the read, of {LOAD_ABOVE_READ_CEILING}",
+            facade.bytes_max.saturating_sub(reader.bytes_max)
         );
         peaks.push(reader.bytes_max);
         counts.push(nodes(n * scale) as u64);
@@ -154,6 +199,9 @@ fn per_node(
 
 /// Assert `slope` and every peak a node in `each` are at most `ceiling` bytes.
 fn assert_per_node(shape: &str, (slope, each): (u64, Vec<u64>), ceiling: u64) {
+    println!(
+        "measured: {shape}: {slope} bytes a node from 1x to 4x, {each:?} at each, of {ceiling}"
+    );
     assert!(
         slope <= ceiling && each.iter().all(|peak| *peak <= ceiling),
         "{shape}: {slope} bytes a node from 1x to 4x, {each:?} at each, past {ceiling}"
@@ -167,7 +215,7 @@ fn a_node_is_held_in_496_bytes() {
     // models are a pointer on the node and on each reference, so an edge is 32 bytes; and
     // `access`, `size_dims`, `fmu_path` and `cond_expr` are boxed strings of 16 bytes.
     // [measured: 496; 672 before issue #875, 528 with the pointer alone; base: 1,120]
-    assert_eq!(std::mem::size_of::<oce_cxf::Node>(), 496);
+    assert_eq!(std::mem::size_of::<oce_cxf::Node>() as u64, NODE_BYTES);
 }
 
 // What a node costs the read is a fixed size whatever it writes: one test for each shape of node
@@ -191,7 +239,7 @@ fn a_node_with_a_relative_id_costs_the_read_a_fixed_size() {
     assert_per_node(
         "relative @ids",
         per_node(relative_ids, |n| n, 10_000, false),
-        1_260,
+        BARE_NODE_CEILING,
     );
 }
 
@@ -200,7 +248,11 @@ fn an_empty_node_costs_the_read_a_fixed_size() {
     // `{}`, refused for its missing `@id`. [measured: 1,218, 406 times the document; 1,651
     // before issue #875; base: 3,287, 1,095 times]
     warm_up();
-    assert_per_node("{}", per_node(empty_nodes, |n| n, 10_000, false), 1_260);
+    assert_per_node(
+        "{}",
+        per_node(empty_nodes, |n| n, 10_000, false),
+        BARE_NODE_CEILING,
+    );
 }
 
 #[test]
@@ -211,7 +263,7 @@ fn a_node_that_is_only_an_id_costs_the_read_a_fixed_size() {
     assert_per_node(
         "@id only",
         per_node(orphans, |n| n + MODEL_NODES, 10_000, true),
-        1_260,
+        BARE_NODE_CEILING,
     );
 }
 
@@ -223,7 +275,7 @@ fn a_node_of_a_wired_block_costs_the_read_a_fixed_size() {
     assert_per_node(
         "AddParameter chain",
         per_node(|n| chain(n, false), |n| 4 * n + 3, 1_250, true),
-        1_520,
+        BLOCK_NODE_CEILING,
     );
 }
 
@@ -235,7 +287,7 @@ fn a_node_of_a_block_with_port_attributes_costs_the_read_a_fixed_size() {
     assert_per_node(
         "AddParameter chain with attributes",
         per_node(|n| chain(n, true), |n| 4 * n + 3, 1_250, true),
-        1_660,
+        ATTRIBUTED_BLOCK_NODE_CEILING,
     );
 }
 
@@ -283,19 +335,27 @@ fn a_document_of_the_budget_loads_and_one_node_more_is_refused_before_any_is_bui
     outcome.expect("a document of the budget reads");
     let (facade, loaded) = load(&at);
     loaded.expect("a document of the budget loads");
+    println!(
+        "measured: the budget: {} for the read, {} for the load, of {BUDGET_READ_CEILING}",
+        reader.bytes_max, facade.bytes_max
+    );
     assert!(
-        reader.bytes_max <= BUDGET_ARRAY_PEAK + 1_024 * 1_024,
+        reader.bytes_max <= BUDGET_READ_CEILING,
         "the reader peaked at {}",
         reader.bytes_max
     );
-    assert!(facade.bytes_max <= reader.bytes_max + 64 * 1_024);
+    assert!(facade.bytes_max <= reader.bytes_max + LOAD_ABOVE_READ_CEILING);
     // One node more is refused before the document is parsed: the count builds no node, and the
     // refusal costs its one diagnostic. [measured: 424 for the read and the load]
     let past = orphans(MAX_DOCUMENT_NODES - MODEL_NODES + 1);
     let (reader, outcome) = read(&past);
     assert_budget_refusal(outcome);
+    println!(
+        "measured: a refused document: {} for the read, of {REFUSAL_CEILING}",
+        reader.bytes_max
+    );
     assert!(
-        reader.bytes_max <= 1_024,
+        reader.bytes_max <= REFUSAL_CEILING,
         "the refusal peaked at {}",
         reader.bytes_max
     );
@@ -304,8 +364,13 @@ fn a_document_of_the_budget_loads_and_one_node_more_is_refused_before_any_is_bui
         panic!("the facade refuses it at import: {loaded:?}");
     };
     assert_budget_refusal(Err(error));
+    println!(
+        "measured: a refused document of {} bytes: {} for the load, of {REFUSAL_CEILING}",
+        past.len(),
+        facade.bytes_max
+    );
     assert!(
-        facade.bytes_max <= 1_024,
+        facade.bytes_max <= REFUSAL_CEILING,
         "the load peaked at {}",
         facade.bytes_max
     );
@@ -327,9 +392,12 @@ fn the_budget_bounds_the_cheapest_nodes_at_the_admission() {
     // The 22 MiB is an allowance for the refusals as measured (22,263,730 bytes for them), which
     // moves with the length of the diagnostic's message: it is not a bound on anything. What
     // holds a node to its size exactly is `a_node_is_held_in_496_bytes`.
-    let held_and_refused = MAX_DOCUMENT_NODES as u64 * 496 + 22 * 1_024 * 1_024;
+    println!(
+        "measured: a budget of {{}} nodes: {} for the read, of {EMPTY_BUDGET_READ_CEILING}",
+        reader.bytes_max
+    );
     assert!(
-        reader.bytes_max <= held_and_refused,
+        reader.bytes_max <= EMPTY_BUDGET_READ_CEILING,
         "the reader peaked at {}",
         reader.bytes_max
     );
@@ -343,8 +411,13 @@ fn the_budget_bounds_the_cheapest_nodes_at_the_admission() {
         panic!("the facade refuses it at import: {loaded:?}");
     };
     assert_budget_refusal(Err(error));
+    println!(
+        "measured: a refused document of {} bytes: {} for the load, of {REFUSAL_CEILING}",
+        admission.len(),
+        facade.bytes_max
+    );
     assert!(
-        facade.bytes_max <= 1_024,
+        facade.bytes_max <= REFUSAL_CEILING,
         "the load peaked at {}",
         facade.bytes_max
     );

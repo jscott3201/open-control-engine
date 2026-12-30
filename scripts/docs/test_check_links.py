@@ -219,6 +219,100 @@ class GuidePageTests(unittest.TestCase):
                 self.assertIn(expected, found[0])
 
 
+NODE_COST_TESTS = "crates/oce-api/tests/cxf_node_cost.rs"
+NODE_ROW_PAGE = "docs/host-responsibilities.md"
+NODE_ROW_START = "| Nodes of one document's `@graph` "
+# Each figure the cost tests hold, and what the row says with it. The figure replaces `{}`.
+NODE_ROW_FIGURES = {
+    "NODE_BYTES": ("A node is held whole whatever it writes, {} bytes (",
+                   "at most (2^15 + 2^16) × {} bytes, "),
+    "NODE_ARRAY_PEAK": (" bytes, {}. The bounds of a read below",),
+    "BUDGET_READ_CEILING": ("loads, and its read peaks at no more than {} bytes (",),
+    "EMPTY_BUDGET_READ_CEILING": ("each refused for its missing `@id`, peaks at no more than {} bytes (",),
+    "BARE_NODE_CEILING": ("at most {} bytes a node for `{{}}` (",),
+    "BLOCK_NODE_CEILING": ("at most {} bytes a node for `AddParameter` blocks of four nodes (",),
+    "ATTRIBUTED_BLOCK_NODE_CEILING": ("at most {} bytes a node with a `unit`, `quantity`, `min` and `max` ",),
+    "LOAD_ABOVE_READ_CEILING": ("the facade's load peaks no more than {} bytes above the reader's",),
+    "REFUSAL_CEILING": ("A refused document costs the pass and the one diagnostic: at most {} bytes,",),
+}
+
+
+def node_row_mistakes(source: str, page: str) -> list[str]:
+    """Where the row on a document's nodes and the figures of its cost tests differ (issue #1471).
+
+    A change of the page alone runs no Rust test, so the two are compared here. Every `u64`
+    constant of the tests is a published figure and is written as a plain number.
+    """
+    rows = [line for line in page.splitlines() if line.startswith(NODE_ROW_START)]
+    if len(rows) != 1:
+        return [f"{NODE_ROW_PAGE} has {len(rows)} rows that start with {NODE_ROW_START!r}"]
+    declared = re.findall(r"^\s*(?:pub\S* )?const (\w+): u64\s*=\s*([^;]+);", source, re.MULTILINE)
+    names = [name for name, _ in declared]
+    mistakes = [f"{NODE_COST_TESTS} declares {name} {names.count(name)} times"
+                for name in NODE_ROW_FIGURES if names.count(name) != 1]
+    for name, value in declared:
+        if name not in NODE_ROW_FIGURES:
+            mistakes.append(f"{name} of {NODE_COST_TESTS} has no place in the row (NODE_ROW_FIGURES)")
+        elif not re.fullmatch(r"[0-9][0-9_]*", value):
+            mistakes.append(f"{name} of {NODE_COST_TESTS} is not a plain number: {value}")
+        else:
+            for text in NODE_ROW_FIGURES[name]:
+                expected = text.format(f"{int(value):,}")
+                if rows[0].count(expected) != 1:
+                    mistakes.append(f"{name} is {int(value):,} in {NODE_COST_TESTS}, but the row of "
+                                    f"{NODE_ROW_PAGE} does not say once: {expected}")
+    return mistakes
+
+
+class NodeCostRowTests(unittest.TestCase):
+    """The row on the nodes of a document publishes the figures that the cost tests hold."""
+
+    def setUp(self) -> None:
+        root = docs_stage.repository_root()
+        self.source = (root / NODE_COST_TESTS).read_text(encoding="utf-8")
+        self.page = (root / NODE_ROW_PAGE).read_text(encoding="utf-8")
+
+    def test_the_row_says_what_the_tests_hold(self) -> None:
+        self.assertEqual(node_row_mistakes(self.source, self.page), [])
+
+    def require_agreement(self) -> None:
+        """The controls change one side of an agreeing pair; a real difference fails the test above."""
+        if node_row_mistakes(self.source, self.page):
+            self.skipTest("the row and the tests differ already")
+
+    def test_a_figure_changed_on_one_side_is_reported(self) -> None:
+        self.require_agreement()
+        for name, texts in NODE_ROW_FIGURES.items():
+            declaration = re.search(rf"const {name}: u64 = ([0-9_]+);", self.source)
+            value = int(declaration[1])
+            raised = self.source.replace(declaration[0], f"const {name}: u64 = {value + 1};")
+            with self.subTest(name=name, side="tests"):
+                found = node_row_mistakes(raised, self.page)
+                self.assertEqual(len(found), len(texts), found)
+                self.assertIn(f"{name} is {value + 1:,} in ", found[0])
+            for text in texts:
+                row = self.page.replace(text.format(f"{value:,}"), text.format(f"{value + 1:,}"))
+                with self.subTest(name=name, side="row", text=text):
+                    found = node_row_mistakes(self.source, row)
+                    self.assertTrue(any(line.startswith(f"{name} is {value:,} in ") for line in found), found)
+
+    def test_a_figure_the_check_cannot_compare_is_reported(self) -> None:
+        self.require_agreement()
+        declaration = "const REFUSAL_CEILING: u64 = 1_024;"
+        self.assertIn(declaration, self.source)
+        for source, page, want in (
+            (self.source.replace(declaration, ""), self.page, "declares REFUSAL_CEILING 0 times"),
+            (self.source.replace(declaration, declaration.replace("1_024", "2 * 512")), self.page,
+             "is not a plain number: 2 * 512"),
+            (self.source + "const NEW_CEILING: u64 = 1;\n", self.page, "NEW_CEILING of "),
+            (self.source, self.page.replace(NODE_ROW_START, "| Nodes "), "has 0 rows"),
+        ):
+            with self.subTest(want=want):
+                found = node_row_mistakes(source, page)
+                self.assertEqual(len(found), 1, found)
+                self.assertIn(want, found[0])
+
+
 class VerificationSummaryTests(unittest.TestCase):
     """Narrow sentinels for the strict-bit comparison and PR-coverage summaries."""
 
