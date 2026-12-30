@@ -8,6 +8,8 @@ stable embeddable kernel. It records current observations, host obligations, and
 outcomes separately. **It does not declare a published stable product or change runtime behavior.**
 The document revision is not a runtime profile, catalog, snapshot, execution ABI, wire, or release
 identity. HostTick v1 remains the fixed existing profile, not a new selectable API.
+The grounding SHA is the repository commit that revision 37 was written against. Revisions 38 to 45
+left it unchanged.
 
 ## Authority and owners
 
@@ -106,14 +108,14 @@ define their detail without changing the current/future acceptance boundary.
 | PC-037 | CURRENT | Evidence delivery | Block semantics maintainers | MUST enforce, on every pull request, exact comparison for the pinned 21-signal corpus on native Linux x86_64/aarch64 runners in debug/release, with two native runs per cell, byte-identical repeats and zero mismatches against the Tier-A references and across cells. | Pinned rustc 1.97.1/libm 0.2.16 only; macOS and other targets remain unqualified at the existing 1e-12 aligned band. The evidence is recomputed per PR, not admitted from stored digests; an unavailable runner blocks the merge rather than passing it. No mathematical correctness, arbitrary-input, whole-executable or Sim qualification follows. | [Per-PR native matrix](strict-bit-evidence.md#per-pr-native-matrix); [Testing standard](../TESTING.md#the-four-pillars) | test [native_linux_matrix_is_complete_and_exact](../crates/oce-conformance/tests/strict_bits/matrix.rs#native_linux_matrix_is_complete_and_exact); [every_signal_and_cell_reports_the_exact_finite_mutation](../crates/oce-conformance/tests/strict_bits/matrix.rs#every_signal_and_cell_reports_the_exact_finite_mutation); [one_flipped_bit_in_a_cell_or_only_its_repeat_fails_the_cross_cell_comparison](../crates/oce-conformance/tests/strict_bits/controls.rs#one_flipped_bit_in_a_cell_or_only_its_repeat_fails_the_cross_cell_comparison); [every_corpus_sample_uses_exact_facade_comparison_and_rejects_mutations](../crates/oce-conformance/tests/strict_bits/controls.rs#every_corpus_sample_uses_exact_facade_comparison_and_rejects_mutations); [qualified_linux_signals_are_exact_and_other_targets_keep_the_aligned_band](../crates/oce-conformance/tests/strict_bits/controls.rs#qualified_linux_signals_are_exact_and_other_targets_keep_the_aligned_band) |
 | PC-038 | CURRENT | State delivery | Execution maintainers | MUST support same-loaded-executable durable continuation and explicit portability domains, refusing a snapshot another engine version wrote and incompatible execution ABI, referenced catalog, executable, IO, state and target facts before mutation with typed state errors. | Host-envelope build/deployment approval precedes decoding; OCE refusal does not authenticate builds or freshness or authorize actuation. Format and execution-state ABI revisions stay 1 until 1.0.0 and change in place, with no conversion between layouts; the snapshot header names the engine version that wrote it (major, minor, patch; a pre-release suffix is not recorded) and only that version parses it, so an earlier layout under the same numbers is refused by its version, not by the revision fields (issues #509 and #530). The version is a release version, not a build token: two builds of one version are not told apart, the program identity and the trailer that cover the field have no key, and the host envelope still binds a snapshot to its model, build and deployment. A snapshot names its program by a SHA-256 of the program manifest and holds none of the program's names but a model id cut to 256 bytes, so a refusal says that the programs differ and the manifests a host exported say where (issue #1261). The identity does not cover the frame period a host declared for its engine: a snapshot and a checkpoint carry it, and a restore into an engine with another one, or with none, is refused before the programs are compared (issue #1314). The period is the host's promise, and OCE does not check it against the frames. Portable policy and the finite Linux corpus do not imply arbitrary-input, full-closure or macOS qualification. | [State contract](state-compatibility.md); [Prepare and commit](../crates/oce-api/src/state.rs); [Program identity](../crates/oce-api/src/program_identity.rs); [Program manifest](../crates/oce-api/src/program_manifest.rs); [Host envelope](host-responsibilities.md#persist-engine-state-outside-the-engine) | test [every_manifest_field_refuses_deterministically_without_mutating_the_engine](../crates/oce-api/src/tests/state_manifest_refusal_tests.rs#every_manifest_field_refuses_deterministically_without_mutating_the_engine); [every_manifest_field_is_named_by_the_export_or_refused_by_its_decoder](../crates/oce-api/src/tests/state_manifest_refusal_tests.rs#every_manifest_field_is_named_by_the_export_or_refused_by_its_decoder); [changed_input_acceptance_domain_refuses_before_mutation](../crates/oce-api/tests/state_contract.rs#changed_input_acceptance_domain_refuses_before_mutation); [parsed_snapshot_continuation_preserves_signed_zero_and_retained_results](../crates/oce-api/tests/state_contract.rs#parsed_snapshot_continuation_preserves_signed_zero_and_retained_results); [every_target_bound_class_round_trips_policy_and_refuses_each_foreign_target_component](../crates/oce-api/src/tests/state_portability_tests.rs#every_target_bound_class_round_trips_policy_and_refuses_each_foreign_target_component); [every_truncation_boundary_is_a_typed_refusal](../crates/oce-api/src/tests/state_codec_tests.rs#every_truncation_boundary_is_a_typed_refusal); [every_bound_of_a_portable_body_refuses_at_its_own_offset](../crates/oce-api/src/tests/state_body_refusal_tests.rs#every_bound_of_a_portable_body_refuses_at_its_own_offset); [capture_then_restore_on_the_same_version_is_byte_identical](../crates/oce-api/tests/state_engine_version.rs#capture_then_restore_on_the_same_version_is_byte_identical); [snapshot_differing_by_patch_only_is_refused](../crates/oce-api/tests/state_engine_version.rs#snapshot_differing_by_patch_only_is_refused); [snapshot_differing_by_minor_only_is_refused](../crates/oce-api/tests/state_engine_version.rs#snapshot_differing_by_minor_only_is_refused); [version_field_patched_to_this_build_fails_the_trailer](../crates/oce-api/tests/state_engine_version.rs#version_field_patched_to_this_build_fails_the_trailer); [version_field_patched_with_a_new_trailer_is_another_program](../crates/oce-api/tests/state_engine_version.rs#version_field_patched_with_a_new_trailer_is_another_program); [version_refusal_precedes_the_length_the_trailer_and_the_body](../crates/oce-api/tests/state_engine_version.rs#version_refusal_precedes_the_length_the_trailer_and_the_body); [unstamped_revision_one_snapshot_is_refused_at_the_version_field](../crates/oce-api/tests/state_old_layout.rs#unstamped_revision_one_snapshot_is_refused_at_the_version_field); [populated_release_snapshot_is_refused_by_its_format_revision](../crates/oce-api/tests/state_old_layout.rs#populated_release_snapshot_is_refused_by_its_format_revision); [release_snapshot_under_this_builds_version_is_refused_by_its_layout](../crates/oce-api/tests/engine_0_13_0_artefacts.rs#release_snapshot_under_this_builds_version_is_refused_by_its_layout); [the_length_is_one_number_for_a_loaded_program](../crates/oce-api/tests/snapshot_length.rs#the_length_is_one_number_for_a_loaded_program); [both_restores_refuse_another_period_in_every_direction_and_leave_the_engine_as_it_was](../crates/oce-api/src/tests/state_frame_period_tests.rs#both_restores_refuse_another_period_in_every_direction_and_leave_the_engine_as_it_was) |
 | PC-039 | CURRENT | Replay delivery | Execution maintainers | MUST provide one bounded canonical accepted-frame replay record with exact public facts, placement, time, complete inputs/outputs and ordered Warning diagnostics including cause and executable-local block index, independently decodable with typed deterministic refusal and exact comparison. | Authored paths are excluded; code bytes count toward the inclusive decoded-work bound. Hosts authenticate order, build/executable/prior-state qualification and optional snapshot sidecars; no sequence container, build token, tolerance, second evaluator or rollback on comparison mismatch. Hosted cross-architecture replay-byte comparison remains pending. | [Replay contract](replay-record.md); [Facade](../crates/oce-api/src/replay.rs) | test [canonical_receipt_matches_independent_bytes_and_repeats_without_reexecution](../crates/oce-api/tests/replay.rs#canonical_receipt_matches_independent_bytes_and_repeats_without_reexecution); [host_stream_continues_from_separate_snapshot_with_equal_times_and_exact_end_state](../crates/oce-api/tests/replay.rs#host_stream_continues_from_separate_snapshot_with_equal_times_and_exact_end_state); [host_eligibility_refusals_preserve_fresh_and_advanced_state_and_restore_window](../crates/oce-api/tests/replay.rs#host_eligibility_refusals_preserve_fresh_and_advanced_state_and_restore_window); [header_version_lengths_integrity_and_every_truncation_refuse_repeatedly](../crates/oce-api/tests/replay_codec.rs#header_version_lengths_integrity_and_every_truncation_refuse_repeatedly); [inclusive_record_cap_accepts_a_full_string_and_one_past_allocates_nothing](../crates/oce-api/tests/replay_codec.rs#inclusive_record_cap_accepts_a_full_string_and_one_past_allocates_nothing); [small_wire_entries_cannot_amplify_decode_workspace_past_the_charged_budget](../crates/oce-api/tests/replay_codec.rs#small_wire_entries_cannot_amplify_decode_workspace_past_the_charged_budget); [independently_authored_full_domain_bytes_are_the_capture_encoding_too](../crates/oce-api/src/replay_capture_tests.rs#independently_authored_full_domain_bytes_are_the_capture_encoding_too) |
-| PC-040 | CURRENT | Release delivery | Release maintainers | MUST support only current/current and refuse cross-candidate state and replay envelopes under host policy before decoding or execution. | No N-1 support, migration, release, publication or downstream qualification follows. Producer absence is not decoder refusal; host cold requalification or prior-qualified-binary/own-state rollback stays external. | [Candidate pairing policy](#candidate-pairing-policy); [Host fallback checklist](host-responsibilities.md) | test [cross_candidate_envelopes_refuse_before_decode_or_engine_mutation](../crates/oce-api/tests/release_fallback.rs#cross_candidate_envelopes_refuse_before_decode_or_engine_mutation); [absent_or_unauthenticated_envelopes_never_reach_the_decoder](../crates/oce-api/tests/release_fallback.rs#absent_or_unauthenticated_envelopes_never_reach_the_decoder); [rollback_handoff_retains_prior_qualified_identity_and_opaque_state_outside_oce](../crates/oce-api/tests/release_fallback.rs#rollback_handoff_retains_prior_qualified_identity_and_opaque_state_outside_oce) |
+| PC-040 | CURRENT | Release delivery | Release maintainers | MUST support only current/current and refuse cross-candidate state and replay envelopes under host policy before decoding or execution. | No N-1 support, migration, release, publication or downstream qualification follows. Producer absence is not decoder refusal; host cold requalification or prior-qualified-binary/own-state rollback stays external. | [Candidate pairing policy](#candidate-pairing-policy); [Host fallback checklist](host-responsibilities.md#host-fallback-checklist) | test [cross_candidate_envelopes_refuse_before_decode_or_engine_mutation](../crates/oce-api/tests/release_fallback.rs#cross_candidate_envelopes_refuse_before_decode_or_engine_mutation); [absent_or_unauthenticated_envelopes_never_reach_the_decoder](../crates/oce-api/tests/release_fallback.rs#absent_or_unauthenticated_envelopes_never_reach_the_decoder); [rollback_handoff_retains_prior_qualified_identity_and_opaque_state_outside_oce](../crates/oce-api/tests/release_fallback.rs#rollback_handoff_retains_prior_qualified_identity_and_opaque_state_outside_oce) |
 | PC-041 | CURRENT | Blob delivery | Execution maintainers | MUST encode a loaded executable as one canonical OCEB compiled-schedule blob (format 1 until 1.0.0) whose bytes are identical on x86_64 and aarch64 and in debug and release codegen, and decode it in `oce-graph` (`no_std + alloc`) only under the exact same engine version, refusing malformed, truncated, mis-versioned, class-mismatched or inconsistent bytes with typed errors and never a panic. | Same-build rule only: earlier layouts are neither supported nor converted. The format number does not separate layouts; the engine version in the header does, so a format change after a release tag comes with a workspace version bump (issue #509). Semantics are trusted (a well-formed blob with wrong parameters executes as written; the CRC-32C trailer detects corruption and is not authentication; the host envelope authenticates and authorizes blobs); memory safety is hostile-input with a documented peak-allocation ratio. Run state does not travel. Target-bound classes still make outputs depend on the target math library. Byte identity across x86_64 and aarch64 and across debug and release codegen is compared per PR, in four native cells (issue #556; from issue #502 until then the release-codegen cells and the debug-against-release comparison ran only after the merge). Bare-metal execution is evidenced for one golden only: per PR CI builds the firmware image that runs it on `thumbv7em-none-eabihf` and `riscv32imac-unknown-none-elf` within a size budget and runs the image's code on the host for every golden, and it executes the image only nightly under QEMU, outside CI OK, never on silicon (GitHub #449). The HostTick frame driver is not part of the blob's bytes; a decoded blob executes through the one core driver via `oce_graph::blob::Executable` (GitHub #441). The Reference blob's run equals the explicitly Reference facade's bit for bit — every output, ordered warning (class, index, code, message, time bits and level) and raw state word after load and every frame in repository verification builds; any authored warning path is host enrichment from the matching source map — for the 46 G36 fixtures over one 160-frame schedule and `stage_holds` over nine summed-clock frames, per PR on x86_64, aarch64 and `wasm32-wasip1` under one pinned wasmtime release, replaying one recorded x86_64 artifact (issue #403); no browser engine, other runtime or `wasm32-unknown-unknown` build is executed. | [Compiled-schedule blob](compiled-schedule-blob.md); [Trust model](compiled-schedule-blob.md#trust-model); [Encoder](../crates/oce-api/src/blob.rs); [Decoder](../crates/oce-graph/src/blob/decode.rs); [Bare-metal cell](ci-and-the-gate.md#the-bare-metal-cell); [Blob round trip](compiled-schedule-blob.md#the-blob-round-trip); [Round-trip legs](ci-and-the-gate.md#the-blob-round-trip) | test [every_fixture_blob_matches_its_checked_in_golden_byte_for_byte](../crates/oce-api/tests/blob_goldens.rs#every_fixture_blob_matches_its_checked_in_golden_byte_for_byte); [decoding_and_re_encoding_reproduces_every_golden](../crates/oce-api/tests/blob_goldens.rs#decoding_and_re_encoding_reproduces_every_golden); [the_worked_example_has_the_design_note_layout](../crates/oce-api/tests/blob_goldens.rs#the_worked_example_has_the_design_note_layout); [the_per_class_signature_hash_table_matches_its_golden](../crates/oce-api/tests/blob_goldens.rs#the_per_class_signature_hash_table_matches_its_golden); [the_facade_and_the_decoded_blob_agree_bit_for_bit_after_every_tick](../crates/oce-api/src/tests/blob_dual_path_tests.rs#the_facade_and_the_decoded_blob_agree_bit_for_bit_after_every_tick); [a_perturbed_input_on_the_decoded_side_fails_the_comparison](../crates/oce-api/src/tests/blob_dual_path_tests.rs#a_perturbed_input_on_the_decoded_side_fails_the_comparison); [every_prefix_of_a_blob_is_a_typed_refusal](../crates/oce-api/tests/blob_hostile_bytes.rs#every_prefix_of_a_blob_is_a_typed_refusal); [header_defects_refuse_in_the_documented_order](../crates/oce-api/tests/blob_hostile_bytes.rs#header_defects_refuse_in_the_documented_order); [old_layout_blob_sharing_the_format_number_is_refused_by_its_engine_version](../crates/oce-api/tests/blob_old_layout.rs#old_layout_blob_sharing_the_format_number_is_refused_by_its_engine_version); [random_byte_mutations_never_panic_the_decoder](../crates/oce-api/tests/blob_fuzz.rs#random_byte_mutations_never_panic_the_decoder); [a_hostile_port_list_is_refused_within_eight_times_the_blob_length](../crates/oce-api/tests/blob_peak_allocation.rs#a_hostile_port_list_is_refused_within_eight_times_the_blob_length); [a_target_bound_class_makes_the_decoded_executable_target_bound](../crates/oce-api/tests/blob_hostile_io_schedule.rs#a_target_bound_class_makes_the_decoded_executable_target_bound); [every_constructor_survives_hostile_parameter_tables](../crates/oce-blocks/tests/hostile_parameters.rs#every_constructor_survives_hostile_parameter_tables); [a_derived_default_formula_is_documentation_and_does_not_change_the_hash](../crates/oce-blocks/src/class_signature_tests.rs#a_derived_default_formula_is_documentation_and_does_not_change_the_hash); [every_golden_reaches_its_table_digest_through_the_firmware_run](../firmware/link/tests/run_tests.rs#every_golden_reaches_its_table_digest_through_the_firmware_run); [every_input_of_every_golden_equals_the_host_schedule_by_bits](../firmware/link/tests/schedule_tests.rs#every_input_of_every_golden_equals_the_host_schedule_by_bits); [blob_paths_match_live_state](../crates/oce-conformance/tests/blob_round_trip.rs#blob_paths_match_live_state); [every_fixture_round_trips_through_its_blob_bit_for_bit](../crates/oce-conformance/tests/blob_round_trip.rs#every_fixture_round_trips_through_its_blob_bit_for_bit); [a_one_bit_flip_in_a_recorded_output_names_the_fixture_frame_slot_and_both_bit_patterns](../crates/oce-conformance/tests/blob_round_trip/controls.rs#a_one_bit_flip_in_a_recorded_output_names_the_fixture_frame_slot_and_both_bit_patterns) |
 | PC-042 | CURRENT | Engine | Facade maintainers | MUST convert only a pristine loaded engine into a process-local run seed, returning the intact engine with NotPristine on refusal. Each child matches an independent fresh load bit for bit, including the original execution mode and both host policies, with independent state and frame generation. | No stored form or state template. The graph is shared until an edit requires detachment. Retained heap is not a host memory budget. | [Run seeds](host-responsibilities.md#start-independent-runs-from-one-load); [Implementation](../crates/oce-api/src/run_seed.rs) | test [outstanding_plan_remains_executable_on_returned_engine](../crates/oce-api/src/run_seed_tests.rs#outstanding_plan_remains_executable_on_returned_engine); [later_children_match_fresh_frame_and_state_bits](../crates/oce-api/src/run_seed_tests.rs#later_children_match_fresh_frame_and_state_bits); [interleaved_children_outlive_the_seed_and_follow_independent_histories](../crates/oce-api/src/run_seed_tests.rs#interleaved_children_outlive_the_seed_and_follow_independent_histories); [retained_heap_scales_with_graph_but_not_state_and_rebuild_overlaps_live_state](../crates/oce-api/src/run_seed_allocations.rs#retained_heap_scales_with_graph_but_not_state_and_rebuild_overlaps_live_state); [fresh_child_can_continue_a_siblings_durable_snapshot](../crates/oce-api/src/run_seed_tests.rs#fresh_child_can_continue_a_siblings_durable_snapshot); [dirty_resume_detaches_only_the_edited_child](../crates/oce-api/src/run_seed_tests.rs#dirty_resume_detaches_only_the_edited_child); [running_child_can_rewind_to_a_siblings_checkpoint](../crates/oce-api/src/run_seed_tests.rs#running_child_can_rewind_to_a_siblings_checkpoint); [inherited_limit_refuses_one_extra_byte_before_reload](../crates/oce-api/src/run_seed_tests.rs#inherited_limit_refuses_one_extra_byte_before_reload); [inherited_admit_policy_allows_nan_through_preparation_in_both_modes](../crates/oce-api/src/run_seed_tests.rs#inherited_admit_policy_allows_nan_through_preparation_in_both_modes); [sibling_slots_are_stale_and_local_slots_match_fresh_bits](../crates/oce-api/src/run_seed_tests.rs#sibling_slots_are_stale_and_local_slots_match_fresh_bits) |
 
 ## Fulfilled facade contraction
 
-Revision 2 implements the selected M01-PR02 removals and Warning default, with compiler absence
-controls, baseline reintroduction controls, typed inventory refusal and CXF assertion goldens.
+The selected deferred facade names are removed and an assertion defaults to Warning, held by
+compiler absence controls, a typed inventory refusal and CXF assertion goldens.
 This is implementation evidence for the bounded surface outcome, not a merged-release or downstream
 acceptance claim. The removed names stay refused by the
 [compiler controls](../scripts/facade_contract/check.py). The source inspection behind PC-028 is
@@ -124,19 +126,19 @@ universal panic-free, adapter-panic, cancellation or equipment-safety claim.
 
 ## Facade schemas
 
-Revision 3 implements M01-PR03 as additive facade catalog DTOs, canonical metadata identity,
-packaged shape descriptors and immutable producer-stage load/export receipts. PC-029 acceptance
+The facade has its own catalog DTOs, a canonical metadata identity, packaged shape descriptors and
+immutable producer-stage load/export receipts. PC-029 acceptance
 is bounded by the linked implementation tests and compatibility controls. A receipt does not
 establish a host's build identity or deployment generation. Hosted and downstream evidence
 are qualified separately in the delivery record.
 
 ## Bounded admission and replacement
 
-Revision 4 implements the bounded M01-PR04 outcome with an inclusive 8 MiB default/maximum,
-per-engine tightening and typed pre-parser refusal shared by both load entry points. The failure
+Admission has an inclusive 8 MiB default/maximum, per-engine tightening and a typed pre-parser
+refusal shared by both load entry points. The failure
 matrix compares the complete in-memory run image for fresh, advanced and halted/dirty runs.
 Instantiation/projection use the existing private build seam; flatten and semantics have no current
-returned refusal path. Since revision 18 load calls no storage port, so there is no residual external
+returned refusal path. Load calls no storage port, so there is no residual external
 effect to compensate. Successful replacement refreshes model-bound
 caches, while host epoch/admission policy persist. Bounded parser allocation observation is supporting
 evidence, not a general hostile-input safety or peak-memory bound.
@@ -149,20 +151,20 @@ deployment fencing. PC-032 through PC-035 cover its implementation and evidence.
 
 ## Complete frame prevalidation
 
-Revision 6 implements M02-PR02: owned input definitions and opaque, nonserializable prepared
-frames, with canonical first-cause typed refusals, exact domain checks, Store noninterference and
-engine-local load/rebuild fencing. PC-032 evidence includes stateful before/after images, fan-out,
-same-byte reload and clean/dirty-resume controls, exact goldens and a repeated allocation census.
-The internal compatibility seam is exercised directly for future commit reuse; no otherwise-unused
-public validator or reusable schema/cache API is added. Current input aliases do not exist, and
-the frame driver's enum/String coverage (in `oce-graph`, on a hand-built executable; no load holds
-such a signal, issue #817) does not broaden the executable CXF profile.
-For the host's input obligations and the lifetime of a prepared plan, see
+Preparation has owned input definitions and opaque, nonserializable prepared frames, with canonical
+first-cause typed refusals, exact domain checks, Store noninterference and engine-local load/rebuild
+fencing. PC-032 evidence includes stateful before/after images, fan-out, same-byte reload and
+clean/dirty-resume controls, exact goldens and a repeated allocation census. The internal
+compatibility seam is exercised directly for future commit reuse; no otherwise-unused public
+validator or reusable schema/cache API is added. Current input aliases do not exist, and the frame
+driver's enum/String coverage (in `oce-graph`, on a hand-built executable; no load holds such a
+signal, issue #817) does not broaden the executable CXF profile. For the host's input obligations
+and the lifetime of a prepared plan, see
 [complete-frame preparation](facade-contracts.md#complete-frame-preparation).
 
 ## Atomic transition and frame
 
-Revision 7 implements M02-PR03 as consuming `execute_frame` and owned immutable `CompletedFrame`.
+`execute_frame` consumes a prepared frame and returns an owned, immutable `CompletedFrame`.
 All ordinary refusal conditions precede mutation; one successful call stages every target, evaluates
 once, refreshes latest outputs and retains lexical boundary outputs plus Warning diagnostics.
 Only successful frames consume the lifetime-local accepted sequence. It cannot rewind on restore,
@@ -198,14 +200,11 @@ No latency improvement, hosted cross-architecture result, host qualification or 
 
 ## Typed identities
 
-Revision 10 implemented the owner-bounded M03-PR01 public host contract only. Catalog and complete
-export tags had distinct facade-owned types; an immutable revision-1 descriptor captured public
-catalog content/schema, IO/value/parameter revisions, fixed HostTick compatibility, the exact
-OCE Cargo package version and optional complete export content. Revision 23 (GitHub #470) replaces
-the export tag with the canonical content id (`ContentId`, `oce:canon1:`, minted by
-`Engine::content_id`), carried by the descriptor's `content` line. Revision 25 (issue #509) keeps
-the descriptor at revision 1: the line changed in place, and the package-version line separates the
-two layouts.
+An immutable revision-1 descriptor captures public catalog content/schema, IO/value/parameter
+revisions, fixed HostTick compatibility, the exact OCE Cargo package version and, optionally, the
+canonical content id (`ContentId`, `oce:canon1:`, minted by `Engine::content_id`) in its `content`
+line. The descriptor stays at revision 1 (issue #509): a line changes in place, and the
+package-version line separates one layout from another.
 Canonical bytes and typed first-mismatch outcomes have hand-assembled goldens, repeated captures,
 per-field mutation controls and compile-time category refusals. The id names the loaded model
 even when its export is partial. Absence is explicit and never a wildcard.
@@ -228,58 +227,56 @@ repeats, exact agreement with the unchanged Tier-A references and exact agreemen
 Each run recomputes the result from the pull request's own checkout through the actual
 `oce_api::Engine` path, so the claim tracks the current sources without a stored source-digest
 binding; the 35-file selected-source receipt that carried it until GitHub #392 is retired, and its
-captures stay as reconstructed history. `receipts.json` logs the last green native run and gates
-nothing. A runner type that is unavailable leaves `CI OK` unreported, so the PR cannot merge.
-The original macOS observation is not platform qualification. macOS-arm64 stays conservative until
-M06-PR02, and all other unqualified targets retain the existing aligned band. Whole-executable
+captures stay as reconstructed history. `receipts.json` logs one earlier native run and gates
+nothing. A runner type that is unavailable leaves `CI OK` unreported, so the PR cannot merge. The
+original macOS observation is not platform qualification. macOS-arm64 and all other
+unqualified targets retain the existing aligned band. Whole-executable
 exactness inherits the least-qualified contributing path, target and input domain; these finite
 cases alone do not establish it. Mathematical correctness, arbitrary-input and downstream policy
 claims remain outside this evidence.
 
 ## Same-loaded-executable state
 
-Revision 13 implements M03-PR03 under the owner's explicit host-enforced-envelope decision.
-The [state contract](state-compatibility.md) defines capture, parse, refusal precedence, startup
-window, bit-exact continuation and encoded portability separately from build qualification.
-Read-only public portability inspection adds no build token.
-The manifest carries effective frame input domains and connector computation units/quantities. Since
-revision 44 (issue #1261) a snapshot holds a SHA-256 of it instead of the manifest itself, and a host
-exports the manifest separately. The identity names a program and authenticates nothing.
-Format and ABI are revision 1 and stay 1 until 1.0.0 (revision 25, issue #509); bytes of an earlier
-layout refuse rather than silently receiving stronger compatibility claims. Since revision 26
-(issue #530) what refuses them is the engine version in the snapshot header: only the version
-that wrote a snapshot parses it. That version is not a build token. Capture
-validates its own encoded bytes through the bounded decoder. Field mutations, canonical goldens,
-partial-byte refusal, Store noninterference, all 15 target-bound classes and hand-derived equal-time
-continuation supply bounded engine evidence, not host-envelope or cross-release qualification.
-Hosted matrices remain separate exact-candidate evidence; no local run fabricates them.
+The host enforces the envelope around a snapshot. The [state contract](state-compatibility.md)
+defines capture, parse, refusal precedence, startup window, bit-exact continuation and encoded
+portability separately from build qualification. Read-only public portability inspection adds no
+build token. The manifest carries effective frame input domains and connector computation
+units/quantities. A snapshot holds a SHA-256 of it instead of the manifest itself (issue #1261), and
+a host exports the manifest separately. The identity names a program and authenticates nothing.
+Format and ABI are revision 1 and stay 1 until 1.0.0 (issue #509); bytes of an earlier layout refuse
+rather than silently receiving stronger compatibility claims. What refuses them is the engine
+version in the snapshot header (issue #530): only the version that wrote a snapshot parses it. That
+version is not a build token. Capture validates its own encoded bytes through the bounded decoder.
+Field mutations, canonical goldens, partial-byte refusal, Store noninterference, all 15 target-bound
+classes and hand-derived equal-time continuation supply bounded engine evidence, not host-envelope
+or cross-release qualification. Hosted matrices remain separate exact-candidate evidence; no local
+run fabricates them.
 
 ## Canonical replay
 
-Revision 14 implements the owner-bounded M03-PR04 v1 as one canonical accepted-frame record.
+Canonical replay is one canonical record, at revision 1, for each accepted frame.
 The facade receipt retains accepted inputs and captured placement; record creation never executes
 again. Independent hand-authored payload bytes, checksum construction, mutation/refusal controls,
 full native-value domain coverage, snapshot-sidecar continuation and an allocation-counted streamed
 host prototype supply bounded PC-039 evidence. Exact bits only; no conformance tolerance is reused.
 Sequence ordering and same-build/deployment/executable qualification stay in the authenticated host
 envelope. Snapshots are separate sidecars; the program identity in them is not build authority.
-Hosted replay artifact comparison is pending: changing the existing workflow would cross the accepted
-strict-bit source guard. Local vectors are retained without reblessing that separate evidence.
+Hosted replay artifact comparison is pending; local vectors are retained.
 
 ## Candidate pairing policy
 
-Revision 15 implemented the owner-selected fail-closed policy: current/current is the only supported
-candidate pairing. Revision 17 keeps that policy and retires the retained directed matrix, its
-checker and the historical v0.1.0 source pin evidence: the engine is pre-1.0 with no
-backwards-compatibility promise, and a matrix proving refusal of an unsupported pairing adds nothing
-the host refusal tests do not. Equal package strings are still not build authority.
+The policy is fail-closed: current/current is the only supported candidate pairing. No matrix of
+refused pairings is kept: the engine is pre-1.0 with no backwards-compatibility promise, and a
+matrix proving refusal of an unsupported pairing adds nothing the host refusal tests do not. Equal
+package strings are still not build authority.
 
 PC-040 is CURRENT only for that policy, not general release-to-release support. The host fixture
 refuses cross-candidate envelopes before decoding, preserves engine and Store state, and contrasts
 same-current continuation with fresh cold requalification. External rollback dispatch is bounded
 fixture evidence, not an executed prior qualified binary or field qualification. The
-[host fallback checklist](host-responsibilities.md) retains those limits. Broader release/platform
-qualification and any new support pairing still require separate owner authorization and acceptance.
+[host fallback checklist](host-responsibilities.md#host-fallback-checklist) retains those limits.
+Broader release/platform qualification and any new support pairing still require separate owner
+authorization and acceptance.
 
 ## Evidence context
 
@@ -302,14 +299,14 @@ verifier used IO/tick/export with its own tolerance; sibling-path verification i
 of this engine revision. Sim had no active OCE dependency and only a bridge scaffold; cxf-json had
 no OCE dependency. No downstream pin, compatibility claim or adapter policy changes here.
 
-Library, Studio and Edge retain their downstream roles. Runtime is an additive future
-M05-PR03 consumer/host qualification candidate only; BOPTEST is Runtime host evidence, not OCE
-equivalence. This adds no second evaluator, snapshot or replay stack, and no runtime, database,
-network, driver, quality/staleness, lease, command or fallback policy to OCE.
+Library, Studio and Edge retain their downstream roles. Runtime is an additive future consumer/host
+qualification candidate only; BOPTEST is Runtime host evidence, not OCE equivalence. This adds no
+second evaluator, snapshot or replay stack, and no runtime, database, network, driver,
+quality/staleness, lease, command or fallback policy to OCE.
 
-Broad conformance qualification remains later work (M05), and platform/release qualification remains
-later work (M06). No general flattening, direct Modelica loader, Python binding, FMI runtime,
-database, scheduler, driver, universal panic freedom or equipment safety certification is added.
+Broad conformance qualification and platform/release qualification remain later work. No general
+flattening, direct Modelica loader, Python binding, FMI runtime, database, scheduler, driver,
+universal panic freedom or equipment safety certification is added.
 
 ## Traceability check boundary
 

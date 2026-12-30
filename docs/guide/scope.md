@@ -24,7 +24,7 @@ Engine 0.12.0 added
 and [offline binding decisions](../README.md#choose-a-site-point).
 A matching execution ID does not establish which sensor serves the equipment.
 The host verifies site facts, converts values and enforces safety policy. Python
-and WebAssembly bindings are paused until after the facade pass planned for 0.19.0
+and WebAssembly bindings are paused until after the facade pass planned for 0.20.0
 ([roadmap](../status-and-roadmap.md)).
 
 ## Changing versions

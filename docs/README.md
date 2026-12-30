@@ -245,12 +245,12 @@ questions its reviewer ruled on; the contracts above remain the authority for sh
 
 | Note | Decides |
 | --- | --- |
-| [The registry index and `oce fetch`](design/registry-index.md) | Proposed for #515: how the library publishes bundles and how a caller retrieves and verifies an exact graph. |
-| [Names of vector and matrix port elements](design/port-names.md) | Proposed for #528: which element names authors and CXF producers use, what collides, and which fixtures and identities change. |
+| [The registry index and `oce fetch`](design/registry-index.md) | Decided for #515: how the library publishes bundles and how a caller retrieves and verifies an exact graph. |
+| [Names of vector and matrix port elements](design/port-names.md) | Decided for #528: which element names authors and CXF producers use, what collides, and which fixtures and identities change. |
 | [Compiled-schedule blob (OCEB)](design/compiled-schedule-blob.md) | The byte format a `std` host emits after load and a `no_std` target decodes and executes: layout, class signature hash, integrity, versioning and size budget |
 | [Authoring layer (M2)](design/authoring-layer.md) | How a person or an agent writes a sequence without JSON-LD: the typed model, its text and wire forms, the validator and its finding codes, the deterministic CXF emitter and the `oce` CLI |
 | [The `oce check` load report](design/check.md) | Issue #574, ruled on 2026-11-28 (two owner rulings, the rest accepted as recommended): what `oce check <FILE>` prints for a binder, as an `oce-report/1` report (each boundary input's path, type, bounds, unit, quantity and display unit; each output; each parameter's value and static bounds; the authored block count; the load warnings; the content id byte-equal to `oce id`'s), read by `oce id`'s form rule and pipeline so it adds no fourth rule (#678), exit 0/1/2 with an authored file's findings as `validate`'s 1, and a 32 MiB `report-too-large` bound on one invocation's output |
-| [Historical replay API](design/replay.md) | How recorded or scripted inputs drive the engine frame by frame: slot-indexed frame sources, the missing-sample policy, the columnar trace and its size per frame, and the resumable cursor behind Python and the browser worker |
+| [Historical replay API](design/replay.md) | How recorded or scripted inputs drive the engine frame by frame: slot-indexed frame sources, the missing-sample policy, the columnar trace and its size per frame, and the resumable cursor that later Python and browser bindings would use |
 | [Aligned-grid steps](https://github.com/jscott3201/open-control-engine/blob/2a2def117c087f0749ab2d3f5c742821af2679a7/docs/design/aligned-grid-steps.md) | How unsampled commissioning comparisons check whole holds between logged changes (#792) |
 | [Trend gaps](https://github.com/jscott3201/open-control-engine/blob/2a2def117c087f0749ab2d3f5c742821af2679a7/docs/design/trend-gaps.md) | When `maxGap` makes a silent trend stale and how that affects coverage (#793) |
 | [Commissioning verifier (OBC §12)](design/commissioning.md) | How `oce-verify`'s tolerance mode checks a real controller's trends against the engine per OBC §12 (Verification; the table of contents of ANSI/ASHRAE 231-2026 lists no verification clause): the test-spec and point-mapping files and how their names reach engine paths, unit conversion, the funnel envelope port, indicators, refused frames, the report and the normative receipt body, and the `oce verify --commission` verb, with a worked Building 33 example and the owner's rulings of 2026-11-20 on the run's readings (issue #657) |
@@ -297,10 +297,10 @@ questions its reviewer ruled on; the contracts above remain the authority for sh
 
 ## Two pages worth reading even if you are only evaluating
 
-**[Verification and evidence](verification-evidence.md)** is the honest accounting. Eight evidence
-layers in this repository are called "tests" and they prove different things — one of
-them proves nothing about correctness at all. That page says which is which, names the two global
-report tiers that are not wired, and bounds the separate OpenModelica and Dymola comparisons.
+**[Verification and evidence](verification-evidence.md)** is the honest accounting. The evidence
+layers in this repository are all called "tests" and they prove different things — one of them
+proves nothing about correctness at all. That page says which is which, names the two global report
+tiers that are not wired, and bounds the separate OpenModelica and Dymola comparisons.
 
 **[Host responsibilities](host-responsibilities.md)** is the one to read before anything
 touches a physical output. The engine implements no fail-safe policy of its own, by design,
@@ -308,9 +308,9 @@ and that page is the checklist of what your host layer therefore has to do.
 
 ## A note on these documents
 
-Claims here cite `file:line` wherever they are checkable, so you can verify rather than
-trust. Where something is unverified, these pages say so rather than rounding up — several
-of them were written specifically to correct claims that had drifted out of date.
+Claims here cite the file, and often the item in it, wherever they are checkable, so you can verify
+rather than trust. Where something is unverified, these pages say so rather than rounding up —
+several of them were written specifically to correct claims that had drifted out of date.
 
 Current source links resolve in a clone. Explicit historical locators in the
 [supersession map](authority-claims.md#representative-supersession-map--non-exhaustive) are inert

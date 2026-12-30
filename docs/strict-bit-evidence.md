@@ -8,7 +8,8 @@ captures the pinned corpus in four native cells — Linux x86_64 on `ubuntu-late
 on `ubuntu-24.04-arm`, each in debug and release codegen — two independent processes per cell, and
 a fan-in job compares all eight captures. The checks are exact equality with the unchanged Tier-A
 references, byte-identical first and repeat captures within each cell, and equality of every
-sample across all four cells. That per-PR matrix is the standing evidence for PC-037. Nothing is
+sample across all four cells. That per-PR matrix is the standing evidence for requirement PC-037 of
+the [product contract](product-contract.md). Nothing is
 admitted from stored digests: every run recomputes the result from the pull request's own
 checkout, so there is no retained receipt to keep in step with the sources and no source-digest
 binding.
@@ -24,7 +25,7 @@ only. It is not a compiled-dependency-closure, whole-executable or arbitrary-inp
 
 The local macOS debug/release tests still compare against the original observation. This is a
 regression observation, **not macOS qualification**. macOS-arm64 remains explicitly
-conservative/unqualified until M06-PR02; macOS and all other unqualified targets keep
+conservative/unqualified; macOS and all other unqualified targets keep
 `atoly=rtoly=ltoly=1e-12` in the four suites, with exact time/discrete comparison.
 The per-PR macOS arm64 cell (`portable-snapshot-macos`) observes only that the portable engine-state
 snapshot is byte-identical to Linux; it runs no strict-bit suite and says nothing about
@@ -155,7 +156,7 @@ cells are evidence for that. A difference on another target is a finding, not a 
 ## Receipt log
 
 [`receipts.json`](../crates/oce-conformance/tests/fixtures/strict_bits/receipts.json) is a log,
-not a gate. `last_green_native_run` records the last green native matrix: run id, PR head and
+not a gate. `last_green_native_run` records one green native matrix: run id, PR head and
 merge SHAs, rustc, libm, the SHA-256 of each cell's first and repeat capture, and the `matrix.json`
 SHA-256 — exactly the record the fan-in job writes as `receipt-candidate.json`, so updating the log
 is pasting that file. `archives` names the two retained capture directories below with their run,
@@ -167,9 +168,9 @@ four native Linux cells, byte-identical first and repeat digests, no two cells w
 digest, well-formed SHAs and the current rustc/libm pins; when the logged run is a retained
 archive, the record must equal the one rebuilt from those captures.
 `receipts_log_refuses_absent_extra_mislabeled_and_unrepeated_cells` is its hostile control. No
-test or job reads the log back to admit, skip or relax anything. The log is recorded today at the
-native run 37382761120; the first per-PR native run is pasted in at the M1 closeout
-([GitHub #404](https://github.com/jscott3201/open-control-engine/issues/404)).
+test or job reads the log back to admit, skip or relax anything. The log names the native run
+37382761120, whose captures are one of the archives below; the runs of the per-PR gate are not
+pasted into it.
 
 ## Retained native archives
 
@@ -333,7 +334,8 @@ exercise each signal in every cell, missing/extra/mislabeled cells, repeat drift
 in a whole cell or only in its repeat, pin/provenance drift, signed zero and NaN class rules;
 synthetic fixtures are never native evidence.
 
-The gate script runs the scoped tests in both codegen profiles locally, but cannot reproduce a
+The gate script runs the scoped tests locally, in debug codegen and, in its `determinism` and `full`
+modes, in release codegen too, but cannot reproduce a
 cross-architecture result on one machine. The hosted matrix is separate from the state-artifact
 determinism matrix; neither substitutes for the other. That matrix also runs four native cells per
 PR, debug and release codegen on both architectures (its release cells ran after the merge from
