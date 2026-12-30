@@ -22,13 +22,18 @@
 #![allow(clippy::print_stdout)] // What a test measured is the example the published row gives.
 
 use allocation_counter::measure;
-use oce_api::{Engine, ExecutionMode, OcError};
-use oce_cxf::{CxfError, ResolveOptions, import_cxf, parse_document};
-use oce_diag::{DiagCode, Diagnostic, DiagnosticList};
+use oce_api::ExecutionMode;
+use oce_cxf::{CxfError, ResolveOptions, import_cxf};
+use oce_diag::DiagCode;
 
 use crate::cxf_node_cost::{assert_at_most, warm_up};
 
 mod documents;
+mod measures;
+
+use measures::{
+    Loaded, findings_peak, load, load_past_the_encoding, parse_peak, records_of, refused_load,
+};
 
 // ---- The budgets that the terms multiply, each as the code defines it.
 
@@ -133,7 +138,7 @@ const _: () = assert!(
         || (size_of::<oce_model::Value>() == 24
             && size_of::<oce_model::BlockInstance>() == 112
             && size_of::<oce_model::Connector>() == 144
-            && size_of::<Diagnostic>() == 56
+            && size_of::<oce_diag::Diagnostic>() == 56
             && size_of::<oce_api::DiagnosticRecord>() == 104)
 );
 
@@ -206,22 +211,37 @@ const _: () = assert!(
             + DIAGNOSTICS
 );
 
-/// What the load holds at most after its read: the model it was given and all the facade makes of
-/// it, in either execution mode. No expression is evaluated any more, so it is less than the read
-/// may cost, and the bound of a read is the bound of a load. The model's canonical encoding is at
-/// most 4 MiB: 196 bytes for each byte of it and 4,130 for each node pay for the records of
-/// blocks, connectors and parameters, of which a `CalendarTime` has the most, one block and six
-/// connectors in 92 bytes and one node. Beside them: eight copies of the names, four of the
-/// labels, two of the string parameters, 240 bytes for a declared attribute, the constructed words
-/// twice and the state words twice. And the warnings of the reader, the unification and the
-/// validation, 8 MiB of text each, in the model's list, the report's copy and the receipt's:
-/// 663 bytes a warning beside the text, for one of at least 34 bytes of the reader and of at
-/// least 64 of the two others.
-const WORK_AFTER_THE_READ: u64 = 1_907_228_165;
+/// What a load holds at most between its read and the check of the model's canonical encoding, in
+/// either execution mode, so while it unifies attributes, validates and lists the connectors: the
+/// model, at most all that the read may keep, for no expression is evaluated any more and the
+/// reader's findings are counted below; 4,130 bytes a node, of which a `CalendarTime` takes the
+/// most, a block and six connectors; 160 a parameter, of which there are 2^20 in arrays and one for
+/// each reference of 14 bytes beside them; and the warnings of the reader, the unification and the
+/// validation, 8 MiB of text each, twice, with 663 bytes a warning beside the text, for one of at
+/// least 34 bytes of the reader and of at least 64 of the two others.
+const WORK_A_NODE: u64 = 4_130;
+const WORK_A_PARAMETER: u64 = 160;
+const WORK_BEFORE_THE_ENCODING: u64 = 1_975_310_661;
 const _: () = assert!(
-    WORK_AFTER_THE_READ
+    WORK_BEFORE_THE_ENCODING
+        == READ_BOUND - EXPRESSION - DIAGNOSTICS
+            + WORK_A_NODE * NODE_BUDGET
+            + WORK_A_PARAMETER * ((1 << 20) + TEXT_BUDGET / 14)
+            + 2 * 3 * TEXT_BUDGET
+            + 663 * (TEXT_BUDGET / 34 + 2 * (TEXT_BUDGET / 64))
+);
+const _: () = assert!(WORK_BEFORE_THE_ENCODING < READ_BOUND);
+
+/// And from there to its end. The encoding is at most 4 MiB, and 196 bytes for each byte of it pay
+/// with those for each node for the records of blocks, connectors and parameters. Beside them:
+/// eight copies of the names, four of the labels, two of the string parameters, 240 bytes for a
+/// declared attribute, the constructed words twice and the state words twice. And the warnings, a
+/// third time in the receipt.
+const WORK_AFTER_THE_ENCODING: u64 = 1_907_228_165;
+const _: () = assert!(
+    WORK_AFTER_THE_ENCODING
         == 196 * CANONICAL_BUDGET
-            + 4_130 * NODE_BUDGET
+            + WORK_A_NODE * NODE_BUDGET
             + (8 * 3 + 4 + 2) * TEXT_BUDGET
             + 240 * NODE_BUDGET
             + 2 * WORD_BUDGET * 8
@@ -229,7 +249,7 @@ const _: () = assert!(
             + 3 * 3 * TEXT_BUDGET
             + 663 * (TEXT_BUDGET / 34 + 2 * (TEXT_BUDGET / 64))
 );
-const _: () = assert!(WORK_AFTER_THE_READ < READ_BOUND);
+const _: () = assert!(WORK_AFTER_THE_ENCODING < READ_BOUND);
 
 // ---- What a loaded program holds, which a load over it adds to.
 
@@ -335,6 +355,14 @@ const _: () = assert!(LIST_SLOTS == 5 * oce_cxf::MAX_DOCUMENT_LIST_ELEMENTS as u
 const EVERYTHING_CROSSED: [usize; 2] = [231, 2_400];
 const EVERYTHING_CEILING: u64 = 1_504_000_000;
 
+/// The `CalendarTime` blocks of [`documents::beside_a_table`], and the rows and columns of its
+/// `TimeTable`: many parameters, and many connectors. Each is small, for the work is a cost of one
+/// parameter and of one node, and has more parameters than its hash table held before it doubled.
+const TABLE: [usize; 3] = [0, 114_800, 2];
+const TABLE_CEILING: u64 = 39_000_000;
+const TABLE_AND_CALENDARS: [usize; 3] = [16_300, 14_500, 8];
+const TABLE_AND_CALENDARS_CEILING: u64 = 83_000_000;
+
 /// The `CalendarTime` blocks of [`documents::calendars`]: with them the model is just under the
 /// canonical encoding's budget.
 const CALENDARS: usize = 44_500;
@@ -357,7 +385,7 @@ const LOADED_MODEL_CEILING: u64 = 207_500_000;
 const OVER_A_PROGRAM_CEILING: u64 = 1_885_000_000;
 
 const _: () = assert!(EVERYTHING_CEILING < READ_BOUND);
-const _: () = assert!(CALENDARS_CEILING < WORK_AFTER_THE_READ);
+const _: () = assert!(CALENDARS_CEILING < WORK_AFTER_THE_ENCODING);
 const _: () = assert!(CALENDARS_HELD_CEILING < HELD_BOUND);
 const _: () = assert!(CALENDARS_HELD_REFERENCE_CEILING < HELD_BOUND_REFERENCE);
 const _: () = assert!(OVER_A_PROGRAM_CEILING < OVER_A_PROGRAM_BOUND);
@@ -398,6 +426,17 @@ fn assert_read(
     assert_within_terms(what, info.bytes_max, document, terms);
 }
 
+/// Load [`documents::beside_a_table`] of `size`, whose model is past the canonical encoding's
+/// budget. Hold the load to `ceiling`, and what it adds to that model to the work of its records.
+fn assert_past_the_encoding(what: &str, size: [usize; 3], ceiling: u64) {
+    let [peak, work] = load_past_the_encoding(&documents::beside_a_table(size));
+    assert_at_most(what, peak, ceiling);
+    let [calendars, rows, columns] = size;
+    let nodes = WORK_A_NODE * (calendars + columns + 5) as u64;
+    let parameters = WORK_A_PARAMETER * (calendars + rows * columns + 1) as u64;
+    assert_within_terms(what, work, &[], &[nodes, parameters]);
+}
+
 /// Load [`documents::calendars`] in `mode`, and hold the load, the program and the model it
 /// returns to their ceilings, and the program to its terms with `state` words.
 fn assert_calendars(
@@ -424,73 +463,6 @@ fn assert_calendars(
         ],
     );
     loaded
-}
-
-/// A load that succeeds.
-struct Loaded {
-    engine: Engine,
-    /// Its peak.
-    peak: u64,
-    /// What the engine holds once the `LoadedModel` is dropped, and what that model held.
-    held: u64,
-    model: u64,
-}
-
-/// Load `document` into an engine that holds no program.
-fn load(document: &[u8], mode: ExecutionMode) -> Loaded {
-    warm_up();
-    let mut engine = Engine::with_execution_mode(mode);
-    let mut returned = None;
-    let load = measure(|| returned = Some(engine.load_cxf(document).expect("the document loads")));
-    let dropped = measure(|| drop(returned.take()));
-    let model = u64::try_from(-dropped.bytes_current).expect("freed");
-    Loaded {
-        engine,
-        peak: load.bytes_max,
-        held: u64::try_from(load.bytes_current).expect("held") - model,
-        model,
-    }
-}
-
-/// What a refused load of `document` peaks at, above what `engine` holds.
-fn refused_load(engine: &mut Engine, document: &[u8]) -> u64 {
-    let mut outcome = None;
-    let info = measure(|| outcome = Some(engine.load_cxf(document).map(|_| ())));
-    let outcome = outcome.expect("ran");
-    assert!(matches!(outcome, Err(OcError::Cxf { .. })), "{outcome:?}");
-    info.bytes_max
-}
-
-/// What the parse of `document` peaks at.
-fn parse_peak(document: &[u8]) -> u64 {
-    warm_up();
-    let mut parsed = None;
-    let info = measure(|| parsed = Some(parse_document(document).expect("parses")));
-    drop(parsed);
-    info.bytes_max
-}
-
-/// What a list of [`FINDINGS`] peaks at. Each is the shortest message the resolver raises about a
-/// node, with the subject that costs most a byte: three characters and one shown as an escape.
-fn findings_peak() -> u64 {
-    let mut list = DiagnosticList::with_displayed_subjects();
-    let info = measure(|| {
-        (0..FINDINGS).for_each(|_| {
-            list.push(
-                Diagnostic::error(DiagCode::UnresolvedReference, "boundary node not found")
-                    .with_subject(r"a:b\u{0007}"),
-            );
-        });
-    });
-    assert!(!list.has_ended(), "the text budget holds them");
-    info.bytes_max
-}
-
-/// What a program of `document` may hold in records, by its canonical encoding and its nodes.
-fn records_of(engine: &Engine, document: &[u8]) -> u64 {
-    let canonical = engine.canonical_content_bytes().expect("encodes").len();
-    let nodes = parse_document(document).expect("parses").graph.len();
-    HELD_RECORDS_A_CANONICAL_BYTE * canonical as u64 + HELD_RECORDS_A_NODE * nodes as u64
 }
 
 #[test]
@@ -668,6 +640,20 @@ fn the_terms_that_meet_at_one_line_stay_within_the_bound() {
             EXPANDED_IDENTIFIERS,
             DIAGNOSTICS,
         ],
+    );
+}
+
+#[test]
+fn the_parameters_of_a_model_past_its_encoding_stay_within_their_work() {
+    assert_past_the_encoding("a table", TABLE, TABLE_CEILING);
+}
+
+#[test]
+fn the_connectors_of_a_model_past_its_encoding_stay_within_their_work() {
+    assert_past_the_encoding(
+        "a table and calendars",
+        TABLE_AND_CALENDARS,
+        TABLE_AND_CALENDARS_CEILING,
     );
 }
 

@@ -421,6 +421,40 @@ fn calendar(id: &str) -> String {
     )
 }
 
+/// A `TimeTable` of `rows` and `columns`, whose cells are parameters each, beside `calendars`
+/// blocks: a model past the canonical encoding's budget, which the load checks after all its rules.
+pub(super) fn beside_a_table([calendars, rows, columns]: [usize; 3]) -> Vec<u8> {
+    let ids: Vec<String> = (0..calendars).map(|i| format!("u:{i:x}")).collect();
+    let outputs: Vec<String> = (1..columns).map(|i| format!("u:T.y_{i}")).collect();
+    let contained = [&["u:T".to_owned()], &ids[..]].concat();
+    let zeros = ",0".repeat(columns - 1);
+    let cells: Vec<String> = (0..rows).map(|row| format!("{row}{zeros}")).collect();
+    let mut nodes = vec![
+        format!(
+            r#"{{"@id":"u:M","@type":"S231:Block","S231:containsBlock":{}}}"#,
+            references(&contained)
+        ),
+        format!(
+            r#"{{"@id":"u:T","@type":"c:TimeTable","S231:hasParameter":{},"S231:hasOutput":{}}}"#,
+            references(&["u:T.table", "u:T.extrapolation"]),
+            references(&outputs)
+        ),
+        r#"{"@id":"u:T.extrapolation","S231:value":"Buildings.Controls.OBC.CDL.Types.Extrapolation.HoldLastPoint"}"#.to_owned(),
+        format!(
+            r#"{{"@id":"u:T.table","S231:isArray":true,"S231:numberDimensions":2,"S231:sizeOfDimensions":"({rows}, {columns})","S231:value":[{}]}}"#,
+            cells.join(",")
+        ),
+        zero_time(),
+    ];
+    nodes.extend(
+        outputs
+            .iter()
+            .map(|id| format!(r#"{{"@id":"{id}",{REAL}}}"#)),
+    );
+    nodes.extend(ids.iter().map(|id| calendar(id)));
+    document(&[("c", &sources())], &nodes)
+}
+
 /// A model that loads and holds the most: connectors by the `CalendarTime`, a full run state, full
 /// labels, and one root input passed through to a root output. That one pair adds two connectors to
 /// an array sized for the others, which doubles it. The other nodes are outputs of a replicator

@@ -2712,7 +2712,8 @@ costs more than twice that.
 | string parameters | 8,388,608 | one copy of 8 MiB |
 
 A load evaluates no expression after its read. What it then holds, with the model, the warnings and the
-receipt of `Engine::load_cxf_with_receipt`, is at most 1,907,228,165 bytes in either execution mode, which is
+receipt of `Engine::load_cxf_with_receipt`, is at most 1,975,310,661 bytes until it has checked the length of
+the model's canonical encoding, and at most 1,907,228,165 from there on, in either execution mode. Both are
 less than the read may cost. So the bound of a read is also the bound of a load.
 
 | Term of a loaded program | Bytes | What it counts |

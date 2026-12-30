@@ -374,11 +374,14 @@ BOUND = Section(
              ('assert_at_most("every term at once over calendars, in all", loaded.held + '
               'refused_load(&mut loaded.engine, &documents::everything()), OVER_A_PROGRAM_CEILING)',)),
     ),
-    holders=("assert_at_most", "assert_read", "assert_calendars", "assert_within_terms"),
+    holders=("assert_at_most", "assert_read", "assert_calendars", "assert_past_the_encoding", "assert_within_terms"),
     other_calls=(
         'assert_within_terms("long block names, held", loaded.held, &document, '
         '&[records_of(&loaded.engine, &document), 2 * INSTANCE_PATHS])',
         'assert_within_terms("findings", findings_peak(), &[], &[DIAGNOSTICS - TEXT_BUDGET / 34 * 134])',
+        # Small models past the budget of the encoding: what the load adds to them for each node and parameter.
+        'assert_past_the_encoding("a table", TABLE, TABLE_CEILING)',
+        'assert_past_the_encoding("a table and calendars", TABLE_AND_CALENDARS, TABLE_AND_CALENDARS_CEILING)',
     ),
     code=(
         "use crate::cxf_node_cost::{assert_at_most, warm_up};",
@@ -398,6 +401,12 @@ BOUND = Section(
         '(outcome, _) => panic!("{what}: {outcome:?}"), } '
         "assert_at_most(what, info.bytes_max, ceiling); "
         "assert_within_terms(what, info.bytes_max, document, terms); }",
+        "fn assert_past_the_encoding(what: &str, size: [usize; 3], ceiling: u64) { "
+        "let [peak, work] = load_past_the_encoding(&documents::beside_a_table(size)); "
+        "assert_at_most(what, peak, ceiling); let [calendars, rows, columns] = size; "
+        "let nodes = WORK_A_NODE * (calendars + columns + 5) as u64; "
+        "let parameters = WORK_A_PARAMETER * (calendars + rows * columns + 1) as u64; "
+        "assert_within_terms(what, work, &[], &[nodes, parameters]); }",
         "fn assert_calendars(mode: ExecutionMode, [load_ceiling, held_ceiling]: [u64; 2], state: u64) -> Loaded { "
         "let document = documents::calendars(); let loaded = load(&document, mode); "
         'assert_at_most("calendars, loaded", loaded.peak, load_ceiling); '
@@ -413,7 +422,7 @@ BOUND = Section(
     derivations=(
         "size_of::<usize>() != 8 || (size_of::<oce_model::Value>() == 24 "
         "&& size_of::<oce_model::BlockInstance>() == 112 && size_of::<oce_model::Connector>() == 144 "
-        "&& size_of::<Diagnostic>() == 56 && size_of::<oce_api::DiagnosticRecord>() == 104)",
+        "&& size_of::<oce_diag::Diagnostic>() == 56 && size_of::<oce_api::DiagnosticRecord>() == 104)",
         "TEXT_BUDGET == oce_api::MAX_CXF_BYTES as u64",
         "TEXT_BUDGET == oce_diag::MAX_DIAGNOSTIC_TEXT_BYTES as u64",
         "NODE_BUDGET == oce_cxf::MAX_DOCUMENT_NODES as u64",
@@ -432,10 +441,14 @@ BOUND = Section(
         "FINDINGS as u64 == TEXT_BUDGET / 34",
         "READ_BOUND == EXPRESSION + DOCUMENT + ELEMENT_NAMES + BOUNDARY_FAN_OUT + EXPANDED_IDENTIFIERS + "
         "INSTANCE_PATHS + STRING_PARAMETERS + DIAGNOSTICS",
-        "WORK_AFTER_THE_READ == 196 * CANONICAL_BUDGET + 4_130 * NODE_BUDGET + (8 * 3 + 4 + 2) * TEXT_BUDGET + "
-        "240 * NODE_BUDGET + 2 * WORD_BUDGET * 8 + 2 * WORD_BUDGET * 8 + 3 * 3 * TEXT_BUDGET + "
+        "WORK_BEFORE_THE_ENCODING == READ_BOUND - EXPRESSION - DIAGNOSTICS + WORK_A_NODE * NODE_BUDGET + "
+        "WORK_A_PARAMETER * ((1 << 20) + TEXT_BUDGET / 14) + 2 * 3 * TEXT_BUDGET + "
         "663 * (TEXT_BUDGET / 34 + 2 * (TEXT_BUDGET / 64))",
-        "WORK_AFTER_THE_READ < READ_BOUND",
+        "WORK_BEFORE_THE_ENCODING < READ_BOUND",
+        "WORK_AFTER_THE_ENCODING == 196 * CANONICAL_BUDGET + WORK_A_NODE * NODE_BUDGET + (8 * 3 + 4 + 2) * "
+        "TEXT_BUDGET + 240 * NODE_BUDGET + 2 * WORD_BUDGET * 8 + 2 * WORD_BUDGET * 8 + 3 * 3 * TEXT_BUDGET + "
+        "663 * (TEXT_BUDGET / 34 + 2 * (TEXT_BUDGET / 64))",
+        "WORK_AFTER_THE_ENCODING < READ_BOUND",
         "HELD_RECORDS == HELD_RECORDS_A_CANONICAL_BYTE * CANONICAL_BUDGET + HELD_RECORDS_A_NODE * NODE_BUDGET",
         "HELD_TEXT == (3 * 3 + 2 + 1) * TEXT_BUDGET",
         "HELD_DECLARATIONS == 240 * NODE_BUDGET",
@@ -448,12 +461,14 @@ BOUND = Section(
         "OVER_A_PROGRAM_BOUND_REFERENCE == READ_BOUND + HELD_BOUND_REFERENCE",
         "LIST_SLOTS == 5 * oce_cxf::MAX_DOCUMENT_LIST_ELEMENTS as u64 / 2 * 32",
         "EVERYTHING_CEILING < READ_BOUND",
-        "CALENDARS_CEILING < WORK_AFTER_THE_READ",
+        "CALENDARS_CEILING < WORK_AFTER_THE_ENCODING",
         "CALENDARS_HELD_CEILING < HELD_BOUND",
         "CALENDARS_HELD_REFERENCE_CEILING < HELD_BOUND_REFERENCE",
         "OVER_A_PROGRAM_CEILING < OVER_A_PROGRAM_BOUND",
     ),
-    unpublished=frozenset({"TEXT_BUDGET", "CANONICAL_BUDGET", "WORD_BUDGET", "SMALL_DOCUMENT"}),
+    unpublished=frozenset({"TEXT_BUDGET", "CANONICAL_BUDGET", "WORD_BUDGET", "SMALL_DOCUMENT", "WORK_A_NODE",
+                           "WORK_A_PARAMETER", "TABLE", "TABLE_CEILING", "TABLE_AND_CALENDARS",
+                           "TABLE_AND_CALENDARS_CEILING"}),
     sentences=(
         "This is the most that any document of at most 8 MiB may cost, in heap bytes requested during the call, on "
         "a 64-bit target:",
@@ -470,8 +485,9 @@ BOUND = Section(
         "<OVER_A_PROGRAM_CEILING/OVER_A_PROGRAM_BOUND> of the bound of a load over a program.",
         "The owner's target of 200 MB for a peak (issue #864) is not met.",
         "What it then holds, with the model, the warnings and the receipt of `Engine::load_cxf_with_receipt`, is at "
-        "most {WORK_AFTER_THE_READ} bytes in either execution mode, which is less than the read may cost. So the "
-        "bound of a read is also the bound of a load.",
+        "most {WORK_BEFORE_THE_ENCODING} bytes until it has checked the length of the model's canonical encoding, "
+        "and at most {WORK_AFTER_THE_ENCODING} from there on, in either execution mode. Both are less than the read "
+        "may cost. So the bound of a read is also the bound of a load.",
         "**What the bounds leave out.** What the allocator adds to each request, and the thread's stack. What the "
         "host holds itself: the document's bytes, the `LoadedModel` of an earlier load, and a snapshot of at most "
         "64 MiB. Nothing was measured on a 32-bit target.",
@@ -481,7 +497,7 @@ BOUND = Section(
         "the peak is then that of the load alone, and of a snapshot if the host holds one.",
     ),
     others="8 60 3.5 <EVERYTHING_CEILING/READ_BOUND> <OVER_A_PROGRAM_CEILING/OVER_A_PROGRAM_BOUND> 200 1 "
-           "{WORK_AFTER_THE_READ} 64 32 64 2026 12 30 64",
+           "{WORK_BEFORE_THE_ENCODING} {WORK_AFTER_THE_ENCODING} 64 32 64 2026 12 30 64",
 )
 SECTIONS = (BOUND, NODES)
 # The budgets that the terms of the bound multiply, which the tests hold to the lines that define them.
@@ -939,7 +955,8 @@ class NodeCostFigures(unittest.TestCase):
             ("another share of the bound", "found reach 75% of the bound", "found reach 95% of the bound"),
             ("a direct read said to be bounded", "has no limit on the\nlength", "has the same limit on the\nlength"),
             ("a snapshot left out", ", and a snapshot of at most 64 MiB.", "."),
-            ("a load that holds less after its read", "1,907,228,165 bytes in either", "1,007,228,165 bytes in either"),
+            ("a load that holds less before the check", "1,975,310,661 bytes until", "1,075,310,661 bytes until"),
+            ("a load that holds less after the check", "1,907,228,165 from there", "1,007,228,165 from there"),
             ("a refused load said to cost nothing", "add up, also\nwhen the load is refused", "add up"),
             ("the bound of the row on the peak", "| At most 2,003,279,124 bytes", "| At most 1,003,279,124 bytes"),
             ("the bound of a load over a program in that row", "at most 2,572,655,892 bytes in all",
