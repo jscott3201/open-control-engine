@@ -12,8 +12,8 @@ embedded in a record. Replay reuses this placement policy without relabeling the
 as build authority. Neither snapshot format nor execution ABI changes for replay.
 
 State is current/current only, with no N-1 support or conversion between builds (see the
-[host fallback checklist](host-responsibilities.md)). The historical v0.1.0 source pin has no
-snapshot API.
+[host fallback checklist](host-responsibilities.md#host-fallback-checklist)). The historical v0.1.0
+source pin has no snapshot API.
 
 **A snapshot restores only on the engine version that wrote it** (issue #530). Its header names
 that version, and `EngineStateSnapshot::from_bytes` refuses any other with
@@ -451,8 +451,9 @@ frame after it counts once). `IntegratorWithReset`, `TimerAccumulating`, `Deriva
 error was near zero, and with the integral settled behind it.
 AHU-0004 watches its own sample instants: a gap that skips one clears
 `yWindowValid` and the alarm. The same frames would do the same in an
-engine that never restarted. Choosing the resume time, and whether an outage is a gap, a cold start
-or a host `NO_EVAL` window, is host frame policy.
+engine that never restarted. What an outage means is the host's choice, and
+[host responsibilities](host-responsibilities.md#keep-the-time-base-of-a-continued-engine-contiguous)
+lists the three ways to go on.
 
 ## Evidence map
 
@@ -511,7 +512,8 @@ or a host `NO_EVAL` window, is host frame policy.
   `Timer` and `IntegratorWithReset` cases (accumulation and rising-edge reset) in
   `src/tests/state_family_tests/offline_continuation.rs` match uninterrupted execution
   bit for bit on the named, Checked slot, Reference blob and Checked blob paths.
-  See [host recovery](host-responsibilities.md) and the [validation order](design/restored-clock.md).
+  See [host recovery](host-responsibilities.md#persist-engine-state-outside-the-engine) and the
+  [validation order](design/restored-clock.md).
 - `tests/checkpoint_observations.rs`: for the frame harness's five fixtures in both modes, a
   checkpoint's bytes equal `state_snapshot` at its moment after more frames, on another thread and
   without its engine; a repeated capture, and one into a checkpoint that held a larger program,

@@ -27,8 +27,8 @@ The sequence number counts accepted frames; it isn’t the time.
 ## Bring the loop into your application
 
 Add the release to your application’s `Cargo.toml` (reuse an existing
-`[dependencies]` heading). Keep the model file available to the application;
-adding a dependency doesn’t put the fixture in your working directory.
+`[dependencies]` heading). It needs Rust 1.97.0 or newer. Keep the model file available to the
+application; adding a dependency doesn’t put the fixture in your working directory.
 
 ```toml names
 [dependencies]
@@ -38,12 +38,15 @@ oce-api = { git = "https://github.com/jscott3201/open-control-engine", tag = "{{
 Follow the [Quickstart loop]({{file: crates/oce-api/examples/quickstart.rs}}) in order:
 
 1. Create `Engine::new()` and call `load_cxf` once with the document bytes.
+   The document is CXF (Control eXchange Format), the JSON-LD form of a
+   sequence, which `oce emit` [writes](workflow.md#exchange-cxf).
    In a host, keep the load report and inspect its warnings.
 2. Replace the example’s `observations` with one complete sample per time.
    Keep the full authored identifiers, including the prefix before `#`.
    `Value::Integer(1)` and `Value::Real(1.0)` are different kinds.
-3. Call `prepare_frame` with the time and borrowed names. If a required
-   reading is missing, correct the set before executing.
+3. Call `prepare_frame` with the time and borrowed names. The time is model
+   time in seconds: finite, and never before the last accepted frame. If a
+   required reading is missing, correct the set before executing.
 4. Pass the prepared frame to `execute_frame` once. Inspect `diagnostics()`
    alongside `outputs()` before deciding whether to use any result.
 

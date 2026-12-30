@@ -6,6 +6,10 @@ and dependencies. Neither `oce-cli` nor `oce-api` is published to crates.io.
 
 ## Check the revision
 
+If you have no checkout yet, clone the repository and enter it:
+`git clone https://github.com/jscott3201/open-control-engine`, then
+`cd open-control-engine`.
+
 Use a POSIX shell at the root of a checkout containing the annotated release tag.
 Save your edits first.
 

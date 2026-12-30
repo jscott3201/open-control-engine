@@ -11,9 +11,9 @@ profile selector or stable-product guarantee. The separate [replay record](repla
 the canonical per-accepted-frame encoding. Execution maintainers own
 these semantics; host policy remains with the host integrator.
 
-The requirements below describe the sole public execution path, which has two entries: named
-preparation followed by consuming execution, and its slot-indexed twin. Both run one core driver
-under the same requirements. “Atomic” means an engine-owned transition under
+The requirements below describe the sole public execution path of the `oce-api` facade, which has
+two entries: named preparation followed by consuming execution, and its slot-indexed twin. Both run
+one core driver under the same requirements. “Atomic” means an engine-owned transition under
 the ordinary returned-refusal boundary below, not a distributed, persistent or actuator transaction.
 The fixed [HostTick v1 profile](execution-profile.md#hosttick-v1) remains unchanged.
 
@@ -71,11 +71,12 @@ exported-document and catalog identities retain their distinct roles. Current sn
 compatibility is not proof that a reference belongs to the current successful load incarnation.
 
 Preparation supplies the concrete reference representation and typed refusal surface;
-native execution supplies accepted-result correlation. M03 owns typed identity/compatibility layers and canonical
-state/replay representation, including continuation/rewind correlation. Future representation choices
-cannot weaken these reload and correlation semantics. No snapshot fields, catalog
-identities or state revisions change here, and hosts are not asked to parse private snapshot bytes
-or build another replay format to fill this gap.
+native execution supplies accepted-result correlation. [State continuation](state-compatibility.md)
+defines the state bytes, and with them continuation and rewind; the [replay
+record](replay-record.md) defines the replay bytes. Future representation choices cannot weaken
+these reload and correlation semantics. No snapshot fields, catalog identities or state revisions
+change here, and hosts are not asked to parse private snapshot bytes or build another replay format
+to fill this gap.
 
 ## Prevalidation and refusal matrix
 
@@ -97,7 +98,7 @@ are specified below; execution retains this prevalidation boundary.
 | Finite model time whose magnitude exceeds `MAX_FRAME_TIME_MAGNITUDE` (`f64::MAX / 4`) | Refuse, whatever blocks the model contains. |
 | Finite time below the preceding accepted model time | Refuse. |
 | Finite times whose difference from the preceding accepted time overflows (unreachable while restore also enforces the magnitude limit; kept as a defensive check) | Refuse. |
-| A sampled clock cannot represent the time, or any positive `Stage` hold satisfies `time + holdDuration == time` | `ModelTimeUnrepresentable` before input binding or writes, even on initial, idle or repeated frames. See [host recovery](host-responsibilities.md). |
+| A sampled clock cannot represent the time, or any positive `Stage` hold satisfies `time + holdDuration == time` | `ModelTimeUnrepresentable` before input binding or writes, even on initial, idle or repeated frames. See [host recovery](host-responsibilities.md#persist-engine-state-outside-the-engine). |
 | Stale loaded-executable or IO compatibility context | Refuse frames and references from a superseded successful load; no implicit rebinding. |
 | Accepted-frame sequence exhausted | Refuse before staging; never wrap or reset the sequence. |
 | Checked execution observes a non-finite Real after admission | Refuse with the first numeric fault; preserve the accepted frame and its clock. |

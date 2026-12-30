@@ -534,8 +534,7 @@ plus 44 vendored modelica-json translations), all 103 crate documents are byte-i
 import outcome under the rule; 12 vendored documents — every one still refusing on unrelated
 grounds — shed 48 `grounding-failed` diagnostics in exactly the two ruled classes (forward
 sibling references now grounding, and specialization-pass generic machinery going
-non-emitting), with zero new diagnostics anywhere. The tree now holds 205 documents (161 crate
-plus 44 vendored). The wider reach exists off-corpus.
+non-emitting), with zero new diagnostics anywhere. The wider reach exists off-corpus.
 
 ```json
 { "@id": "…#M", "@type": "S231:Block",
