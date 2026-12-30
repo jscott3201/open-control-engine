@@ -4,7 +4,15 @@ exit: 1
   "class": {
     "class_path": "CDL.Reals.Limiter",
     "description": "Limit the range of a signal",
-    "inputs": null,
+    "inputs": [
+      {
+        "description": "Input to be limited",
+        "kind": "Real",
+        "name": "u",
+        "quantity": "",
+        "unit": ""
+      }
+    ],
     "links": {
       "latest_help": "https://simulationresearch.lbl.gov/modelica/releases/latest/help/Buildings_Controls_OBC_CDL_Reals.html#Buildings.Controls.OBC.CDL.Reals.Limiter",
       "pinned_source": "https://github.com/lbl-srg/modelica-buildings/blob/a131864e4c4df22ebcd52bb8da439de0087ac365/Buildings/Controls/OBC/CDL/Reals/Limiter.mo"
@@ -16,7 +24,15 @@ exit: 1
         "text": "Supply both limits with uMin below uMax. The engine refuses inverted limits. Equality with a bound passes the input itself: at a lower limit of +0.0, an input of -0.0 keeps its sign."
       }
     ],
-    "outputs": null,
+    "outputs": [
+      {
+        "description": "Limited value of input signal",
+        "kind": "Real",
+        "name": "y",
+        "quantity": "",
+        "unit": ""
+      }
+    ],
     "parameters": [
       {
         "default": {
@@ -24,6 +40,7 @@ exit: 1
           "value": null
         },
         "description": "Lower limit of input signal",
+        "elements": [],
         "enumeration": null,
         "name": "uMin",
         "quantity": "",
@@ -41,6 +58,7 @@ exit: 1
           "value": null
         },
         "description": "Upper limit of input signal",
+        "elements": [],
         "enumeration": null,
         "name": "uMax",
         "quantity": "",

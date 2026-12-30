@@ -111,7 +111,7 @@ fn assert_closed_shape(class: &Value) {
         "{class}"
     );
     for side in ["inputs", "outputs"] {
-        // `null` where the ports do not resolve at this table.
+        // `null` where the ports depend on a value that is missing.
         for port in class[side].as_array().into_iter().flatten() {
             assert_eq!(object_keys(port), PORT_KEYS, "{port}");
             for key in PORT_KEYS {
@@ -125,6 +125,7 @@ fn assert_closed_shape(class: &Value) {
             [
                 "default",
                 "description",
+                "elements",
                 "enumeration",
                 "name",
                 "quantity",
@@ -140,6 +141,10 @@ fn assert_closed_shape(class: &Value) {
         }
         let range = parameter["range"].as_array().expect("range is a list");
         assert!(range.iter().all(Value::is_string), "{parameter}");
+        let elements = parameter["elements"]
+            .as_array()
+            .expect("elements is a list");
+        assert!(elements.iter().all(Value::is_string), "{parameter}");
     }
     for note in class["notes"].as_array().expect("notes is a list") {
         assert_eq!(object_keys(note), ["kind", "subject", "text"], "{note}");
@@ -301,14 +306,9 @@ fn evidence_is_never_printed_as_text_or_json() {
             .expect("a curated class is a catalog class");
         for json in [false, true] {
             let run = if TIMETABLES.contains(&path) {
-                // The scalar-only fixture prints a diagnostic report in either mode.
+                // The scalar-only fixture leaves the table out.
                 let missing = describe(meta, json);
                 assert_eq!(missing.code, 1, "{path}");
-                assert_eq!(
-                    missing.report()["findings"][0]["code"],
-                    "missing-required-parameter",
-                    "{path}"
-                );
                 assert_no_evidence(&missing, &evidence, path);
                 describe_timetable(path, json)
             } else {
@@ -361,7 +361,7 @@ fn every_class_prints_plain_text_without_markup_or_host_paths() {
     let mut runs = vec![oce(&["catalog", "--json"], b""), oce(&["catalog"], b"")];
     for meta in class_metadata() {
         let text = describe(meta, false);
-        // Text is the product only where the ports resolve; the report is printed otherwise.
+        // Exit 0 where the ports resolve; a listing that names the missing values otherwise.
         described += usize::from(text.code == 0);
         runs.push(text);
         runs.push(describe(meta, true));

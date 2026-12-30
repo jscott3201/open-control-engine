@@ -7,8 +7,10 @@ parameters:
   nin : Integer = 0
       Number of input signals
       range: nin >= 0; nin <= 1048576
+      elements: k_<i> has <i> from 1 to nin
   k_<i> : Real = 1.0
       Input gains
+      elements: k_<i> has <i> from 1 to nin
 
 inputs:
   u_1 : Real

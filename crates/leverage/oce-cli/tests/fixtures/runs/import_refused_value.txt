@@ -1,0 +1,18 @@
+exit: 0
+--- stdout
+sequence econ_enable
+derived_from none
+origin_root "urn:oce:author:econ_enable"
+param dTHys : Real = 1.0
+in TOut : Real @unit K @quantity ThermodynamicTemperature @displayUnit degC @origin("in","urn:oce:author:econ_enable.TOut")
+in TOutCut : Real @unit K @origin("in","urn:oce:author:econ_enable.TOutCut")
+out ecoEna : Boolean @origin("out","urn:oce:author:econ_enable.ecoEna")
+block sub = CDL.Reals.Subtract
+block hys = CDL.Reals.GreaterThreshold(h = -1.0, t = dTHys)
+sub.y -> hys.u
+hys.y -> ecoEna
+TOut -> sub.u2
+TOutCut -> sub.u1
+--- stderr
+rule.cxf.jsonld: warning[parameter-out-of-range] hys.h: block `hys`: parameter `h` on block `CDL.Reals.GreaterThreshold` must be >= 0; got -1
+oce import rule.cxf.jsonld: warning: written, but oce validate refuses it: 1 error finding(s)

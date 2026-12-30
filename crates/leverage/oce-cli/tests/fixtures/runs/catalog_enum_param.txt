@@ -47,6 +47,7 @@ exit: 0
           "value": "PI"
         },
         "description": "Type of controller",
+        "elements": [],
         "enumeration": "CDL.Types.SimpleController",
         "name": "controllerType",
         "quantity": "",
@@ -63,6 +64,7 @@ exit: 0
           "value": 1.0
         },
         "description": "Gain of controller",
+        "elements": [],
         "enumeration": null,
         "name": "k",
         "quantity": "",
@@ -79,6 +81,7 @@ exit: 0
           "value": 0.5
         },
         "description": "Time constant of integrator block",
+        "elements": [],
         "enumeration": null,
         "name": "Ti",
         "quantity": "Time",
@@ -95,6 +98,7 @@ exit: 0
           "value": 0.1
         },
         "description": "Time constant of derivative block",
+        "elements": [],
         "enumeration": null,
         "name": "Td",
         "quantity": "Time",
@@ -112,6 +116,7 @@ exit: 0
           "value": 1.0
         },
         "description": "Typical range of control error, used for scaling the control error",
+        "elements": [],
         "enumeration": null,
         "name": "r",
         "quantity": "",
@@ -128,6 +133,7 @@ exit: 0
           "value": 1.0
         },
         "description": "Upper limit of output",
+        "elements": [],
         "enumeration": null,
         "name": "yMax",
         "quantity": "",
@@ -145,6 +151,7 @@ exit: 0
           "value": 0.0
         },
         "description": "Lower limit of output",
+        "elements": [],
         "enumeration": null,
         "name": "yMin",
         "quantity": "",
@@ -162,6 +169,7 @@ exit: 0
           "value": 0.9
         },
         "description": "Ni*Ti is time constant of anti-windup compensation",
+        "elements": [],
         "enumeration": null,
         "name": "Ni",
         "quantity": "",
@@ -178,6 +186,7 @@ exit: 0
           "value": 10.0
         },
         "description": "The higher Nd, the more ideal the derivative block",
+        "elements": [],
         "enumeration": null,
         "name": "Nd",
         "quantity": "",
@@ -195,6 +204,7 @@ exit: 0
           "value": 0.0
         },
         "description": "Initial value of integrator state",
+        "elements": [],
         "enumeration": null,
         "name": "xi_start",
         "quantity": "",
@@ -209,6 +219,7 @@ exit: 0
           "value": 0.0
         },
         "description": "Initial value of derivative output",
+        "elements": [],
         "enumeration": null,
         "name": "yd_start",
         "quantity": "",
@@ -223,6 +234,7 @@ exit: 0
           "value": true
         },
         "description": "Set to true for reverse acting, or false for direct acting control action",
+        "elements": [],
         "enumeration": null,
         "name": "reverseActing",
         "quantity": "",

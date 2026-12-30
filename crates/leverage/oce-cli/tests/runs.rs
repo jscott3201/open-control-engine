@@ -547,6 +547,33 @@ fn catalog_ill_typed_value_is_an_error() {
 }
 
 #[test]
+fn catalog_number_a_sequence_would_refuse_is_an_error() {
+    case(
+        "catalog_param_number_spelling",
+        2,
+        &["catalog", "CDL.Reals.MultiSum", "--param", "nin=+3"],
+        b"",
+    );
+}
+
+#[test]
+fn catalog_whole_number_a_real_may_round_is_an_error() {
+    let constant = ["catalog", "CDL.Reals.Sources.Constant", "--param"];
+    // 2^53 + 1, and 2^63, which is past 64 bits.
+    let args = [&constant[..], &["k=9007199254740993"]].concat();
+    case("catalog_param_inexact_integer", 2, &args, b"");
+    let args = [&constant[..], &["k=9223372036854775808"]].concat();
+    case("catalog_param_past_64_bits", 2, &args, b"");
+}
+
+#[test]
+fn catalog_element_past_its_length_answers_no() {
+    let args = ["catalog", "CDL.Reals.MultiSum", "--param", "nin=2"];
+    let args = [&args[..], &["--param", "k_3=1"]].concat();
+    case("catalog_element_past_length", 1, &args, b"");
+}
+
+#[test]
 fn catalog_repeated_param_is_an_error() {
     case(
         "catalog_duplicate_param",

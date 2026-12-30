@@ -2,7 +2,9 @@
 //!
 //! Each pair is parsed against the class's parameters (`oce_api::class_metadata`): the name is a
 //! scalar parameter or one element of an array template (`k_2` of `k_<i>`), and the value is
-//! read by the parameter's type. An enumeration value is a member name, bare (`PI`) or qualified
+//! read by the parameter's type. A number is taken exactly where a sequence takes it, with the value a
+//! load gives it (issues #534 and #1506): no leading `+` or zero, a digit on each side of a `.`, and
+//! on a Real parameter no whole number that a binary64 may round. An enumeration value is a member name, bare (`PI`) or qualified
 //! by the type (`SimpleController.PI`), resolved through the facade's enumeration table
 //! (`oce_api::enumeration_by_id`, GitHub #488). Every refusal is one of the tool's error codes
 //! (exit `2`).
@@ -13,6 +15,8 @@ use oce_api::{
     ClassMetadata, MemberValue, PARAM_COL_PLACEHOLDER, PARAM_INDEX_PLACEHOLDER,
     PARAM_ROW_PLACEHOLDER, Value as EngineValue, ValueType, enumeration_by_id, param_element_name,
 };
+
+use oce_author::MAX_EXACT_INTEGER;
 
 use crate::codes;
 
@@ -48,8 +52,9 @@ pub(super) fn parse_params(
             (
                 codes::MALFORMED_VALUE,
                 format!(
-                    "`{value}` is not a {} value for `{name}`",
-                    text_type_name(parameter.value_type)
+                    "`{value}` is not a {} value for `{name}`{}",
+                    text_type_name(parameter.value_type),
+                    number_hint(parameter.value_type, value)
                 ),
             )
         })?;
@@ -59,7 +64,7 @@ pub(super) fn parse_params(
 }
 
 /// Whether `name` is the scalar parameter `template` or one element of the array it spells.
-fn names_element(template: &str, name: &str) -> bool {
+pub(super) fn names_element(template: &str, name: &str) -> bool {
     if template == name {
         return true;
     }
@@ -98,14 +103,78 @@ fn names_element(template: &str, name: &str) -> bool {
     param_element_name(template, &indices).as_deref() == Some(name)
 }
 
+/// Whether `text` is spelled as a number of the text form:
+/// `-?(0|[1-9][0-9]*)(.[0-9]+)?([eE][+-]?[0-9]+)?`. A value that `oce catalog` took and a sequence
+/// refuses would mislead the author who copies it.
+fn is_number(text: &str) -> bool {
+    /// `text` without its leading digits; `None` where it has none.
+    fn after_digits(text: &str) -> Option<&str> {
+        let rest = text.trim_start_matches(|c: char| c.is_ascii_digit());
+        (rest.len() < text.len()).then_some(rest)
+    }
+    let body = text.strip_prefix('-').unwrap_or(text);
+    let Some(mut rest) = after_digits(body) else {
+        return false;
+    };
+    if body.starts_with('0') && body.len() - rest.len() > 1 {
+        return false;
+    }
+    if let Some(fraction) = rest.strip_prefix('.') {
+        let Some(after) = after_digits(fraction) else {
+            return false;
+        };
+        rest = after;
+    }
+    if let Some(exponent) = rest.strip_prefix(['e', 'E']) {
+        let Some(after) = after_digits(exponent.strip_prefix(['+', '-']).unwrap_or(exponent))
+        else {
+            return false;
+        };
+        rest = after;
+    }
+    rest.is_empty()
+}
+
+/// Whether a number of the text form is an Integer there: it has no fraction and no exponent.
+fn is_whole(text: &str) -> bool {
+    !text.contains(['.', 'e', 'E'])
+}
+
+/// A number of the text form as the Real a load makes of it. A whole number is an Integer first, so
+/// `-0` is `0.0`, and one past 64 bits or above 2^53 in magnitude is refused, as a sequence refuses
+/// it on a Real parameter: its Real may be another number.
+fn real_number(text: &str) -> Option<f64> {
+    if is_whole(text) {
+        let whole = text.parse::<i64>().ok()?;
+        let exact = whole.unsigned_abs() <= MAX_EXACT_INTEGER.unsigned_abs();
+        return exact.then_some(whole as f64);
+    }
+    text.parse::<f64>().ok().filter(|v| v.is_finite())
+}
+
+/// What to add to the refusal of a number that a reader could take for a good one: its spelling
+/// (`+3`, `03`, `.5`), or a whole number that a Real may round.
+fn number_hint(value_type: ValueType, text: &str) -> &'static str {
+    let read = match value_type {
+        ValueType::Real => text.parse::<f64>().is_ok_and(f64::is_finite),
+        ValueType::Integer => text.parse::<i64>().is_ok(),
+        _ => false,
+    };
+    if read && !is_number(text) {
+        ": write it as a sequence does, with no leading `+` or zero and a digit on each side of a `.`"
+    } else if read && value_type == ValueType::Real && real_number(text).is_none() {
+        ": a whole number above 2^53 in magnitude may round as a Real; write the Real you mean, with a \
+         fraction or an exponent"
+    } else {
+        ""
+    }
+}
+
 /// A `--param` value of type `value_type`.
 fn parse_value(value_type: ValueType, text: &str) -> Option<EngineValue> {
     match value_type {
-        ValueType::Real => text
-            .parse::<f64>()
-            .ok()
-            .filter(|v| v.is_finite())
-            .map(EngineValue::Real),
+        ValueType::Real | ValueType::Integer if !is_number(text) => None,
+        ValueType::Real => real_number(text).map(EngineValue::Real),
         ValueType::Integer => text.parse::<i64>().ok().map(EngineValue::Integer),
         ValueType::Boolean => match text {
             "true" => Some(EngineValue::Boolean(true)),
@@ -146,6 +215,10 @@ pub(super) fn text_type_name(value_type: ValueType) -> &'static str {
         other => type_name(other),
     }
 }
+
+#[cfg(test)]
+#[path = "catalog_param_number_tests.rs"]
+mod number_tests;
 
 #[cfg(test)]
 mod tests {

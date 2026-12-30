@@ -41,3 +41,16 @@ pub fn edited(edit: impl FnOnce(&mut Value)) -> Vec<u8> {
 pub fn real(text: &str) -> Value {
     serde_json::json!({ "@value": text, "@type": XSD_DOUBLE })
 }
+
+/// The worked example with a `GreaterThreshold` in place of its `Hysteresis`, `h` written as
+/// `hysteresis`: a document `oce validate` accepts, unless `h` is negative.
+pub fn threshold(hysteresis: &str) -> Vec<u8> {
+    let named = String::from_utf8(econ())
+        .expect("UTF-8")
+        .replace("Reals.Hysteresis", "Reals.GreaterThreshold")
+        .replace(".hys.uLow", ".hys.h")
+        .replace(".hys.uHigh", ".hys.t");
+    let mut document: Value = serde_json::from_str(&named).expect("JSON");
+    node(&mut document, ".hys.h")["S231:value"] = real(hysteresis);
+    serde_json::to_vec_pretty(&document).expect("JSON")
+}

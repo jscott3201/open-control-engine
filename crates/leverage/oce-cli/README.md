@@ -64,8 +64,9 @@ auto|always|never` (default `auto`: a human-readable rendering of the report on 
 JSON (`diff --format markdown` asks for a table instead). `id`, `check`, `points`, `doc`, `replay` and `diff` read a third
 form, CXF, and have their own form rule ([below](#oce-id)); `import` reads CXF only and takes no
 `--from` ([below](#oce-import)). A
-failing `catalog` (an unknown class, a refused table) prints the JSON report on stdout even
-without `--json`.
+failing `catalog` (an unknown class, a refused value) prints the JSON report on stdout even
+without `--json`. Where nothing but a required value is missing, `catalog` prints its text listing,
+which starts with the values to give, and still exits `1` (issue #534).
 
 ```sh
 oce validate econ_enable.oce                 # report on stdout, exit 0 / 1 / 2
@@ -109,7 +110,9 @@ links:
 Under each parameter and port: its description, then the declared `unit` and `quantity` where
 the CDL source declares one, then (parameters only) `range:` with the bounds and relations that a
 load enforces on the value, joined by `; `. Not every check gives a line: the key `range` below says
-which do not. A section with nothing in it prints `(none)`. Lines are never wrapped.
+which do not. A section with nothing in it prints `(none)`. Lines are never wrapped. A listing with a
+range that ends in `(not part of the catalog tag)` closes with one line that says what the mark
+means (issue #1432): the engine enforces the limit, and the catalog's identity does not hold it.
 
 **Warning findings.** Every finding of `validate` is an error but one: stage 2 reports the
 engine's `stage-zero-hold` (a `CDL.Integers.Stage` at `holdDuration = 0`, which CDL admits, whose
@@ -555,9 +558,22 @@ oce import rule.cxf.jsonld | oce emit - --from text | oce id - --from cxf
   no file, so `cat doc | oce emit - --from text -o doc` is not refused and replaces `doc`.
   **On Windows stdin is not checked** (std has no stable file index); the check also
   reads the process's own descriptor 0, never a reader a host passes in.
-- **Nothing is judged.** The importer decodes; whether a class is in the catalog, a name is a
-  reserved word or the graph has a loop is `oce validate`'s answer on the result. So `import`
-  never exits `1`, and a sequence it writes may still be one `oce emit` refuses.
+- **Nothing is refused by judgement.** The importer decodes; whether a class is in the catalog, a
+  name is a reserved word or the graph has a loop is `oce validate`'s answer on the result. So
+  `import` never exits `1`, and a sequence it writes may still be one `oce emit` refuses.
+- **A warning says that the validator refuses the result** (issue #1430). Once the document is
+  written, `import` runs both stages of `oce validate` on the sequence. For each error finding
+  stderr gets a line with its code, its subject (the block, and the parameter where the finding is
+  about one) and its detail, then one line with the count. The exit stays `0`, and stdout, the file and
+  the report are those of an import without a warning. `--render` does not change it: `never` turns
+  off the rendering, not the warning. A finding `oce validate` accepts (`stage-zero-hold`) gives none,
+  and neither does a run that wrote nothing. The text is bounded for a hostile document: at most ten
+  findings, each with at most 160 bytes of its subject and 480 of its detail, and a count of the rest.
+
+  ```text
+  rule.cxf.jsonld: warning[parameter-out-of-range] hys.h: block `hys`: parameter `h` on block `CDL.Reals.GreaterThreshold` must be >= 0; got -1
+  oce import rule.cxf.jsonld: warning: written, but oce validate refuses it: 1 error finding(s)
+  ```
 - **The document is read back before it is written.** The form's writer runs, then the form's
   own reader over what it wrote, and the document is produced only when that reads back equal
   to the imported sequence: exit `0` means `oce` reads what it wrote. With the name rule above
@@ -756,7 +772,8 @@ Stdout carries **exactly one document** per run:
   (`verify` without `--out`), the content id and a line feed (`id` without `--json`), the
   imported sequence as text or wire (`import` without `-o`), the diff's Markdown table
   (`diff --format markdown`), or the binary trace (`replay --format canonical`, also on exit `1`);
-- otherwise the JSON report below (every exit `1` and `2`, `emit -o`, `import -o`, `fmt --check`, `fmt --write`,
+- the text listing of `catalog` with exit `1` when only required values are missing: it names them;
+- otherwise the JSON report below (every other exit `1` and `2`, `emit -o`, `import -o`, `fmt --check`, `fmt --write`,
   `catalog --json`, `vocab --json`, `id --json`, `points --json`, `doc --json`, `check`, `verify --out`, `diff`, `replay`). **Other exceptions:** a
   `verify` verdict of exit `1` prints the receipt, not the report, because the receipt is the
   answer, and so does `diff --format markdown` print its table for exit `1`;
@@ -767,6 +784,9 @@ Everything is deterministic: no clock, no locale, no terminal width, LF line end
 line feed, and the program is always named `oce` whatever path started it. No path appears that
 was not given as an argument: `input` and `output` are echoed exactly as given (`-` for stdin), and
 I/O failures are reported by kind, never with an operating-system message that could carry one.
+
+Stderr carries clap's messages, the rendering and one warning, which `--render` does not turn off:
+that of an [`import`](#oce-import) whose sequence `oce validate` refuses.
 
 The rendering on stderr (`--render`) is for a terminal, and a report quotes strings a
 document wrote: a wire file's block `class` in a `class-not-found` finding, a CXF node's `@id`
@@ -843,7 +863,7 @@ Command keys:
 | `id` | `form` (`cxf`, `text`, `wire`, or `null` before the form is known); `content_id`, only when the input has one (so only with `--json`, exit `0`); `stages` as for `validate`, only once a validation stage of a text or wire file ran (absent after a read, parse or namespace refusal, and for a CXF document) |
 | `points`, `doc` | `form` and applicable `stages`; on success, `content_id`, `root`, `controlled_device`, `list_request`, `enabled_empty`, `counts`, `discovery`, `load_warnings`, `load_warnings_total` and either `points` or the three tables `declarations`, `connectors`, `keys` ([guide](engineering.md)) |
 | `check` | `form` and `stages` as for `id`; at exit `0` only, the load keys ([above](#oce-check)): `content_id` (the line `id` prints, without its line feed), `block_count` (an integer), `inputs` (each `{ "path", "type", "enumeration", "min", "max", "unit", "quantity", "display_unit" }`), `outputs` (each `{ "path", "driver_path", "type", "enumeration", "unit", "quantity", "display_unit" }`), `parameters` (each `{ "path", "type", "enumeration", "value", "min", "max" }`), `load_warnings` (codes, at most 64) and `load_warnings_total`. `type` is `Real`, `Integer`, `Boolean`, `String` or `Enum`, `enumeration` an Enum's class path or `null`, each value `{ "kind", "value" }` or `null` where absent, each label a string or `null` |
-| `import` | `output_form` (`text` or `wire`, always); once the importer accepted the document, `dropped` and `normalised` ([above](#oce-import)), so they are absent after an output-guard, read or importer refusal and present beside an `unspellable` or `write-failed` error; with `-o`, only once the write succeeded, `output` (the path as given) and `bytes`. Never `stages`: no validation stage runs |
+| `import` | `output_form` (`text` or `wire`, always); once the importer accepted the document, `dropped` and `normalised` ([above](#oce-import)), so they are absent after an output-guard, read or importer refusal and present beside an `unspellable` or `write-failed` error; with `-o`, only once the write succeeded, `output` (the path as given) and `bytes`. Never `stages`: the validation behind the [warning](#oce-import) on stderr is not part of the report |
 | `verify` | `subject` (the subject's path as given; not for `--commission`); with `--out`, only once the receipt is written, `passed`, `status` (`pass`, `fail`, `no_data`), `receipt_id` and `output` (`DIR/receipt.json`, with `/`); with `--out`, not for `--commission`, once the run reached a verdict, a `write-failed` report included, `checked_refusals`, one closed object for each scenario that Checked execution refused, in file order and `[]` when there is none: `scenario`, `reference_status`, `t`, `tick`, `refusal`, and where the engine names them `subject`, `block`, `block_index`, `value`, `pass` and `site`, as the receipt spells them; and for `--commission` `curves` (per compared output its `index`, its canonical path as `output` and the `files` written for it, `DIR` as given then `/outputs/<k>/<name>`); after a text or wire subject's validation, `stages` as for `validate` |
 | `fetch` | On exit 0 only, `fetch` contains `path`, `pair`, nearest-first `bases`, `snapshot`, `stamped_engine_version`, `running_engine_version` and `differing_catches` (mutant paths). See [fetch](#oce-fetch). |
 | `diff` | `head` (the head's path as given, `-` for stdin); `form` (`cxf`, `text`, `wire`, or `null` until both sides are known to be one form); `diff`, only once a diff is made (exit `0` and `1`): the `oce-diff/1` object `oce_diff::Diff::to_json` writes, its keys sorted as the report's are. Never `stages`: nothing is validated. An error about one side carries `at`, `base` or `head`; `mixed-forms` and `stdin-twice` are about the pair and carry none |
@@ -873,8 +893,8 @@ from the facade's catalog; the meanings come from the block vocabulary
 | Key | Type | From |
 | --- | --- | --- |
 | `class_path`, `description`, `reserved` | string, string, boolean | the catalog (`description` is the class one-liner) |
-| `parameters` | array | each `{ "name", "type", "default": { "kind", "value" }, "settable", "enumeration", "description", "unit", "quantity", "range" }` |
-| `inputs`, `outputs` | array, or `null` where the ports do not resolve (a required parameter at the default table) | each `{ "name", "kind", "description", "unit", "quantity" }`, resolved at the `--param` table |
+| `parameters` | array | each `{ "name", "type", "default": { "kind", "value" }, "settable", "enumeration", "description", "unit", "quantity", "range", "elements" }` |
+| `inputs`, `outputs` | array, or `null` where the ports are not known | each `{ "name", "kind", "description", "unit", "quantity" }`, resolved at the `--param` table |
 | `notes` | array | each `{ "kind", "subject", "text" }` |
 | `links` | object or `null` | `{ "pinned_source", "latest_help" }` |
 
@@ -900,21 +920,34 @@ from the facade's catalog; the meanings come from the block vocabulary
   - its type: a value that cannot be read or is of another type, an unknown enumeration member, an
     Integer above 2^53 in magnitude on a Real parameter;
   - a value that is not finite, given or worked out (a few parameters have a line that says so);
-  - the shape of an array or a matrix: an element outside its length, a cell left out, too many
-    cells, or a time table of one column;
-  - the cells of a time table: times that decrease or do not fit `timeScale`, `period` or
-    `extrapolation`; in an Integer or Boolean table also a first time other than 0, and an output cell
-    that is no Integer, or no 0 or 1;
+  - the shape of an array or a matrix and the cells of a time table, which `elements` has;
   - the start in Checked execution, which is the default: a `MultiMax` or `MultiMin` with `nin` 0, and
     values from which a block works out a start state that is not finite;
   - the size of the whole model, which a large array or table can exceed.
 
   The warning `stage-zero-hold`, about a `holdDuration` of 0, gives no line either.
+- **`elements`** is a list of strings about an array, a matrix or a time table, `[]` for a parameter
+  that none depends on (issue #534): which elements there are (`k_<i> has <i> from 1 to nin`), what
+  the cells of a matrix or a table must cover, and what a time table's times and output cells must
+  be. A line is listed for each parameter it is about, so `nin` has the length of `k` and the bound of
+  `extract`, and `period` has the last time of its table. The lines are rendered from the engine's rules
+  on every run, and `tests/catalog_elements.rs` holds each to a table the engine refuses. The other
+  rule kinds stay silent on purpose: `Required`, `Boolean`, `Real` and `EnumMembers` say what `type`
+  and `default` say, `Structural` and `StructuralArrayElements` what the resolved ports show, and
+  `TimeTableOffset` what the description of `offset_<i>` says, one offset for each output column.
+- **The ports without a value** (issue #534). A class with a required parameter does not resolve until
+  the value is given, but the ports of 31 of the 39 such classes are the same at every value. Those are
+  listed, in `classes` and as `class`. `inputs` and `outputs` are `null` for the eight whose ports
+  depend on a value (the three `TimeTable` sources, `MatrixMax`, `MatrixMin` and the three vector
+  filters) and wherever a given value is refused. Ports in the report are therefore no sign that the
+  class resolved. For one class the exit status and `findings` say that. In the class list, a class
+  that needs values has a parameter whose `default.kind` is `required`.
 - **`(not part of the catalog tag)`** ends a line of `range` about a limit that a load enforces
   beside the catalog's rules: `h >= 0.0 (not part of the catalog tag)`. Two engines with the same
   catalog tag can differ in these limits, so compare the lines too where that matters. Such a line
   can also be about a parameter that is left out: `Td left out is checked as raisingSlewRate * 10.0`,
   with the same end. It is listed for `Td` and for `raisingSlewRate`, which is the value to correct.
+  The text listing explains the mark in its last line; the JSON has no such line.
 - **`notes`** are the curated notes: `kind` is `convention`, `pitfall`, `port-order`, `loop` or
   `units`; `subject` names a parameter or connector, or is `""` for the class; `text` is the
   note. A note's `evidence` (where the claim comes from) is for reviewers and is **never
@@ -926,8 +959,16 @@ from the facade's catalog; the meanings come from the block vocabulary
 - A **reserved** lowering identity has no vocabulary: its strings are `""`, its `notes` `[]` and
   its `links` `null`.
 
-The report schema is still `oce-report/1`: these keys were added (issue #500) and none was
-removed or changed, so a reader of the earlier shape still reads this one.
+A `--param` number is taken exactly where a sequence takes the same text, and with the same value
+(issues #534 and #1506), because an author copies it from one to the other. `nin=+3`, `nin=003`,
+`p=1.` and `p=.5` are `malformed-value`, exit `2`, and so is a whole number above 2^53 in magnitude for a
+Real parameter (`p=9007199254740993`), which its Real may round: written `9007199254740993.0` it is
+taken, rounded as in a sequence. A unit suffix (`1 h`) belongs to a sequence alone. An element past
+its array's length (`k_3=1` at `nin=2`) is the engine's refusal, exit `1`.
+
+The report schema is still `oce-report/1`: these keys were added (issues #500 and #534) and none was
+removed. The values of two changed: `inputs` and `outputs` are lists for the 31 classes above, where
+they were `null` until issue #534. A reader that took `null` as "needs a value" looks at `default.kind`.
 
 ### Scale factors
 
@@ -1188,8 +1229,13 @@ class and pins each run's exit status, stdout and stderr as one transcript in
 the block vocabulary over every class (the closed class shape, the vocabulary's own text and the
 catalog's ranges, no `evidence` and no markup anywhere, the same bytes on a second run) and the
 scale-factor table; `tests/catalog_text.rs` writes the text listing it expects from each
-class's JSON report and requires the binary's text to be exactly that, for the 133 classes that
-resolve at a table of plain values (every port's and parameter's `unit:` line included); `tests/files.rs` covers `fmt`
+class's JSON report and requires the binary's text to be exactly that, for all 136 classes with their
+required values given and again without any (every port's and parameter's `unit:` line included);
+`tests/catalog_elements.rs` breaks each `elements` line in a table the engine refuses, and puts it
+right in one it takes; `tests/catalog_missing_values.rs` holds the ports shown without a value to
+those the engine resolves with one, and the refusals that keep the report; `tests/catalog_ports.rs`
+holds over every class that ports are shown without resolving only where no connector is an array and
+no value of a sweep changes them; a unit test holds `--param` numbers to a loaded sequence, bit for bit; `tests/files.rs` covers `fmt`
 over the `oce-author` text fixtures (referenced in place), `--write`, `-o` and a warning-free
 engine load of every emitted bundle; `tests/atomic_writes.rs` the write hardening (a planted link
 or file at the temporary name, permissions, a link or directory target refused, a failed write's
@@ -1278,9 +1324,14 @@ For `import`:
   both lists, stdin, and one refusal per construct outside the authoring subset (a nested
   composite, a conditional component, an expression value, a block-port attribute,
   `hasInstance`, `hasConstant`, an array connector, an array sequence parameter), each over a
-  tracked fixture read in place;
+  tracked fixture read in place; and one threshold block with a value the validator refuses and
+  with one it accepts, on stdout and under `-o`: the first pair warns, the second does not;
+- `tests/import_warnings.rs` holds the warning: the same under every `--render` and in both output
+  forms, none when nothing was written, ten findings shown and the rest counted (at ten, at eleven
+  and at 22,000), a long name cut, and every character of a file name escaped;
 - `tests/import_corpus.rs` is the round trip over every CXF fixture tracked under `crates/`
-  ([above](#the-round-trip)); its table, `tests/fixtures/import_corpus.tsv`, regenerates with
+  ([above](#the-round-trip)), and holds the warning of each document to what `oce emit` refuses;
+  its table, `tests/fixtures/import_corpus.tsv`, regenerates with
   the transcripts. It asserts one split by hand, the G36 catalog's, and builds the two shapes
   of issue #683 that no tracked fixture writes: an Integer element of a Real array, which
   keeps its id, and an Integer above 2^53 on a Real parameter, which has none;
