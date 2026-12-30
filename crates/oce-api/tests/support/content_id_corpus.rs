@@ -37,6 +37,29 @@ pub(crate) fn corpus() -> Vec<String> {
     names
 }
 
+/// The two documents with the most work, 167 and 102 parameters over more than 200 blocks each: a
+/// load, a `resume` and a content id grow with the blocks, so a check of the whole corpus has a
+/// test of its own for each of them (issues #1461 and #1464).
+pub(crate) const COOLING_ONLY_CONTROLLER: &str = "cooling_only_controller";
+pub(crate) const RELIEF_FAN_GROUP: &str = "multizone_vav_relief_fan_group";
+
+/// The other 45 documents.
+pub(crate) fn smaller_documents() -> Vec<String> {
+    let mut names = corpus();
+    names.retain(|name| name != COOLING_ONLY_CONTROLLER && name != RELIEF_FAN_GROUP);
+    assert_eq!(names.len(), 45);
+    names
+}
+
+/// The 45 smaller documents in two parts: the 19 of a multizone VAV system, and the other 26.
+pub(crate) fn smaller_documents_by_system() -> (Vec<String>, Vec<String>) {
+    let parts: (Vec<_>, Vec<_>) = smaller_documents()
+        .into_iter()
+        .partition(|name| name.starts_with("multizone_vav_"));
+    assert_eq!((parts.0.len(), parts.1.len()), (19, 26));
+    parts
+}
+
 /// The bytes of corpus document `name`.
 pub(crate) fn fixture_bytes(name: &str) -> Vec<u8> {
     std::fs::read(fixture_dir().join(format!("{name}.jsonld"))).unwrap()

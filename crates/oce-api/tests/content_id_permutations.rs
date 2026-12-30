@@ -49,12 +49,12 @@ const ALWAYS_SAME: &[Rewrite] = &[
     }),
 ];
 
-#[test]
-fn every_order_spelling_and_namespace_rewrite_keeps_the_id_of_every_document() {
+/// Every rewrite of each of `names` keeps its id; `documents` is how many they are.
+fn assert_every_rewrite_keeps_the_id(names: &[String], documents: usize) {
     let mut checked = 0;
-    for name in corpus() {
-        let document = fixture_json(&name);
-        let original = id_of(&fixture_bytes(&name));
+    for name in names {
+        let document = fixture_json(name);
+        let original = id_of(&fixture_bytes(name));
         for (rewrite, apply) in ALWAYS_SAME {
             let bytes = apply(&document);
             let mut engine = oce_api::Engine::new();
@@ -65,7 +65,29 @@ fn every_order_spelling_and_namespace_rewrite_keeps_the_id_of_every_document() {
             checked += 1;
         }
     }
-    assert_eq!(checked, 47 * ALWAYS_SAME.len());
+    assert_eq!(checked, documents * ALWAYS_SAME.len());
+}
+
+// The four tests below hold the 47 documents between them: 1 + 1 + 19 + 26.
+
+#[test]
+fn every_order_spelling_and_namespace_rewrite_keeps_the_id_of_the_cooling_only_controller() {
+    assert_every_rewrite_keeps_the_id(&[COOLING_ONLY_CONTROLLER.to_owned()], 1);
+}
+
+#[test]
+fn every_order_spelling_and_namespace_rewrite_keeps_the_id_of_the_relief_fan_group() {
+    assert_every_rewrite_keeps_the_id(&[RELIEF_FAN_GROUP.to_owned()], 1);
+}
+
+#[test]
+fn every_order_spelling_and_namespace_rewrite_keeps_the_id_of_every_smaller_multizone_document() {
+    assert_every_rewrite_keeps_the_id(&smaller_documents_by_system().0, 19);
+}
+
+#[test]
+fn every_order_spelling_and_namespace_rewrite_keeps_the_id_of_every_other_document() {
+    assert_every_rewrite_keeps_the_id(&smaller_documents_by_system().1, 26);
 }
 
 /// Compare the complete topology, including boundary fan-out and output drivers. Only
