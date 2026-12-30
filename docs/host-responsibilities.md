@@ -1602,10 +1602,10 @@ now.
 An output cell of `CDL.Integers.Sources.TimeTable` (`table_<row>_<col>` from column 2 on) must be a whole
 number from -9007199254740992 to 9007199254740992, which is 2^53 on both sides
 ([#1509](https://github.com/jscott3201/open-control-engine/issues/1509)). Up to 2^53 a Real holds every
-Integer exactly. Up to 0.14 every finite whole number was accepted. For one outside the range of a 64-bit
-Integer, such as `1e300`, the output was 0 without a message, in Checked execution too, and for exactly 2^63
-it was one too small. The cells between 2^53 and 2^63 ran as written and are refused as well, so that
-there is one limit.
+Integer exactly. Up to 0.14 every finite whole number that was written as a Real was accepted. For one
+outside the range of a 64-bit Integer, such as `1e300`, the output was 0 without a message, in Checked
+execution too, and for exactly 2^63 it was one too small. The cells between 2^53 and 2^63 ran as written and
+are refused as well, so that there is one limit.
 
 ### A short period of `VariablePulse`
 
