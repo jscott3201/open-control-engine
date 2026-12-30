@@ -628,7 +628,8 @@ fn assert_refused(result: Result<(), CxfError>, message: &str) {
     assert_eq!(diagnostics[0].message, message);
 }
 
-/// The one budget refusal the facade's load of `document` carries, at no more than `peak` bytes.
+/// The one budget refusal the facade's load of `document` carries, at no more than `peak` bytes,
+/// and at no more than twice that where the host asks for a receipt of the refusal.
 fn assert_load_refused(document: &[u8], message: &str, peak: u64) {
     let (facade, loaded) = load(document);
     let Err(OcError::Cxf { source: error, .. }) = loaded else {
@@ -639,6 +640,15 @@ fn assert_load_refused(document: &[u8], message: &str, peak: u64) {
         facade.bytes_max <= peak,
         "the load peaked at {}",
         facade.bytes_max
+    );
+    let mut engine = Engine::new();
+    let mut refused = false;
+    let receipt = measure(|| refused = engine.load_cxf_with_receipt(document).is_err());
+    assert!(refused, "and refuses it with a receipt");
+    assert!(
+        receipt.bytes_max <= 2 * peak,
+        "the load with a receipt peaked at {}",
+        receipt.bytes_max
     );
 }
 
@@ -674,7 +684,8 @@ fn the_list_budget_admits_its_limit_and_refuses_one_more_before_anything_is_buil
     }
     // One element more is refused before the document is parsed: the count builds nothing, and
     // the refusal costs its one diagnostic, since the document has no escaped text, long number
-    // or deep nesting (`cxf_node_cost.rs` has those). [measured: 584 for the read and the load]
+    // or deep nesting (`cxf_node_cost.rs` has those). [measured: 584 for the read and the load,
+    // 1,286 for the load with a receipt]
     let past = list(MAX_DOCUMENT_LIST_ELEMENTS + 1);
     let message = "CXF document's lists hold more than 1048576 elements, the most one document \
                    may hold in @type, S231:label, the edges and S231:value, min, max and \
@@ -700,7 +711,7 @@ fn the_value_budget_admits_its_limit_and_refuses_one_more_before_anything_is_bui
                    not read.";
     // A pass-through list beside the minimal loop: the key, its elements and the loop's values
     // one short of the budget, at it and one past it. [measured: the refusal 650 for the read
-    // and for the load]
+    // and for the load, 1,383 for the load with a receipt]
     let list = |values: usize| {
         beside(&format!(
             r#"{{"@id":"urn:x","x":[{}]}}"#,

@@ -273,7 +273,8 @@ pub const MAX_DOCUMENT_EVAL_FUEL: u64 = 1 << 26;
 /// table): the nodes (2^15 + 2^16) × 496 bytes, 48,758,784, while the node array grows (a node
 /// was 672 bytes before issue #875); the lists room for 2 × 2^20 slots of 32 bytes (a value
 /// since issue #864, a reference since issue #875), 67,108,864, while the largest grows and is
-/// shrunk to its length (67,127,732 measured for a list of zeros at the budget, 95 bytes an
+/// shrunk to its length, or for 2.5 × 2^20 where lists are nested in a value's, 83,886,080 (issue
+/// #1502; 67,127,732 measured for a list of zeros at the budget, 95 bytes an
 /// element at any size where a list was 256 before issue #847 and 215 before issue #864); the
 /// values held as plain JSON their canonical text ([`JsonText`]) and 32 bytes a key no field
 /// models ([`JsonMembers`]), 836,159 bytes for 100-deep maps at the budget (issue #875; each
@@ -282,9 +283,10 @@ pub const MAX_DOCUMENT_EVAL_FUEL: u64 = 1 << 26;
 /// admission). The resolver expands written arrays within the same 2^20 elements. Multi-element
 /// lists move into pages, released progressively on the final read. Repeated listings keep
 /// expression results by position only while another read is possible, and a scalar following
-/// a large array no longer doubles its table allocation (issue #886). See the paired read and
-/// load measurements in `docs/host-responsibilities.md`: these are observed peaks at the
-/// facade's 8 MiB admission, not a guaranteed memory bound.
+/// a large array no longer doubles its table allocation (issue #886). This function does not
+/// limit the length of `bytes`; the facade admits 8 MiB. For a document of at most that length
+/// `docs/host-responsibilities.md` argues a bound on the memory of a read and gives the heaviest
+/// documents found (issue #1502). A longer one can cost more than the bound.
 ///
 /// # Errors
 /// - [`CxfError::Validation`] carrying one `resource-limit-exceeded` error if the document crosses

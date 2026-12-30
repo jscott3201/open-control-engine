@@ -158,7 +158,10 @@ impl ParamTable {
     /// dotted `"<instance_iri>.<name>"` path (a synthetic `b<id>` base for an unnamed hand-built
     /// block). First-wins on a duplicate path (a well-formed model has unique instance paths).
     pub(crate) fn build_at_load(model: &ModelGraph) -> ParamTable {
-        let mut entries = Vec::new();
+        // Sized once: the table is held as long as the program, and one that grew by doubling
+        // held room for up to twice its rows, and copied itself while the load was at its peak.
+        let rows = model.blocks.iter().map(|b| b.params.values.len()).sum();
+        let mut entries = Vec::with_capacity(rows);
         for blk in &model.blocks {
             let base = PathBase::of(blk.instance_iri.as_ref(), blk.id);
             for (name, value) in &blk.params.values {
