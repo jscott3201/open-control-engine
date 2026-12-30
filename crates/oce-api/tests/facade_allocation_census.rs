@@ -67,6 +67,7 @@ mod cxf_value_content_cost;
 mod cxf_written_array_cost;
 mod hostile_load_bounds;
 mod load_budgets;
+mod load_memory_bound;
 mod prepare_frame;
 mod replay;
 mod replay_codec;

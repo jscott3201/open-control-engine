@@ -148,7 +148,7 @@ const _: () = assert!(LISTED_PAST == oce_cxf::MAX_DOCUMENT_LIST_ELEMENTS + 1);
 const _: () = assert!(JSON_PAST == oce_cxf::MAX_DOCUMENT_JSON_VALUES + 1);
 
 /// Print `measured`, and fail when it is past `ceiling`.
-fn assert_at_most(what: &str, measured: u64, ceiling: u64) {
+pub(crate) fn assert_at_most(what: &str, measured: u64, ceiling: u64) {
     println!("measured: {what}: {measured} of {ceiling}");
     assert!(measured <= ceiling, "{what}: {measured}, past {ceiling}");
 }
@@ -425,7 +425,7 @@ fn load(document: &[u8]) -> (AllocationInfo, Result<(), OcError>) {
 }
 
 /// Warm the reader's and the facade's one-time allocations up.
-fn warm_up() {
+pub(crate) fn warm_up() {
     let _ = import_cxf(MODEL.as_bytes(), &ResolveOptions::default()).expect("reads");
     let _ = Engine::new().load_cxf(MODEL.as_bytes()).expect("loads");
 }
