@@ -24,6 +24,7 @@ exit: 1
           "value": 0.0
         },
         "description": "Threshold for comparison",
+        "elements": [],
         "enumeration": null,
         "name": "t",
         "quantity": "",
@@ -38,6 +39,7 @@ exit: 1
           "value": 0.0
         },
         "description": "Hysteresis",
+        "elements": [],
         "enumeration": null,
         "name": "h",
         "quantity": "",
@@ -54,6 +56,7 @@ exit: 1
           "value": false
         },
         "description": "Value of pre(y) at initial time",
+        "elements": [],
         "enumeration": null,
         "name": "pre_y_start",
         "quantity": "",

@@ -64,8 +64,9 @@ auto|always|never` (default `auto`: a human-readable rendering of the report on 
 JSON (`diff --format markdown` asks for a table instead). `id`, `check`, `points`, `doc`, `replay` and `diff` read a third
 form, CXF, and have their own form rule ([below](#oce-id)); `import` reads CXF only and takes no
 `--from` ([below](#oce-import)). A
-failing `catalog` (an unknown class, a refused table) prints the JSON report on stdout even
-without `--json`.
+failing `catalog` (an unknown class, a refused value) prints the JSON report on stdout even
+without `--json`. Where nothing but a required value is missing, `catalog` prints its text listing,
+which starts with the values to give, and still exits `1` (issue #534).
 
 ```sh
 oce validate econ_enable.oce                 # report on stdout, exit 0 / 1 / 2
@@ -771,7 +772,8 @@ Stdout carries **exactly one document** per run:
   (`verify` without `--out`), the content id and a line feed (`id` without `--json`), the
   imported sequence as text or wire (`import` without `-o`), the diff's Markdown table
   (`diff --format markdown`), or the binary trace (`replay --format canonical`, also on exit `1`);
-- otherwise the JSON report below (every exit `1` and `2`, `emit -o`, `import -o`, `fmt --check`, `fmt --write`,
+- the text listing of `catalog` with exit `1` when only required values are missing: it names them;
+- otherwise the JSON report below (every other exit `1` and `2`, `emit -o`, `import -o`, `fmt --check`, `fmt --write`,
   `catalog --json`, `vocab --json`, `id --json`, `points --json`, `doc --json`, `check`, `verify --out`, `diff`, `replay`). **Other exceptions:** a
   `verify` verdict of exit `1` prints the receipt, not the report, because the receipt is the
   answer, and so does `diff --format markdown` print its table for exit `1`;
@@ -891,8 +893,8 @@ from the facade's catalog; the meanings come from the block vocabulary
 | Key | Type | From |
 | --- | --- | --- |
 | `class_path`, `description`, `reserved` | string, string, boolean | the catalog (`description` is the class one-liner) |
-| `parameters` | array | each `{ "name", "type", "default": { "kind", "value" }, "settable", "enumeration", "description", "unit", "quantity", "range" }` |
-| `inputs`, `outputs` | array, or `null` where the ports do not resolve (a required parameter at the default table) | each `{ "name", "kind", "description", "unit", "quantity" }`, resolved at the `--param` table |
+| `parameters` | array | each `{ "name", "type", "default": { "kind", "value" }, "settable", "enumeration", "description", "unit", "quantity", "range", "elements" }` |
+| `inputs`, `outputs` | array, or `null` where the ports are not known | each `{ "name", "kind", "description", "unit", "quantity" }`, resolved at the `--param` table |
 | `notes` | array | each `{ "kind", "subject", "text" }` |
 | `links` | object or `null` | `{ "pinned_source", "latest_help" }` |
 
@@ -918,16 +920,27 @@ from the facade's catalog; the meanings come from the block vocabulary
   - its type: a value that cannot be read or is of another type, an unknown enumeration member, an
     Integer above 2^53 in magnitude on a Real parameter;
   - a value that is not finite, given or worked out (a few parameters have a line that says so);
-  - the shape of an array or a matrix: an element outside its length, a cell left out, too many
-    cells, or a time table of one column;
-  - the cells of a time table: times that decrease or do not fit `timeScale`, `period` or
-    `extrapolation`; in an Integer or Boolean table also a first time other than 0, and an output cell
-    that is no Integer, or no 0 or 1;
+  - the shape of an array or a matrix and the cells of a time table, which `elements` has;
   - the start in Checked execution, which is the default: a `MultiMax` or `MultiMin` with `nin` 0, and
     values from which a block works out a start state that is not finite;
   - the size of the whole model, which a large array or table can exceed.
 
   The warning `stage-zero-hold`, about a `holdDuration` of 0, gives no line either.
+- **`elements`** is a list of strings about an array, a matrix or a time table, `[]` for a parameter
+  that none depends on (issue #534): which elements there are (`k_<i> has <i> from 1 to nin`), what
+  the cells of a matrix or a table must cover, and what a time table's times and output cells must
+  be. A line is listed for each parameter it is about, so `nin` has the length of `k` and the bound of
+  `extract`, and `period` has the last time of its table. The lines are rendered from the engine's rules
+  on every run, and `tests/catalog_elements.rs` holds each to a table the engine refuses. The other
+  rule kinds stay silent on purpose: `Required`, `Boolean`, `Real` and `EnumMembers` say what `type`
+  and `default` say, `Structural` and `StructuralArrayElements` what the resolved ports show, and
+  `TimeTableOffset` what the description of `offset_<i>` says, one offset for each output column.
+- **The ports without a value** (issue #534). A class with a required parameter does not resolve until
+  the value is given, but the ports of 31 of the 39 such classes are the same at every value. Those are
+  listed, in `classes` and as `class`. `inputs` and `outputs` are `null` for the eight whose ports
+  depend on a value (the three `TimeTable` sources, `MatrixMax`, `MatrixMin` and the three vector
+  filters) and wherever a given value is refused. Ports in the report are therefore no sign that the
+  class resolved: the exit status and `findings` say that.
 - **`(not part of the catalog tag)`** ends a line of `range` about a limit that a load enforces
   beside the catalog's rules: `h >= 0.0 (not part of the catalog tag)`. Two engines with the same
   catalog tag can differ in these limits, so compare the lines too where that matters. Such a line
@@ -945,7 +958,12 @@ from the facade's catalog; the meanings come from the block vocabulary
 - A **reserved** lowering identity has no vocabulary: its strings are `""`, its `notes` `[]` and
   its `links` `null`.
 
-The report schema is still `oce-report/1`: these keys were added (issue #500) and none was
+A `--param` number is spelled as a sequence spells it (issue #534): `nin=+3`, `nin=003`, `p=1.` and
+`p=.5` are `malformed-value`, exit `2`, because the text form refuses the same spellings and an
+author copies the value from one to the other. An element past its array's length (`k_3=1` at `nin=2`)
+is the engine's refusal, exit `1`.
+
+The report schema is still `oce-report/1`: these keys were added (issues #500 and #534) and none was
 removed or changed, so a reader of the earlier shape still reads this one.
 
 ### Scale factors
@@ -1207,8 +1225,11 @@ class and pins each run's exit status, stdout and stderr as one transcript in
 the block vocabulary over every class (the closed class shape, the vocabulary's own text and the
 catalog's ranges, no `evidence` and no markup anywhere, the same bytes on a second run) and the
 scale-factor table; `tests/catalog_text.rs` writes the text listing it expects from each
-class's JSON report and requires the binary's text to be exactly that, for the 133 classes that
-resolve at a table of plain values (every port's and parameter's `unit:` line included); `tests/files.rs` covers `fmt`
+class's JSON report and requires the binary's text to be exactly that, for all 136 classes with their
+required values given and again without any (every port's and parameter's `unit:` line included);
+`tests/catalog_elements.rs` breaks each `elements` line in a table the engine refuses, and puts it
+right in one it takes; `tests/catalog_missing_values.rs` holds the ports shown without a value to
+those the engine resolves with one, and the refusals that keep the report; `tests/files.rs` covers `fmt`
 over the `oce-author` text fixtures (referenced in place), `--write`, `-o` and a warning-free
 engine load of every emitted bundle; `tests/atomic_writes.rs` the write hardening (a planted link
 or file at the temporary name, permissions, a link or directory target refused, a failed write's

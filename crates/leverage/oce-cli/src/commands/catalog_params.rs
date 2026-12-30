@@ -2,7 +2,8 @@
 //!
 //! Each pair is parsed against the class's parameters (`oce_api::class_metadata`): the name is a
 //! scalar parameter or one element of an array template (`k_2` of `k_<i>`), and the value is
-//! read by the parameter's type. An enumeration value is a member name, bare (`PI`) or qualified
+//! read by the parameter's type. A number is spelled as the text form spells it (issue #534): no
+//! leading `+` or zero, and a digit on each side of a `.`. An enumeration value is a member name, bare (`PI`) or qualified
 //! by the type (`SimpleController.PI`), resolved through the facade's enumeration table
 //! (`oce_api::enumeration_by_id`, GitHub #488). Every refusal is one of the tool's error codes
 //! (exit `2`).
@@ -48,8 +49,9 @@ pub(super) fn parse_params(
             (
                 codes::MALFORMED_VALUE,
                 format!(
-                    "`{value}` is not a {} value for `{name}`",
-                    text_type_name(parameter.value_type)
+                    "`{value}` is not a {} value for `{name}`{}",
+                    text_type_name(parameter.value_type),
+                    spelling_hint(parameter.value_type, value)
                 ),
             )
         })?;
@@ -59,7 +61,7 @@ pub(super) fn parse_params(
 }
 
 /// Whether `name` is the scalar parameter `template` or one element of the array it spells.
-fn names_element(template: &str, name: &str) -> bool {
+pub(super) fn names_element(template: &str, name: &str) -> bool {
     if template == name {
         return true;
     }
@@ -98,9 +100,56 @@ fn names_element(template: &str, name: &str) -> bool {
     param_element_name(template, &indices).as_deref() == Some(name)
 }
 
+/// Whether `text` is spelled as a number of the text form:
+/// `-?(0|[1-9][0-9]*)(.[0-9]+)?([eE][+-]?[0-9]+)?`. A value that `oce catalog` took and a sequence
+/// refuses would mislead the author who copies it.
+fn is_number(text: &str) -> bool {
+    /// `text` without its leading digits; `None` where it has none.
+    fn after_digits(text: &str) -> Option<&str> {
+        let rest = text.trim_start_matches(|c: char| c.is_ascii_digit());
+        (rest.len() < text.len()).then_some(rest)
+    }
+    let body = text.strip_prefix('-').unwrap_or(text);
+    let Some(mut rest) = after_digits(body) else {
+        return false;
+    };
+    if body.starts_with('0') && body.len() - rest.len() > 1 {
+        return false;
+    }
+    if let Some(fraction) = rest.strip_prefix('.') {
+        let Some(after) = after_digits(fraction) else {
+            return false;
+        };
+        rest = after;
+    }
+    if let Some(exponent) = rest.strip_prefix(['e', 'E']) {
+        let Some(after) = after_digits(exponent.strip_prefix(['+', '-']).unwrap_or(exponent))
+        else {
+            return false;
+        };
+        rest = after;
+    }
+    rest.is_empty()
+}
+
+/// What to add to the refusal of a number that only its spelling makes malformed (`+3`, `03`, `.5`).
+fn spelling_hint(value_type: ValueType, text: &str) -> &'static str {
+    let read = match value_type {
+        ValueType::Real => text.parse::<f64>().is_ok_and(f64::is_finite),
+        ValueType::Integer => text.parse::<i64>().is_ok(),
+        _ => false,
+    };
+    if read && !is_number(text) {
+        ": write it as a sequence does, with no leading `+` or zero and a digit on each side of a `.`"
+    } else {
+        ""
+    }
+}
+
 /// A `--param` value of type `value_type`.
 fn parse_value(value_type: ValueType, text: &str) -> Option<EngineValue> {
     match value_type {
+        ValueType::Real | ValueType::Integer if !is_number(text) => None,
         ValueType::Real => text
             .parse::<f64>()
             .ok()
@@ -204,6 +253,65 @@ mod tests {
             parsed(ValueType::String, "a b"),
             some(EngineValue::String("a b".into()))
         );
+    }
+
+    /// The author's other place for the same number is a sequence: what one takes the other takes.
+    #[test]
+    fn a_number_is_accepted_exactly_when_the_text_form_reads_it() {
+        let bodies = [
+            "0", "3", "10", "007", "00", "1.0", "1.", ".5", "0.5", "00.5", "1.5e3", "1e3", "1E+3",
+            "1e-3", "1e", "1e+", "1.e3", "e3", "1.5.2", "1_000", "0x10", "1e999", "nan", "inf",
+            "infinity", "NaN", "3 ", " 3", "3s", "٣", "", ".", "1,5",
+        ];
+        let (mut taken, mut refused) = (0, 0);
+        for body in bodies {
+            for sign in ["", "-", "+", "--", "-+"] {
+                let text = format!("{sign}{body}");
+                for value_type in [ValueType::Real, ValueType::Integer] {
+                    let written = format!(
+                        "sequence s\nderived_from none\nparam p : {} = {text}\n",
+                        type_name(value_type)
+                    );
+                    // A space around the number is the text form's layout, never the number's.
+                    let reads = text.trim() == text
+                        && oce_author::parse_text(&written).is_ok_and(|model| {
+                            matches!(
+                                (&model.params[0].value, value_type),
+                                (oce_author::Literal::Integer(_), _)
+                                    | (oce_author::Literal::Real(_), ValueType::Real)
+                            )
+                        });
+                    let accepted = parse_value(value_type, &text).is_some();
+                    assert_eq!(accepted, reads, "{value_type:?} {text:?}");
+                    if accepted { taken += 1 } else { refused += 1 }
+                }
+            }
+        }
+        assert!(taken >= 20 && refused >= 200, "{taken} {refused}");
+    }
+
+    #[test]
+    fn a_refusal_names_the_spelling_only_when_nothing_else_is_wrong() {
+        for (value_type, text) in [
+            (ValueType::Integer, "+3"),
+            (ValueType::Integer, "003"),
+            (ValueType::Real, ".5"),
+            (ValueType::Real, "1."),
+            (ValueType::Real, "-01.5"),
+        ] {
+            assert_ne!(spelling_hint(value_type, text), "", "{text}");
+        }
+        for (value_type, text) in [
+            (ValueType::Integer, "three"),
+            (ValueType::Integer, "1.0"),
+            (ValueType::Integer, "+9223372036854775808"),
+            (ValueType::Real, "inf"),
+            (ValueType::Real, "+1e999"),
+            (ValueType::Boolean, "+1"),
+            (ValueType::String, "+1"),
+        ] {
+            assert_eq!(spelling_hint(value_type, text), "", "{text}");
+        }
     }
 
     #[test]

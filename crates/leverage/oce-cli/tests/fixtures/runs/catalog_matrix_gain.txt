@@ -1,0 +1,29 @@
+exit: 0
+--- stdout
+CDL.Reals.MatrixGain
+  Output the product of a gain matrix with the input signal vector
+
+parameters:
+  K_<row>_<col> : Real (derived: [1, 0; 0, 1] when no cell is bound; nout = size(K, 1), nin = size(K, 2))
+      Gain matrix which is multiplied with the input
+      elements: the largest <row> and <col> given set the shape of K, and every cell of it is given, at most 1048576
+
+inputs:
+  u_1 : Real
+      Input to be multiplied with the gain matrix
+  u_2 : Real
+      Input to be multiplied with the gain matrix
+
+outputs:
+  y_1 : Real
+      Product of gain matrix times the input
+  y_2 : Real
+      Product of gain matrix times the input
+
+notes:
+  port-order (K): Each row of K drives one output. For K = [[1,2,0],[-1,0,3]], wire three inputs: [4,3,5] gives [10,11]. Supply every cell, including zeros. Omitting K entirely selects the two-by-two identity.
+
+links:
+  source at the pinned Buildings commit: https://github.com/lbl-srg/modelica-buildings/blob/a131864e4c4df22ebcd52bb8da439de0087ac365/Buildings/Controls/OBC/CDL/Reals/MatrixGain.mo
+  help in the latest Buildings release (may drift from the pin): https://simulationresearch.lbl.gov/modelica/releases/latest/help/Buildings_Controls_OBC_CDL_Reals.html#Buildings.Controls.OBC.CDL.Reals.MatrixGain
+--- stderr

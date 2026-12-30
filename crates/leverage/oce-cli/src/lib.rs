@@ -447,13 +447,17 @@ enum Command {
         write: bool,
     },
     /// List the block classes, or describe one: its ports, parameters, units, ranges and notes.
+    ///
+    /// A class with a required parameter that --param does not give is listed all the same, with
+    /// the values it needs, and the exit is 1.
     Catalog {
         /// A class path (`CDL.Reals.Hysteresis`); every class when absent.
         class: Option<String>,
         /// Print the JSON report instead of text.
         #[arg(long)]
         json: bool,
-        /// A parameter value for port resolution (`nin=3`, `k_2=1.5`); repeatable.
+        /// A parameter value for port resolution (`nin=3`, `k_2=1.5`), spelled as in a sequence;
+        /// repeatable.
         #[arg(long = "param", value_name = "NAME=VALUE", requires = "class")]
         params: Vec<String>,
     },

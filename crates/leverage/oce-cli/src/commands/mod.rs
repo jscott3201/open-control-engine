@@ -13,7 +13,9 @@
 mod atomic_write;
 pub(crate) mod bind;
 pub(crate) mod catalog;
+mod catalog_elements;
 mod catalog_params;
+mod catalog_ports;
 pub(crate) mod check;
 mod commission_files;
 mod commission_out;
