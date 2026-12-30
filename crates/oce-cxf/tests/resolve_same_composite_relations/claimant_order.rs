@@ -8,10 +8,8 @@
 //! claimant came first in `@graph`.
 
 use crate::resolve_inactive_edges::listed_twice::LISTED_TWICE;
-use crate::resolve_inactive_edges::nested_bounds::{TOO_DEEP, pruned_chain};
 
 use super::scope_controls::second_parent_of_dis;
-use super::shared_claims::SHARED_PORT;
 use super::*;
 
 /// Every order of `items`.

@@ -13,9 +13,9 @@
 //! about ten minutes in debug, so the pre-fix code fails the bound in either profile. Each test
 //! builds at most three 10 MB documents so it stays well under 10 s in debug.
 
-use std::time::{Duration, Instant};
+use oce_diag::Diagnostic;
 
-use super::synthesized::{FanoutTarget, derived_output_document};
+use super::derived_output_documents::{FanoutTarget, derived_output_document, node_mut};
 use super::*;
 
 /// One mebibyte of source-IRI padding.
@@ -23,9 +23,6 @@ const MIB: usize = 1024 * 1024;
 
 /// The examined-target limit of the composite boundary traversal.
 const TARGET_LIMIT: usize = 65_536;
-
-/// Generous bound on one import; see the module docs.
-const IMPORT_BOUND: Duration = Duration::from_secs(30);
 
 /// A derivation-skipped synthesized source whose owner IRI carries `padding` bytes, re-anchored
 /// onto `fanout` copies of one target of `target_kind`. Returns the document and the source IRI.
@@ -91,17 +88,10 @@ fn push_node(document: &mut Value, node: Value) {
         .push(node);
 }
 
-/// Import `document`, returning its refusal and how long the import took.
-fn timed_refusal(document: &Value, label: &str) -> (Vec<Diagnostic>, Duration) {
+/// The refusal of `document`, and what its import cost.
+fn counted_refusal(document: &Value, label: &str) -> (Vec<Diagnostic>, Cost) {
     let bytes = serde_json::to_vec(document).expect("serialize");
-    let started = Instant::now();
-    let result = import_cxf(&bytes, &ResolveOptions::default());
-    let elapsed = started.elapsed();
-    match result {
-        Err(CxfError::Validation { diagnostics, .. }) => (diagnostics, elapsed),
-        Ok(_) => panic!("{label}: the document must be refused"),
-        Err(error) => panic!("{label}: unexpected import error: {error:?}"),
-    }
+    counted_refusal_of(&bytes, label)
 }
 
 fn missing_message(target_kind: FanoutTarget) -> &'static str {
@@ -151,19 +141,16 @@ fn assert_reported_once(target_kind: FanoutTarget, source: &str, diagnostics: &[
 }
 
 /// A 1 MiB skipped source fanned out to the examined-target limit resolves to its ordinary
-/// diagnostics within the bound, for every target role. Before the fix each import took about a
-/// minute in release.
+/// diagnostics, for every target role, in work linear in the document.
 #[test]
-fn mebibyte_skipped_source_at_the_target_limit_resolves_within_the_cpu_bound() {
+fn mebibyte_skipped_source_at_the_target_limit_resolves_in_linear_work() {
     for target_kind in ROLES {
-        let (document, source) = skipped_source_fanout(target_kind, MIB, TARGET_LIMIT - 1);
-        let (diagnostics, elapsed) = timed_refusal(&document, kind_name(target_kind));
-        assert_reported_once(target_kind, &source, &diagnostics);
-        assert!(
-            elapsed < IMPORT_BOUND,
-            "{}: import took {elapsed:?}, bound {IMPORT_BOUND:?}",
-            kind_name(target_kind)
-        );
+        assert_linear(LONG_FANOUTS.map(|(padding, fanout)| {
+            let (document, source) = skipped_source_fanout(target_kind, padding, fanout);
+            let (diagnostics, cost) = counted_refusal(&document, kind_name(target_kind));
+            assert_reported_once(target_kind, &source, &diagnostics);
+            cost
+        }));
     }
 }
 
@@ -185,16 +172,16 @@ fn over_limit() -> Diagnostic {
 
 /// Assert that a fan-out one past the examined-target limit is refused by the target-count bound
 /// within the CPU bound.
-fn assert_refused_past_the_limit(target_kind: FanoutTarget, padding: usize) {
+fn assert_refused_past_the_limit(target_kind: FanoutTarget, padding: usize) -> Cost {
     let label = format!("{} padding={padding}", kind_name(target_kind));
     let (document, _) = skipped_source_fanout(target_kind, padding, TARGET_LIMIT);
-    let (diagnostics, elapsed) = timed_refusal(&document, &label);
+    let (diagnostics, cost) = counted_refusal(&document, &label);
     assert!(
         diagnostics.contains(&over_limit()),
         "{label}: {} diagnostics, none the target-count refusal",
         diagnostics.len()
     );
-    assert!(elapsed < IMPORT_BOUND, "{label} over limit: {elapsed:?}");
+    cost
 }
 
 /// A 1 MiB skipped source fanned out one past the examined-target limit is refused by the
@@ -216,9 +203,8 @@ fn short_skipped_source_keeps_the_at_limit_verdict() {
     for target_kind in ROLES {
         let label = kind_name(target_kind);
         let (document, source) = skipped_source_fanout(target_kind, 1, TARGET_LIMIT - 1);
-        let (diagnostics, elapsed) = timed_refusal(&document, label);
+        let (diagnostics, cost) = counted_refusal(&document, label);
         assert_reported_once(target_kind, &source, &diagnostics);
-        assert!(elapsed < IMPORT_BOUND, "{label} at limit: {elapsed:?}");
     }
 }
 
@@ -229,8 +215,8 @@ fn repeated_fanout_import_reports_identical_diagnostics() {
     for target_kind in ROLES {
         let label = kind_name(target_kind);
         let (document, _) = skipped_source_fanout(target_kind, 64, 16);
-        let (first, _) = timed_refusal(&document, label);
-        let (second, _) = timed_refusal(&document, label);
+        let (first, _) = counted_refusal(&document, label);
+        let (second, _) = counted_refusal(&document, label);
         assert!(!first.is_empty(), "{label}");
         assert_eq!(
             first, second,

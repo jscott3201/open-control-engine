@@ -102,6 +102,7 @@
 //! kind, each subject one copy of an `@id`, raised through the bounded diagnostic list.
 
 use crate::resolve::ResolverDiagnostics;
+use crate::work;
 
 use super::super::composite::MAX_COMPOSITE_NESTING_DEPTH;
 use super::inactive::{ClaimOwner, PrunedClaim, Sideless, inactive_owner};
@@ -399,6 +400,7 @@ impl CompositeOrientation {
 
     /// [`Self::nested_boundary`] by IRI, for an active port no authored edge names.
     pub(super) fn nested_owner(&self, port: &str) -> Option<(NodeIx, bool)> {
+        work::read_text(port);
         if self.top_inputs.contains(port) || self.top_outputs.contains(port) {
             return None;
         }

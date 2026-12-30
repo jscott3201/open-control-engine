@@ -34,6 +34,11 @@ mod binary_layout;
 // Helpers that several modules share, declared once for the whole binary.
 mod bless;
 mod render;
+// The composites with inactive nodes (`resolve_inactive_edges`, `resolve_same_composite_relations`)
+// and with a derived connector (`resolve_composite_orientation`), shared with the crate's own
+// `src/resolve/cost_tests/`.
+mod derived_output_documents;
+mod inactive_documents;
 // The composite the conditional-guard tests share (`conditional_guard_expressions`,
 // `conditional_guard_literals`, `equality_operand_kinds`).
 mod guard_documents;

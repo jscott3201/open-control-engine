@@ -13,6 +13,7 @@ use oce_diag::Diagnostic;
 use oce_model::Attrs;
 
 use crate::dto::{CxfDocument, Node};
+use crate::work;
 
 use super::attrs::{Findings, connector_attrs, untyped_terms};
 use super::composite_orientation::{CanonicalConnections, CompositeOrientation, EndpointIx};
@@ -154,6 +155,7 @@ impl Findings for Comparison {
 
 /// Whether `iri` is a boundary port of an active composite other than the root.
 fn is_nested_boundary(boundary: &CompositeOrientation, iri: &str) -> bool {
+    work::read_text(iri);
     (boundary.inputs.contains(iri) && !boundary.top_inputs.contains(iri))
         || (boundary.outputs.contains(iri) && !boundary.top_outputs.contains(iri))
 }
@@ -178,6 +180,7 @@ impl Groups {
     /// The representative of `index`'s group.
     fn representative(&mut self, mut index: usize) -> usize {
         while self.parent[index] != index {
+            work::steps(1);
             self.parent[index] = self.parent[self.parent[index]];
             index = self.parent[index];
         }

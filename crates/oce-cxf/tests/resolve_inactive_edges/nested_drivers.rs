@@ -13,7 +13,6 @@ use super::*;
 const ONLY_DROPPED: &str = "declared boundary output is driven only by inactive conditional nodes";
 const NESTED_ONLY_DROPPED: &str =
     "nested composite output is driven only by inactive conditional nodes";
-const UNDRIVEN_OUTPUT: &str = "declared boundary output has no internal driver";
 const UNREAD: &str = "declared boundary input is read by no connection";
 const NO_DIRECTION: &str = "inactive conditional port is declared both an input and an output, so \
                             a connection to it has no direction";
@@ -567,30 +566,6 @@ fn nested_output_at_the_deepest_nesting_is_refused_where_its_driver_was_dropped(
         import(&document(graph)),
         nested_output_refused_and_y_undriven(&fed)
     );
-}
-
-/// A disabled driver of `sub.y` with a one-mebibyte `@id`, authored to 65,535 copies of
-/// `sub.y`: anchored, dropped and checked edge by edge in time linear in the document, and the
-/// output refused once.
-#[test]
-fn long_disabled_interior_driver_fanned_out_to_a_nested_output_is_refused_once() {
-    let long = format!("sub.dis{}", "x".repeat(1024 * 1024));
-    let mut graph = root(&["sub"], &[], &["y"]);
-    graph.extend(composite("sub", &[long.as_str()], &[], &["sub.y"]));
-    let mut disabled = constant(&long, &[], true);
-    disabled[2]["S231:isConnectedTo"] =
-        Value::Array(vec![reference("sub.y"); usize::from(u16::MAX)]);
-    graph.extend(disabled);
-    graph.push(real_out("sub.y", &["y"], false));
-    graph.push(real_out("y", &[], false));
-    let started = std::time::Instant::now();
-    let outcome = import(&document(graph));
-    assert!(
-        started.elapsed() < std::time::Duration::from_secs(30),
-        "took {:?}",
-        started.elapsed()
-    );
-    assert_eq!(outcome, nested_output_refused_and_y_undriven("sub.y"));
 }
 
 /// Probe L2 (deep review of GitHub #860): `sub.y` is both listed as an output by the pruned

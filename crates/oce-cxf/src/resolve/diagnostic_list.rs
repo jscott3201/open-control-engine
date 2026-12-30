@@ -5,6 +5,7 @@ use std::ops::Deref;
 use std::sync::Arc;
 
 use crate::dto::Node;
+use crate::work;
 use oce_diag::{Diagnostic, DiagnosticList, IDENTIFIER_BYTES, is_cxf_invisible, quoted_identifier};
 
 /// Only a subject whose display differs from its identity needs a separate sort key.
@@ -63,6 +64,7 @@ impl ResolverDiagnostics {
             if let Some(display) = self.shared_displays.get(&subject.as_ptr()) {
                 *subject = Arc::clone(display);
             } else {
+                work::read_text(subject);
                 let display = self.displays.entry(Arc::clone(subject)).or_insert_with(|| {
                     let display: Arc<str> = Arc::from(quoted_identifier(subject));
                     self.shared_displays
@@ -91,6 +93,7 @@ impl ResolverDiagnostics {
             return;
         }
         let (finding, raw) = build();
+        work::read_text(raw);
         if let Some(display) = self.displays.get(raw) {
             self.list.push(finding.with_subject(Arc::clone(display)));
         } else {

@@ -30,6 +30,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::dto::{CxfDocument, Node};
+use crate::work;
 use oce_diag::{DiagCode, Diagnostic};
 
 use super::composite::is_runtime_composite;
@@ -241,6 +242,7 @@ impl CompositeOrientation {
     }
 
     fn claim(&mut self, port: &str, owner: NodeIx, input: bool, nested: bool) {
+        work::read_text(port);
         let declaration = Some((owner, input));
         if let Some(claim) = self.owners.get_mut(port) {
             claim.nested |= nested;
@@ -263,6 +265,7 @@ impl CompositeOrientation {
             let mut seen = HashSet::new();
             let mut cursor = start;
             while let Some(&parent) = self.node_parents.get(&cursor) {
+                work::steps(1);
                 if !seen.insert(cursor) {
                     return true;
                 }
@@ -413,6 +416,7 @@ impl CompositeOrientation {
     /// The node an endpoint sits in: its claimed owner, or the endpoint itself when it is a
     /// node no port claim names.
     fn location(&self, iri: &str) -> Option<NodeIx> {
+        work::read_text(iri);
         match self.owners.get(iri) {
             Some(claim) => claim.unique.map(|(owner, _)| owner),
             None => self.positions.get(iri).copied(),
@@ -423,8 +427,10 @@ impl CompositeOrientation {
         if !self.tree {
             return None;
         }
+        work::walk();
         let mut cursor = item;
         while let Some(&parent) = self.node_parents.get(&cursor) {
+            work::steps(1);
             if parent == composite {
                 return Some(true);
             }
@@ -442,12 +448,14 @@ impl CompositeOrientation {
     }
 
     fn is_boundary(&self, iri: &str) -> bool {
+        work::read_text(iri);
         self.inputs.contains(iri) || self.outputs.contains(iri)
     }
 
     /// Whether `iri` is a boundary port of an active composite other than the root: a port
     /// lowering erases and re-anchors.
     pub(super) fn is_elided_boundary_source(&self, iri: &str) -> bool {
+        work::read_text(iri);
         (self.inputs.contains(iri) && !self.top_inputs.contains(iri))
             || (self.outputs.contains(iri) && !self.top_outputs.contains(iri))
     }
@@ -459,11 +467,13 @@ impl CompositeOrientation {
 
     /// Whether `iri` is a node-less output identity synthesized from an instance interface.
     pub(super) fn is_synthesized_source(&self, iri: &str) -> bool {
+        work::read_text(iri);
         self.synthesized.contains(iri)
     }
 
     /// Original `@graph` position of a node, with unknown targets ordered last.
     pub(super) fn position(&self, iri: &str) -> usize {
+        work::read_text(iri);
         self.positions.get(iri).copied().unwrap_or(usize::MAX)
     }
 }

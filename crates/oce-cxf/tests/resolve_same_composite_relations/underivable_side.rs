@@ -11,7 +11,6 @@
 //! diagnostic and, for a document that loads, the surviving edges and boundary IO.
 
 use crate::resolve_inactive_edges::listed_twice::LISTED_TWICE;
-use crate::resolve_inactive_edges::nested_bounds::{TOO_DEEP, pruned_chain};
 
 use super::*;
 

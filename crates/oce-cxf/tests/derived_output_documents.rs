@@ -1,0 +1,108 @@
+//! The document of a nested composite whose leaf output is derived from `hasInstance`, for the
+//! tests of synthesized connectors (`resolve_composite_orientation/synthesized.rs`) and for the
+//! tests in `src/resolve/cost_tests/` that count what a hostile fan-out of one costs.
+
+use serde_json::{Value, json};
+
+/// `sub`, holding the constant `con`, drives `post.u` through `sub.y`. `con.y` is written as a
+/// node when `node_bearing`, and listed in `hasInstance` when `listed_output`.
+pub(crate) fn derived_output_document(node_bearing: bool, listed_output: bool) -> Value {
+    let model = "http://example.org#derived_output";
+    let output = format!("{model}.sub.con.y");
+    let mut members = vec![json!({ "@id": format!("{model}.sub.con.k") })];
+    if listed_output {
+        members.push(json!({ "@id": output.clone() }));
+    }
+    let mut graph = vec![
+        json!({
+            "@id": model,
+            "@type": "S231:Block",
+            "S231:containsBlock": [
+                { "@id": format!("{model}.sub") },
+                { "@id": format!("{model}.post") }
+            ]
+        }),
+        json!({
+            "@id": format!("{model}.sub"),
+            "@type": "S231:Block",
+            "S231:containsBlock": { "@id": format!("{model}.sub.con") },
+            "S231:hasOutput": { "@id": format!("{model}.sub.y") }
+        }),
+        json!({
+            "@id": format!("{model}.sub.y"),
+            "@type": "S231:RealOutput",
+            "S231:isOfDataType": { "@id": "S231:Real" },
+            "S231:isConnectedTo": [
+                { "@id": output.clone() },
+                { "@id": format!("{model}.post.u") }
+            ]
+        }),
+        json!({
+            "@id": format!("{model}.sub.con"),
+            "@type": "http://example.org#Buildings.Controls.OBC.CDL.Reals.Sources.Constant",
+            "S231:hasInstance": members
+        }),
+        json!({
+            "@id": format!("{model}.sub.con.k"),
+            "@type": "S231:Parameter",
+            "S231:isOfDataType": { "@id": "S231:Real" },
+            "S231:value": 1.0
+        }),
+        json!({
+            "@id": format!("{model}.post"),
+            "@type": "http://example.org#Buildings.Controls.OBC.CDL.Reals.MultiplyByParameter",
+            "S231:hasParameter": { "@id": format!("{model}.post.k") },
+            "S231:hasInput": { "@id": format!("{model}.post.u") },
+            "S231:hasOutput": { "@id": format!("{model}.post.y") }
+        }),
+        json!({
+            "@id": format!("{model}.post.k"),
+            "@type": "S231:Parameter",
+            "S231:isOfDataType": { "@id": "S231:Real" },
+            "S231:value": 1.0
+        }),
+        json!({
+            "@id": format!("{model}.post.u"),
+            "@type": "S231:RealInput",
+            "S231:isOfDataType": { "@id": "S231:Real" }
+        }),
+        json!({
+            "@id": format!("{model}.post.y"),
+            "@type": "S231:RealOutput",
+            "S231:isOfDataType": { "@id": "S231:Real" }
+        }),
+    ];
+    if node_bearing {
+        graph.push(json!({
+            "@id": output,
+            "@type": "S231:RealOutput",
+            "S231:isOfDataType": { "@id": "S231:Real" }
+        }));
+    }
+    json!({
+        "@context": { "S231": "http://data.ashrae.org/S231#" },
+        "@graph": graph
+    })
+}
+
+/// The node whose `@id` ends in `suffix`.
+pub(crate) fn node_mut<'a>(document: &'a mut Value, suffix: &str) -> &'a mut Value {
+    document["@graph"]
+        .as_array_mut()
+        .expect("@graph")
+        .iter_mut()
+        .find(|node| {
+            node["@id"]
+                .as_str()
+                .is_some_and(|candidate| candidate.ends_with(suffix))
+        })
+        .unwrap_or_else(|| panic!("missing node ending in {suffix}"))
+}
+
+/// The kind of port a fan-out drives.
+#[derive(Clone, Copy)]
+pub(crate) enum FanoutTarget {
+    LeafInput,
+    BoundaryInput,
+    BoundaryOutput,
+}

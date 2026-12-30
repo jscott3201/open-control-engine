@@ -48,6 +48,7 @@
 use std::collections::BTreeMap;
 
 use crate::authored_diagnostics::AuthoredDiagnostics;
+use crate::work;
 use oce_diag::quoted_identifier;
 use oce_diag::{DiagCode, Diagnostic};
 
@@ -70,16 +71,20 @@ impl ListBindings {
     /// rebind it); the later binding still replaces the earlier one in `table`, so every other rule
     /// reads the context as JSON-LD merges it.
     pub(super) fn bind(&mut self, table: &mut PrefixTable, term: &str, iri: &str, entry: usize) {
+        work::read_text(term);
         match table.get_mut(term) {
             Some(held) if held.as_str() == iri => {}
             Some(held) => {
+                work::read_text(term);
                 if !self.rebound.contains_key(term) {
+                    work::read_text(term);
                     let first = self.first.get(term).copied().unwrap_or(entry);
                     self.rebound.insert(term.to_owned(), (first, entry));
                 }
                 iri.clone_into(held);
             }
             None => {
+                work::read_text(term);
                 self.first.insert(term.to_owned(), entry);
                 table.insert(term.to_owned(), iri.to_owned());
             }
@@ -97,6 +102,7 @@ impl ListBindings {
 /// The refusal of `term`, bound in entry `first` of the `@context` list and to a different IRI in
 /// entry `later`: `non-subset-construct`, subject the term quoted as the message quotes it.
 fn rebound_refusal(term: &str, first: usize, later: usize) -> Diagnostic {
+    work::steps(1);
     let quoted = quoted_identifier(term);
     Diagnostic::error(
         DiagCode::NonSubsetConstruct,

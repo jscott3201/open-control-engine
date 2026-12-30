@@ -290,33 +290,3 @@ fn disabled_output_of_another_type_wired_to_a_nested_input_is_a_type_mismatch() 
         )])
     );
 }
-
-/// A disabled source with a one-mebibyte `@id`, authored to 65,535 copies of one missing
-/// target: dropped edge by edge in time linear in the document, the target reported once.
-#[test]
-fn long_disabled_source_fanned_out_to_a_missing_target_reports_it_once() {
-    let long = format!("dis{}", "x".repeat(1024 * 1024));
-    let mut graph = root(&["src", long.as_str(), "g"], &[], &["y"]);
-    graph.extend(constant("src", &["g.u"], false));
-    let mut disabled = constant(&long, &[], true);
-    disabled[2]["S231:isConnectedTo"] =
-        Value::Array(vec![reference("typo.u"); usize::from(u16::MAX)]);
-    graph.extend(disabled);
-    graph.extend(gain("g", &["y"], false));
-    graph.push(real_out("y", &[], false));
-    let started = std::time::Instant::now();
-    let outcome = import(&document(graph));
-    assert!(
-        started.elapsed() < std::time::Duration::from_secs(30),
-        "took {:?}",
-        started.elapsed()
-    );
-    assert_eq!(
-        outcome,
-        Outcome::Refused(vec![error(
-            DiagCode::UnresolvedReference,
-            "connection target not found",
-            "typo.u",
-        )])
-    );
-}

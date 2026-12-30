@@ -763,6 +763,7 @@ fn expand_identity(
         // An empty `@id` has its own pinned diagnostic (`MissingConnectorId`) downstream.
         return;
     }
+    crate::work::read_text(token);
     match expand_curie(token, table) {
         Expansion::Expanded(iri) => {
             let site = Site {

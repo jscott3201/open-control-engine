@@ -9,18 +9,12 @@
 //! port as subject, whatever else drives it. Where it meets no nested port it is dropped with
 //! its edges as before (GitHub #194).
 
-use super::nested_bounds::TOO_DEEP;
 use super::*;
 
-const NESTED_INPUT_ONLY_DROPPED: &str =
-    "nested composite input is driven only by inactive conditional nodes";
-const NESTED_OUTPUT_ONLY_DROPPED: &str =
-    "nested composite output is driven only by inactive conditional nodes";
 pub(crate) const LISTED_TWICE: &str = "composite/shared-inactive-instance: the side of an inactive \
                             conditional node connected to, or listing, this nested composite \
                             port cannot be derived: more than one composite lists it, or a \
                             disabled composite it sits in, in containsBlock";
-const UNDRIVEN_OUTPUT: &str = "declared boundary output has no internal driver";
 const ONLY_DROPPED: &str = "declared boundary output is driven only by inactive conditional nodes";
 
 /// `sub` passing its input straight through, `sub.u → sub.y → y`, `sub.u` also wired as `u_to`

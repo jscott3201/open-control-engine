@@ -17,12 +17,6 @@
 
 use super::*;
 
-pub(crate) const SHARED_PORT: &str = "composite/shared-inactive-port: the side of an inactive \
-                                      conditional port connected to this nested composite port \
-                                      cannot be derived: more than one inactive node lists it \
-                                      in hasInput or hasOutput";
-const NESTED_OUTPUT_ONLY_DROPPED: &str =
-    "nested composite output is driven only by inactive conditional nodes";
 pub(crate) const NOT_OUTPUT_TO_INPUT: &str =
     "connection to an inactive conditional node is not output→input";
 const NO_DIRECTION: &str = "inactive conditional port is declared both an input and an output, so \

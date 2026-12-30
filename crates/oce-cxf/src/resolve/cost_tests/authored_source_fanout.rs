@@ -16,7 +16,7 @@
 //! than 5×, and nextest's 120 s slow-timeout kill still holds. Documents are generated straight to bytes, and each test builds at most
 //! three 10 MB documents, so each stays under 10 s in debug.
 
-use std::time::{Duration, Instant};
+use oce_diag::Diagnostic;
 
 use super::*;
 
@@ -28,9 +28,6 @@ const MIB: usize = 1024 * 1024;
 
 /// Edges authored on the long source: one below the boundary walk's examined-target limit.
 const FANOUT: usize = 65_535;
-
-/// Generous bound on one import; see the module docs.
-const IMPORT_BOUND: Duration = Duration::from_secs(30);
 
 const MODEL: &str = "http://example.org#fan";
 
@@ -88,18 +85,6 @@ fn flat_fanout(shape: Shape, padding: usize, fanout: usize) -> (Vec<u8>, String)
     }
     out.push_str("]}]}");
     (out.into_bytes(), format!("{leaf}.{source}"))
-}
-
-/// Import `bytes`, returning its refusal and how long the import took.
-fn timed_refusal(bytes: &[u8], label: &str) -> (Vec<Diagnostic>, Duration) {
-    let started = Instant::now();
-    let result = import_cxf(bytes, &ResolveOptions::default());
-    let elapsed = started.elapsed();
-    match result {
-        Err(CxfError::Validation { diagnostics, .. }) => (diagnostics, elapsed),
-        Ok(_) => panic!("{label}: the document must be refused"),
-        Err(error) => panic!("{label}: unexpected import error: {error:?}"),
-    }
 }
 
 /// Assert the shape's ordinary verdict over the long source, and that no resource bound fired.
@@ -201,12 +186,8 @@ fn assert_verdict(shape: Shape, source: &str, fanout: usize, diagnostics: &[Diag
 fn mebibyte_authored_source_fanout_lowers_within_the_cpu_bound() {
     for shape in SHAPES {
         let (bytes, source) = flat_fanout(shape, MIB, FANOUT);
-        let (diagnostics, elapsed) = timed_refusal(&bytes, &format!("{shape:?}"));
+        let (diagnostics, cost) = counted_refusal_of(&bytes, &format!("{shape:?}"));
         assert_verdict(shape, &source, FANOUT, &diagnostics);
-        assert!(
-            elapsed < IMPORT_BOUND,
-            "{shape:?}: import took {elapsed:?}, bound {IMPORT_BOUND:?}"
-        );
     }
 }
 
@@ -215,9 +196,8 @@ fn mebibyte_authored_source_fanout_lowers_within_the_cpu_bound() {
 fn short_authored_source_keeps_the_same_verdict() {
     for shape in SHAPES {
         let (bytes, source) = flat_fanout(shape, 1, FANOUT);
-        let (diagnostics, elapsed) = timed_refusal(&bytes, &format!("{shape:?}"));
+        let (diagnostics, cost) = counted_refusal_of(&bytes, &format!("{shape:?}"));
         assert_verdict(shape, &source, FANOUT, &diagnostics);
-        assert!(elapsed < IMPORT_BOUND, "{shape:?}: {elapsed:?}");
     }
 }
 
@@ -227,8 +207,8 @@ fn short_authored_source_keeps_the_same_verdict() {
 fn repeated_lowering_import_reports_identical_diagnostics() {
     for shape in SHAPES {
         let (bytes, source) = flat_fanout(shape, 64, 16);
-        let (first, _) = timed_refusal(&bytes, &format!("{shape:?}"));
-        let (second, _) = timed_refusal(&bytes, &format!("{shape:?}"));
+        let (first, _) = counted_refusal_of(&bytes, &format!("{shape:?}"));
+        let (second, _) = counted_refusal_of(&bytes, &format!("{shape:?}"));
         assert_verdict(shape, &source, 16, &first);
         assert_eq!(
             first, second,

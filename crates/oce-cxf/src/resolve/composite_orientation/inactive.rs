@@ -36,6 +36,7 @@
 use std::collections::hash_map::Entry;
 
 use crate::resolve::ResolverDiagnostics;
+use crate::work;
 use oce_model::Dir;
 
 use super::super::composite::MAX_COMPOSITE_NESTING_DEPTH;
@@ -74,6 +75,7 @@ impl CompositeOrientation {
             };
             if specialization.is_inactive(&node.id) {
                 let mut claim = |port: &'d str, input: bool| {
+                    work::read_text(port);
                     if specialization.is_inactive(port) {
                         match self.pruned_claims.entry(port.to_owned()) {
                             Entry::Occupied(mut entry) => {
@@ -157,6 +159,7 @@ impl CompositeOrientation {
     /// be derived. Each claimant costs at most two bounded walks, and nothing returns early on a
     /// condition, so no condition depends on the order the claimants are read in.
     fn claimant_owner(&self, owners: &[NodeIx]) -> ClaimOwner {
+        work::steps(owners.len());
         let mut distinct = owners.to_vec();
         distinct.sort_unstable();
         distinct.dedup();
@@ -394,8 +397,10 @@ impl CompositeOrientation {
         if !self.tree {
             return Err(Sideless::NotATree);
         }
+        work::walk();
         let mut cursor = item;
         for _ in 0..=MAX_COMPOSITE_NESTING_DEPTH {
+            work::steps(1);
             let parent = match self.node_parents.get(&cursor) {
                 Some(&parent) => parent,
                 None => match self.pruned_parents.get(&cursor) {
