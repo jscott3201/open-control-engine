@@ -404,6 +404,10 @@ the decoder's peak is bounded:
 + 8 x MAX_STATE_WORDS                       32 MiB   the state budget
 ```
 
+The third line is a bound. The decodes that `blob_peak_allocation.rs` measures with the constructed
+budget full, and with both budgets full, peaked within the other lines. `Engine::compile_blob` runs this
+decode while the engine holds its own program: [what the call adds](host-responsibilities.md#ingest-resource-bounds).
+
 This is the reference decoder's bound. `CheckedExecutable` also reserves
 `8 × state_words + size_of::<Value>() × connectors` and a private copy of the input-gather
 and event-shadow workspace **in addition** to the retained decode. Its warning transaction
