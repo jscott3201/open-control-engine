@@ -12,19 +12,20 @@
 //!
 //! Run A drives one engine uninterrupted across each scenario. Run B captures
 //! `Engine::state_snapshot` partway, takes the bytes through a host-envelope stand-in, parses them
-//! with `EngineStateSnapshot::from_bytes`, restores into a freshly loaded engine with
+//! with `EngineStateSnapshot::from_bytes`, restores into a fresh engine with
 //! `restore_state`, and continues. Every observable output (boundary and internal connectors,
 //! compared with `Value::bit_eq`) and the full canonical state bytes after every frame must equal
 //! Run A's. The Library vectors' own expectations are checked against Run A, and a cold start at
 //! the same point must diverge, so equality cannot come from state that was never at risk.
 //!
-//! The sweeps over the thirteen scenarios of AHU-0004 load the document for Run A and for the
-//! restart before the first frame, and take the engine of every later restart from one [`RunSeed`],
-//! because the loads, one a restart, were most of their time (issue #1464). Every other restart
-//! here loads the document, those of `moving_average_window`'s sweeps included, where a capture of
-//! the window costs more than a load. That covers each kind of saved state: the runs that
-//! `state_words` walks are all restarted from a fresh load, and it holds that each state word of
-//! every stateful class in these rules is noticed there when it is lost.
+//! The sweeps over the thirteen scenarios of AHU-0004 load the document for Run A, for the restart
+//! before the first frame and for the one halfway, and take the engine of every other restart from
+//! one [`RunSeed`], because the loads, one a restart, were most of their time (issue #1464). The
+//! damaged captures of `state_words` go into children of a seed as well. The restart tests of all
+//! other runs load the document each time, the sweeps of `moving_average_window` included, where a
+//! capture of the window costs more than a load. That covers each kind of saved state: the runs
+//! whose captures `state_words` damages all have such a restart test, and it holds that each state
+//! word of every stateful class in these rules is noticed in one of them when it is lost.
 //!
 //! `sampled_window` places AHU-0004's named restarts: inside the counting window, inside a sample
 //! interval, while the alarm delay runs, and across an outage.
@@ -407,7 +408,7 @@ fn interrupted(rule: &Rule, scenario: &Scenario, restart_after: &[Option<u64>]) 
 }
 
 /// [`interrupted`], where each restart after a frame continues in a `fresh` engine. The one before
-/// the first frame loads the rule.
+/// the first frame and the one after the tick [`halfway`] load the rule.
 fn interrupted_into(
     fresh: &dyn Fn() -> Engine,
     rule: &Rule,
@@ -425,7 +426,11 @@ fn interrupted_into(
         rows.push(advance(&mut engine, scenario, tick, true));
         if restart_after.contains(&Some(tick)) {
             generation += 1;
-            engine = restart(fresh, engine, generation);
+            engine = if tick == halfway(scenario) {
+                restart(|| load(rule), engine, generation)
+            } else {
+                restart(fresh, engine, generation)
+            };
         }
     }
     rows
@@ -594,8 +599,15 @@ fn departure<'a>(
     departure
 }
 
+/// The tick after which a sweep restarts into a loaded rule, whatever its other restarts continue
+/// in: a restore that goes wrong only in an engine loaded alone, and only from a capture taken
+/// after a frame, then fails every sweep.
+fn halfway(scenario: &Scenario) -> u64 {
+    scenario.ticks / 2
+}
+
 /// One restart before the first frame, into a loaded rule, and one after every tick but the last,
-/// each into a `fresh` engine.
+/// each into a `fresh` engine but for the one [`halfway`].
 fn assert_single_restart_at_every_tick(
     fresh: &dyn Fn() -> Engine,
     rule: &Rule,
@@ -604,7 +616,11 @@ fn assert_single_restart_at_every_tick(
     let a = uninterrupted(rule, scenario);
     assert_single_restart(|| load(rule), rule, scenario, &a, None);
     for tick in 0..scenario.ticks {
-        assert_single_restart(fresh, rule, scenario, &a, Some(tick));
+        if tick == halfway(scenario) {
+            assert_single_restart(|| load(rule), rule, scenario, &a, Some(tick));
+        } else {
+            assert_single_restart(fresh, rule, scenario, &a, Some(tick));
+        }
     }
 }
 

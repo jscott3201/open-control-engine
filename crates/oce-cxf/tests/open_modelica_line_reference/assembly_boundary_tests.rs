@@ -2,7 +2,10 @@
 
 use super::verifier_adversarial_tests::{ClaimedTempDir, copy_tree};
 use crate::open_modelica_tool_artifacts::{LINE_TOOL, ToolArtifactDir};
-use std::process::Stdio;
+use std::os::fd::OwnedFd;
+use std::os::unix::process::CommandExt;
+use std::path::Path;
+use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 fn assert_strict_boundary_rejects(label: &str, mutate: impl FnOnce(&mut Vec<u8>), expected: &str) {
@@ -16,7 +19,7 @@ fn assert_strict_boundary_rejects(label: &str, mutate: impl FnOnce(&mut Vec<u8>)
     let root = super::repository_root();
     let artifacts = ToolArtifactDir::claim(LINE_TOOL);
     let output = artifacts
-        .isolate(&mut std::process::Command::new("cargo"))
+        .isolate(&mut Command::new("cargo"))
         .args(["run", "--manifest-path"])
         .arg(root.join("tools/openmodelica-line-reference/Cargo.toml"))
         .args([
@@ -78,23 +81,60 @@ fn missing_final_lf_is_refused_before_assembly() {
     );
 }
 
-/// Whether a process has the FIFO at `path` open for reading, or waits in that `open`: a writer
-/// that does not wait gets in only then. A process that waited goes on once this returns.
-fn has_a_reader(path: &std::path::Path) -> bool {
+/// A script in a process group of its own. Dropping it kills the group, so that no process the
+/// script started outlives the test, whether the test passes, fails or panics.
+struct Script(Child);
+
+impl Drop for Script {
+    fn drop(&mut self) {
+        // The script alone would not do: a child of it that waits on a FIFO waits on without it.
+        // An empty group is an error of `kill`, and the usual case.
+        let _ = Command::new("sh")
+            .args(["-c", "kill -s KILL -- \"-$1\"", "sh"])
+            .arg(self.0.id().to_string())
+            .stderr(Stdio::null())
+            .status();
+        let _ = self.0.wait();
+    }
+}
+
+/// The writing end of the FIFO at `path`, if a process has it open for reading or waits in that
+/// `open`: a writer that does not wait gets in only then.
+fn writer_beside_a_reader(path: &Path) -> Option<OwnedFd> {
     use rustix::fs::{Mode, OFlags, open};
-    match open(path, OFlags::WRONLY | OFlags::NONBLOCK, Mode::empty()) {
-        Ok(_) => true,
-        Err(rustix::io::Errno::NXIO) => false,
+    let flags = OFlags::WRONLY | OFlags::NONBLOCK | OFlags::CLOEXEC;
+    match open(path, flags, Mode::empty()) {
+        Ok(writer) => Some(writer),
+        Err(rustix::io::Errno::NXIO) => None,
         Err(other) => panic!("the FIFO cannot be probed: {other}"),
     }
 }
 
+/// Whether two probes in a row, half a second apart, both find a reader. One is not enough: the
+/// assembly opens each entry for an instant, without waiting, to see what it is. The first probe
+/// stays open for the second, because a reader that waits would otherwise meet the end of the file
+/// and go on.
+fn a_reader_stays(path: &Path) -> bool {
+    let Some(_writer) = writer_beside_a_reader(path) else {
+        return false;
+    };
+    std::thread::sleep(Duration::from_millis(500));
+    writer_beside_a_reader(path).is_some()
+}
+
+/// When the test starts to look for a reader of the FIFO.
+const READER_LIMIT: Duration = Duration::from_secs(5);
+/// When it gives up on an assembly that has not ended and has no reader, as one that waits to write
+/// to the FIFO. An assembly that refuses the FIFO ends in a small part of a second.
+const OUTER_LIMIT: Duration = Duration::from_secs(60);
+
 /// Nothing ever writes to the FIFO, so an assembly that opens it like a file never ends.
 ///
-/// The limit is a time and not a count of work (issue #1464), because a process that waits for a
-/// writer does no work to count: only that it does not end tells it from one that refused. The time
-/// alone does not fail the test, though. A busy machine can hold up an assembly that waits for
-/// nothing, so past the limit the test fails when the FIFO has a reader, and otherwise waits on.
+/// The limits are times and not counts of work (issue #1464), because a process that waits for the
+/// other end does no work to count: only that it does not end tells it from one that refused. The
+/// first alone does not fail the test, though. A busy machine can hold up an assembly that waits
+/// for nothing, so past it the test fails when a reader stays at the FIFO, and otherwise waits on
+/// until the outer limit.
 #[test]
 fn fifo_input_fails_before_copy_without_blocking() {
     let temporary = ClaimedTempDir::new("oce-line-assembly-fifo");
@@ -102,37 +142,39 @@ fn fifo_input_fails_before_copy_without_blocking() {
     copy_tree(&super::fixture("arm64"), &copied);
     let log = copied.join("run-a.log");
     std::fs::remove_file(&log).unwrap();
-    assert!(
-        std::process::Command::new("mkfifo")
-            .arg(&log)
-            .status()
-            .unwrap()
-            .success()
-    );
+    assert!(Command::new("mkfifo").arg(&log).status().unwrap().success());
     let root = super::repository_root();
     let destination = temporary.path().join("assembled");
     let artifacts = ToolArtifactDir::claim(LINE_TOOL);
-    let mut child = artifacts
-        .isolate(&mut std::process::Command::new("sh"))
-        .arg(root.join("tools/openmodelica-line-reference/line/assemble.sh"))
-        .arg(&copied)
-        .arg(super::fixture("amd64"))
-        .arg(&destination)
-        .current_dir(root)
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
+    let mut script = Script(
+        artifacts
+            .isolate(&mut Command::new("sh"))
+            .arg(root.join("tools/openmodelica-line-reference/line/assemble.sh"))
+            .arg(&copied)
+            .arg(super::fixture("amd64"))
+            .arg(&destination)
+            .current_dir(root)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .process_group(0)
+            .spawn()
+            .unwrap(),
+    );
     let started = Instant::now();
     let status = loop {
-        if let Some(status) = child.try_wait().unwrap() {
+        if let Some(status) = script.0.try_wait().unwrap() {
             break status;
         }
-        if started.elapsed() > Duration::from_secs(5) && has_a_reader(&log) {
-            child.kill().unwrap();
-            child.wait().unwrap();
-            panic!("assembly blocked on a FIFO input");
-        }
+        let elapsed = started.elapsed();
+        assert!(
+            elapsed <= READER_LIMIT || !a_reader_stays(&log),
+            "assembly blocked on a FIFO input"
+        );
+        assert!(
+            elapsed <= OUTER_LIMIT,
+            "assembly has not ended after {OUTER_LIMIT:?}, and nothing reads the FIFO input: it may \
+             wait to write to it"
+        );
         std::thread::sleep(Duration::from_millis(20));
     };
     assert!(!status.success());
