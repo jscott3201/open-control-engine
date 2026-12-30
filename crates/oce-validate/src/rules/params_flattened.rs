@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use crate::findings::Findings;
-use oce_blocks::{MAX_RESOLVED_PORT_WIDTH, TimeTableValues};
+use oce_blocks::{MAX_RESOLVED_PORT_WIDTH, MIN_TIMETABLE_PERIOD, SMALL, TimeTableValues};
 use oce_diag::quoted_identifier;
 use oce_diag::{DiagCode, Diagnostic};
 use oce_model::{BlockInstance, ParamTable, Value};
@@ -531,8 +531,7 @@ fn check_table_output_value(
                 blk.class_iri
             ),
         ),
-        TimeTableValues::Boolean
-            if (value.abs() < TIMETABLE_SMALL) || ((value - 1.0).abs() < TIMETABLE_SMALL) => {}
+        TimeTableValues::Boolean if (value.abs() < SMALL) || ((value - 1.0).abs() < SMALL) => {}
         TimeTableValues::Boolean => push_range_error_about(
             blk,
             diags,
@@ -546,11 +545,8 @@ fn check_table_output_value(
     }
 }
 
-const TIMETABLE_SMALL: f64 = 1.0e-37;
-const MIN_TIMETABLE_PERIOD: f64 = 1.0e-6;
-
 fn integer_encoded(value: f64) -> bool {
-    value.is_finite() && (value - value.floor()).abs() < TIMETABLE_SMALL
+    value.is_finite() && (value - value.floor()).abs() < SMALL
 }
 
 fn validate_periodic_step_table(
@@ -564,7 +560,7 @@ fn validate_periodic_step_table(
     let base = rule.base;
     if unscaled_times
         .first()
-        .is_some_and(|first| first.abs() >= TIMETABLE_SMALL)
+        .is_some_and(|first| first.abs() >= SMALL)
     {
         push_range_error_about(
             blk,
@@ -584,7 +580,7 @@ fn validate_periodic_step_table(
     }
     if scaled_times
         .last()
-        .is_some_and(|last| period - *last <= TIMETABLE_SMALL)
+        .is_some_and(|last| period - *last <= SMALL)
     {
         push_range_error_about(
             blk,

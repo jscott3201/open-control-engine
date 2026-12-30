@@ -10,11 +10,10 @@
 //! which `oce catalog` prints. Nothing that builds or runs a block reads it, and neither does the
 //! compiled-schedule blob decoder: like the class rules, a limit is the load gate's to enforce.
 
-use crate::ParamRule;
-use crate::logical::SMALLEST_SAMPLE_PERIOD;
 use crate::reals_filters::MIN_PARAM as SMALLEST_DERIVATIVE_TIME;
 use crate::reals_moving_average::MIN_DELTA;
-use crate::slew_rate_limits::{SMALLEST_SLEW_RATE, SMALLEST_TIME_CONSTANT};
+use crate::slew_rate_limits::SMALLEST_TIME_CONSTANT;
+use crate::{ParamRule, SMALL};
 
 /// What the parameter check applies to one class beside its own rules.
 ///
@@ -90,11 +89,13 @@ const DERIVATIVE_TIME_NOT_TOO_SMALL: &[ParamRule] = &[ParamRule::RealQuotientGre
 pub const PARAM_LIMITS: &[ParamLimits] = &[
     // `SampleTrigger.mo` declares `period` with `final min=Constants.small`. The class has a rule of
     // its own that the period is above 0, and the row adds the values between the two (issue #1346).
+    // The limit does not make a period fit the host's clock: at a time where its instants cannot be
+    // told apart, the block refuses the frame.
     ParamLimits::new(
         "CDL.Logical.Sources.SampleTrigger",
         &[ParamRule::RealGreaterOrEqual {
             name: "period",
-            min: SMALLEST_SAMPLE_PERIOD,
+            min: SMALL,
         }],
         &[],
     ),
@@ -118,11 +119,11 @@ pub const PARAM_LIMITS: &[ParamLimits] = &[
         &[
             ParamRule::RealGreaterOrEqual {
                 name: "raisingSlewRate",
-                min: SMALLEST_SLEW_RATE,
+                min: SMALL,
             },
             ParamRule::RealLessOrEqualConstant {
                 name: "fallingSlewRate",
-                max: -SMALLEST_SLEW_RATE,
+                max: -SMALL,
             },
             ParamRule::RealGreaterOrEqual {
                 name: "Td",

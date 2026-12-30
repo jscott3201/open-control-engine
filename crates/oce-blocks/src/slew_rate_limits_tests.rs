@@ -6,7 +6,7 @@ use alloc::vec::Vec;
 
 use oce_model::{ParamTable, Value};
 
-use super::{SMALLEST_SLEW_RATE, SMALLEST_TIME_CONSTANT, SlewLimits};
+use super::{SMALL, SMALLEST_TIME_CONSTANT, SlewLimits};
 use crate::tests::clocked_region::Region;
 use crate::{NoopDiagnostics, PARAM_LIMITS, ParamRule, lookup};
 
@@ -42,8 +42,8 @@ fn a_value_inside_its_limit_reaches_the_step_bit_for_bit() {
     let mut seed = 0x1338;
     let mut tiny = 0;
     for _ in 0..200_000 {
-        let rising = at_least(&mut seed, SMALLEST_SLEW_RATE);
-        let falling = -at_least(&mut seed, SMALLEST_SLEW_RATE);
+        let rising = at_least(&mut seed, SMALL);
+        let falling = -at_least(&mut seed, SMALL);
         let td = at_least(&mut seed, SMALLEST_TIME_CONSTANT);
         assert_eq!(
             bits(SlewLimits::of(rising, falling, td)),
@@ -65,7 +65,7 @@ fn a_value_inside_its_limit_reaches_the_step_bit_for_bit() {
 fn a_value_outside_its_limit_becomes_the_limit_or_the_mirrored_rate() {
     // What only a compiled program or a block built directly can bring here.
     for rate in [
-        below(SMALLEST_SLEW_RATE),
+        below(SMALL),
         f64::from_bits(1),
         0.0,
         -0.0,
@@ -89,7 +89,7 @@ fn a_value_outside_its_limit_becomes_the_limit_or_the_mirrored_rate() {
         );
     }
     for rate in [
-        -below(SMALLEST_SLEW_RATE),
+        -below(SMALL),
         -f64::from_bits(1),
         -0.0,
         0.0,

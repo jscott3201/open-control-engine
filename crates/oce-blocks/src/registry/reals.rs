@@ -5,15 +5,15 @@ use super::reals_defaults::*;
 use super::{
     bool_param, int_param, matrix_elements, real_or, real_param, vector_elements, zero_time_param,
 };
-use crate::reals_sources::{MIN_SOURCE_RAMP_DURATION, ZERO_TIME_MEMBERS};
+use crate::reals_sources::ZERO_TIME_MEMBERS;
 use crate::source_timetable::{EXTRAPOLATION_MEMBERS, SMOOTHNESS_MEMBERS};
 use crate::{
     Abs, Acos, Add, AddParameter, Asin, Atan, Atan2, Average, Block, CalendarTime, CivilTime,
     Constant, Cos, Divide, Exp, Greater, GreaterThreshold, Hysteresis, Less, LessThreshold,
     Limiter, Line, Log, Log10, MAX_RESOLVED_PORT_WIDTH, MatrixGain, MatrixMax, MatrixMin,
     MatrixReductionAxis, Max, Min, Modulo, MultiMax, MultiMin, MultiSum, Multiply,
-    MultiplyByParameter, ParamRule, RealPulse, RealTimeTable, RegistryEntry, Round, Sin, Sort,
-    SourceRamp, SourceSin, Sqrt, Subtract, Switch, Tan, TimeTableValues,
+    MultiplyByParameter, ParamRule, RealPulse, RealTimeTable, RegistryEntry, Round, SMALL, Sin,
+    Sort, SourceRamp, SourceSin, Sqrt, Subtract, Switch, Tan, TimeTableValues,
 };
 
 pub(super) const ENTRIES: &[RegistryEntry] = &[
@@ -274,7 +274,7 @@ pub(super) const SOURCE_RAMP_PARAM_RULES: &[ParamRule] = &[
     },
     ParamRule::RealGreaterOrEqual {
         name: "duration",
-        min: MIN_SOURCE_RAMP_DURATION,
+        min: SMALL,
     },
 ];
 

@@ -11,15 +11,13 @@ use oce_model::{ParamTable, Value, determinism::canonicalize_real};
 use crate::dwell::dwell_reached_with_probe;
 use crate::numeric::Probe;
 use crate::pulse_lattice::rounded_cycle_high_with_probe;
-use crate::{Block, BlockKind, BlockSignature, Ctx, PortKind, Time};
+use crate::{Block, BlockKind, BlockSignature, Ctx, PortKind, SMALL, Time};
 
 pub(crate) const SAMPLED_U_WORD: usize = 0;
 pub(crate) const T0_WORD: usize = 1;
 const HELD_WORD: usize = 2;
 pub(crate) const TIMER_WORD: usize = 3;
 
-/// Minimum valid `minTruFalHol` parameter from `CDL.Constants.small`.
-pub(crate) const MIN_VARIABLE_PULSE_TIME: f64 = 1e-37;
 /// Source minimum for `deltaU`.
 pub(crate) const MIN_DELTA_U: f64 = 0.001;
 /// Source maximum for `deltaU`.
@@ -271,10 +269,10 @@ fn effective_delta_u(block: LogicalVariablePulse) -> f64 {
 }
 
 fn effective_min_hold(min_hold: f64) -> f64 {
-    if min_hold.is_finite() && min_hold >= MIN_VARIABLE_PULSE_TIME {
+    if min_hold.is_finite() && min_hold >= SMALL {
         min_hold
     } else {
-        MIN_VARIABLE_PULSE_TIME
+        SMALL
     }
 }
 

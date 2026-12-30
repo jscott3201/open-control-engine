@@ -8,10 +8,7 @@ use crate::numeric::Expression;
 use oce_model::{Value, ZeroTime};
 
 use crate::math;
-use crate::{Block, BlockKind, BlockSignature, Ctx, PortKind, emit_real};
-
-/// Minimum valid `CDL.Reals.Sources.Ramp.duration`, from `CDL.Constants.small`.
-pub(crate) const MIN_SOURCE_RAMP_DURATION: f64 = 1e-37;
+use crate::{Block, BlockKind, BlockSignature, Ctx, PortKind, SMALL, emit_real};
 
 const FIRST_CALENDAR_YEAR: i32 = 2010;
 const LAST_CALENDAR_YEAR: i32 = 2050;
@@ -349,7 +346,7 @@ impl Default for SourceRamp {
 
 impl SourceRamp {
     fn duration_eff(self) -> f64 {
-        if self.duration.is_finite() && self.duration >= MIN_SOURCE_RAMP_DURATION {
+        if self.duration.is_finite() && self.duration >= SMALL {
             self.duration
         } else {
             1.0

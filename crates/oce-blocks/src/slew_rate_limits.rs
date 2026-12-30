@@ -5,8 +5,8 @@
 //!
 //! | Parameter | Source | Limit |
 //! | --- | --- | --- |
-//! | `raisingSlewRate` | `min=Constants.small`, `assert(raisingSlewRate > 0)` | at least [`SMALLEST_SLEW_RATE`] |
-//! | `fallingSlewRate` | `max=-Constants.small`, `assert(fallingSlewRate < 0)` | at most minus [`SMALLEST_SLEW_RATE`] |
+//! | `raisingSlewRate` | `min=Constants.small`, `assert(raisingSlewRate > 0)` | at least [`SMALL`] |
+//! | `fallingSlewRate` | `max=-Constants.small`, `assert(fallingSlewRate < 0)` | at most minus [`SMALL`] |
 //! | `Td` | `min=Constants.eps` | at least [`SMALLEST_TIME_CONSTANT`] |
 //!
 //! The limits are stricter than the asserts, so a value inside them passes both. A load and a
@@ -14,9 +14,7 @@
 //! `LimitSlewRate` by its row in [`crate::PARAM_LIMITS`], which moves no content id (issue #1338).
 //! [`SlewLimits`] holds what a block hands to its step.
 
-/// `CDL.Constants.small`: the smallest raising rate, and the smallest size of a falling one, in
-/// units of value per second.
-pub(crate) const SMALLEST_SLEW_RATE: f64 = 1e-37;
+use crate::SMALL;
 
 /// `CDL.Constants.eps`: the smallest derivative time constant, in seconds.
 pub(crate) const SMALLEST_TIME_CONSTANT: f64 = 1e-15;
@@ -43,13 +41,13 @@ impl SlewLimits {
     /// with its sign changed, which is the source's default for it. So the step never divides by
     /// zero and never moves away from its input. Total; never panics.
     pub(crate) fn of(raising_slew_rate: f64, falling_slew_rate: f64, td: f64) -> Self {
-        let rising = if raising_slew_rate >= SMALLEST_SLEW_RATE {
+        let rising = if raising_slew_rate >= SMALL {
             raising_slew_rate
         } else {
-            SMALLEST_SLEW_RATE
+            SMALL
         };
         Self {
-            falling: if falling_slew_rate <= -SMALLEST_SLEW_RATE {
+            falling: if falling_slew_rate <= -SMALL {
                 falling_slew_rate
             } else {
                 -rising
