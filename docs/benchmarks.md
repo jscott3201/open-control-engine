@@ -241,9 +241,16 @@ in many edits.
 
 December 2026, Apple M5, arm64 macOS 27.3, rustc 1.97.1. These observations measure
 the change in Reference frame cost since before #653 and the additional cost of selecting
-Checked on the same host. Checked evaluates into a reserved candidate; a numeric
-refusal discards it without publishing outputs, state or warnings. Reference evaluates in
-place. See [the copy and refusal contract](design/internal-nonfinite.md#what-an-unchanged-state-refusal-costs).
+Checked on the same host.
+
+Checked, the default of `Engine::new()`, copies every connector value and every state word on each
+frame that it evaluates, into memory reserved at load. The frame runs on the copy. When it succeeds,
+the engine takes the copy over, advances the time and the frame sequence, and then delivers the
+warnings. A numeric refusal discards the copy with its warnings: the last accepted outputs, state,
+time and sequence stay, and the host can correct the input and try the same time again. Reference
+runs in place, without the copy. The additional cost below is that copy and the numeric checks;
+[host responsibilities](host-responsibilities.md) gives the refusals and the memory. Background: the
+[design note](design/internal-nonfinite.md#what-an-unchanged-state-refusal-costs).
 
 **[Owner rulings, 2026-12-10 (#653)](https://github.com/jscott3201/open-control-engine/issues/653#issuecomment-7600488632):**
 

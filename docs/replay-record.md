@@ -189,7 +189,7 @@ manifest validation. A post-execution mismatch does not undo a prior accepted tr
 ## Evidence and remaining qualification
 
 - `tests/fixtures/replay_{add,values,warning}.hex` are **hand-authored expected payload bytes**, not
-  blessed engine output. The existing hand-authored descriptor golden and independent
+  blessed engine output: one frame of an adder, each value kind, and a frame with a warning. The existing hand-authored descriptor golden and independent
   `tests/replay_oracle/mod.rs` compose complete header/body/trailer bytes. Its two-word multiplication
   implements the specified checksum independently of the product's u128 hashing. Add's 3.75 output
   and warning fields are analytical expectations. No external Modelica oracle exists for this
