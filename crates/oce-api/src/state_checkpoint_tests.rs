@@ -161,26 +161,50 @@ fn a_refused_capture_leaves_the_checkpoint_it_was_given_bit_for_bit() {
     }
 }
 
-/// A text parameter no manifest can hold: the program keeps an identity and every capture works,
-/// into a kept checkpoint too. Before snapshots dropped the names, each of these calls refused.
+/// Two frames of a program whose manifest passes the cap, by a text parameter no manifest can hold,
+/// and a new engine whose text has the same length and ends in `last`, where this one ends in `x`.
 ///
-/// One test for each execution mode, because setting a text of 64 MiB takes seconds in debug
-/// codegen and each mode sets three.
-fn assert_a_program_past_the_cap_captures_encodes_and_restores(mode: ExecutionMode) {
+/// Setting such a text takes seconds in debug codegen, so each test below sets these two only and
+/// takes one execution mode (issue #1464).
+fn past_the_cap(mode: ExecutionMode, last: &str) -> [Engine; 2] {
     let cap = crate::state::MAX_SNAPSHOT_BYTES as usize;
     let seed = seed(mode, ASSERTION);
-    let [mut source, mut same, mut other] = ["x", "x", "y"].map(|last| {
-        // Two texts of one length that differ in their last byte, past the cap.
+    let [mut source, other] = ["x", last].map(|last| {
         let text = format!("{}{last}", "x".repeat(cap + 1));
         let mut engine = seed.fresh_engine().unwrap();
         lengthen_message(&mut engine, &text);
         engine
     });
     run(&mut source, 0..2);
+    [source, other]
+}
+
+/// A capture of `source` into a checkpoint that held another program's state.
+fn captured_over_another(mode: ExecutionMode, source: &Engine) -> EngineCheckpoint {
     let (mut kept, _) = recovery_point(mode);
     source.checkpoint_into(&mut kept).unwrap();
-    assert_eq!(kept.to_snapshot().unwrap().as_bytes(), bytes(&source));
+    assert_eq!(kept.to_snapshot().unwrap().as_bytes(), bytes(source));
+    kept
+}
+
+/// The program keeps an identity and every capture works, into a kept checkpoint too. Before
+/// snapshots dropped the names, each of these calls refused. Only the manifest does now.
+fn assert_a_program_past_the_cap_captures_encodes_and_restores(mode: ExecutionMode) {
+    let [mut source, mut same] = past_the_cap(mode, "x");
+    let _ = captured_over_another(mode, &source);
     assert_continues("the same text", &mut source, &mut same);
+    assert!(matches!(
+        source.program_manifest(),
+        Err(OcError::State {
+            source: EngineStateError::SnapshotTooLarge { .. }
+        })
+    ));
+}
+
+/// Two programs whose texts differ in the last byte, past the cap, are two programs.
+fn assert_a_difference_past_the_cap_refuses_a_checkpoint(mode: ExecutionMode) {
+    let [source, mut other] = past_the_cap(mode, "y");
+    let kept = captured_over_another(mode, &source);
     let before = bytes(&other);
     assert!(matches!(
         other.restore_checkpoint(&kept),
@@ -189,12 +213,6 @@ fn assert_a_program_past_the_cap_captures_encodes_and_restores(mode: ExecutionMo
         })
     ));
     assert_eq!(bytes(&other), before);
-    assert!(matches!(
-        source.program_manifest(),
-        Err(OcError::State {
-            source: EngineStateError::SnapshotTooLarge { .. }
-        })
-    ));
 }
 
 #[test]
@@ -205,6 +223,16 @@ fn a_reference_program_whose_manifest_passes_the_cap_captures_encodes_and_restor
 #[test]
 fn a_checked_program_whose_manifest_passes_the_cap_captures_encodes_and_restores() {
     assert_a_program_past_the_cap_captures_encodes_and_restores(ExecutionMode::Checked);
+}
+
+#[test]
+fn a_reference_program_that_differs_past_the_cap_refuses_the_checkpoint() {
+    assert_a_difference_past_the_cap_refuses_a_checkpoint(ExecutionMode::Reference);
+}
+
+#[test]
+fn a_checked_program_that_differs_past_the_cap_refuses_the_checkpoint() {
+    assert_a_difference_past_the_cap_refuses_a_checkpoint(ExecutionMode::Checked);
 }
 
 /// Set the text parameter of the assertion document's block, the one way a loaded program's
