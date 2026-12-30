@@ -64,32 +64,45 @@ fn long_disabled_driver_fanned_out_to_a_nested_input_is_refused_once() {
     }));
 }
 
-/// A disabled driver with a one-mebibyte `@id` at the bottom of 64, 65 and 200 pruned
-/// composites, authored to 65,535 copies of `sub.y`: at most two walks an edge, each stopping at
-/// its bound, and `sub.y` is refused once, for its dropped driver or for that driver's side.
+/// A disabled driver with a one-mebibyte `@id` at the bottom of `depth` pruned composites, authored
+/// to 65,535 copies of `sub.y`: at most two walks an edge, each stopping at its bound, and `sub.y`
+/// is refused once, as `refusal` says. One test a depth, since each hop of each walk is taken.
+fn assert_deep_driver_refused_once(depth: usize, refusal: &Diagnostic) {
+    assert_linear(LONG_FANOUTS.map(|(padding, fanout)| {
+        let long = format!("deep{}", "x".repeat(padding));
+        let mut graph = sub_over_pruned_chain(depth, &long);
+        let mut disabled = constant(&long, &[], false);
+        disabled[2]["S231:isConnectedTo"] = Value::Array(vec![reference("sub.y"); fanout]);
+        graph.extend(disabled);
+        let (outcome, cost) = counted_import(graph, Walks::new(fanout, 2));
+        assert_eq!(outcome, refused_and_y_undriven(refusal.clone()));
+        cost
+    }));
+}
+
+/// Under 64 pruned composites the walk reaches `sub`: the port is refused for its dropped driver.
 #[test]
 fn long_deep_disabled_driver_fanned_out_to_a_nested_output_is_refused_once() {
-    for depth in [64, 65, 200] {
-        assert_linear(LONG_FANOUTS.map(|(padding, fanout)| {
-            let long = format!("deep{}", "x".repeat(padding));
-            let mut graph = sub_over_pruned_chain(depth, &long);
-            let mut disabled = constant(&long, &[], false);
-            disabled[2]["S231:isConnectedTo"] = Value::Array(vec![reference("sub.y"); fanout]);
-            graph.extend(disabled);
-            let refusal = if depth <= 64 {
-                error(
-                    DiagCode::InactiveConditionalNode,
-                    NESTED_OUTPUT_ONLY_DROPPED,
-                    "sub.y",
-                )
-            } else {
-                error(DiagCode::MalformedDocument, TOO_DEEP, "sub.y")
-            };
-            let (outcome, cost) = counted_import(graph, Walks::new(fanout, 2));
-            assert_eq!(outcome, refused_and_y_undriven(refusal), "depth {depth}");
-            cost
-        }));
-    }
+    let refusal = error(
+        DiagCode::InactiveConditionalNode,
+        NESTED_OUTPUT_ONLY_DROPPED,
+        "sub.y",
+    );
+    assert_deep_driver_refused_once(64, &refusal);
+}
+
+/// Under 65 the walk stops one hop short: the port is refused for the driver's side.
+#[test]
+fn long_disabled_driver_one_level_past_the_bound_of_the_walk_is_refused_once() {
+    let refusal = error(DiagCode::MalformedDocument, TOO_DEEP, "sub.y");
+    assert_deep_driver_refused_once(65, &refusal);
+}
+
+/// Under 200 the walk stops at the same hop, so the depth adds no work an edge.
+#[test]
+fn long_disabled_driver_far_past_the_bound_of_the_walk_is_refused_once() {
+    let refusal = error(DiagCode::MalformedDocument, TOO_DEEP, "sub.y");
+    assert_deep_driver_refused_once(200, &refusal);
 }
 
 /// A disabled driver of `sub.y` with a one-mebibyte `@id`, authored to 65,535 copies of
