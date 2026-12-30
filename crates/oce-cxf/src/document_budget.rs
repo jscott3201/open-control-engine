@@ -24,6 +24,12 @@
 //! one they look inside is read token by token and dropped. So a document past a budget is refused
 //! at the cost of the pass and its one diagnostic, before any node is built.
 //!
+//! The pass has one buffer, `serde_json`'s scratch, which it reuses for the decoded text of a key or
+//! a string that holds an escape, for the digits of a number too long for 64 bits, and for a byte
+//! for each list or object open in a value it skips. The buffer grows by doubling with the old room
+//! and the new held at once, so beside the diagnostic a refusal can cost up to three times the
+//! longest of these, and so of the document (measured in `oce-api`'s `cxf_node_cost.rs`).
+//!
 //! The order with the parse's own refusals. Each count reads what it looks inside exactly as the
 //! parse reads it, and everything else by syntax alone. So it reads past invalid UTF-8 in a
 //! string, a `\u` escape that is a lone surrogate and a number out of range where it skips (an

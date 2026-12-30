@@ -13,6 +13,7 @@ from pathlib import Path, PurePosixPath
 
 import stage as docs_stage
 from test_forward_book import ForwardingPages  # noqa: F401  The docs job runs this file only.
+from test_node_cost_figures import NodeCostFigures  # noqa: F401  As above.
 
 CHECKER = Path(__file__).with_name("check_links.py")
 
