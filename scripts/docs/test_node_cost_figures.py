@@ -276,7 +276,7 @@ BOUND = Section(
         "| records | {DOCUMENT} | {BYTES_A_DOCUMENT_BYTE} bytes for each byte of an 8 MiB document. The costliest "
         "record a byte is a connection of 14 bytes from a root input to a root output, which can cost "
         "{BYTES_A_PAIR} |",
-        "| findings | {DIAGNOSTICS} | 8 MiB of diagnostic text, and 348 bytes for each of at most 246,723 "
+        "| findings | {DIAGNOSTICS} | 8 MiB of diagnostic text, and 348 bytes for each of at most {FINDINGS} "
         "diagnostics |",
         "| boundary fan-out | {BOUNDARY_FAN_OUT} | {BYTES_A_PAIR} bytes for each of the 65,536 pairs that a nested "
         "boundary may make |",
@@ -334,6 +334,10 @@ BOUND = Section(
              "the read", "LONG_NAMES_CEILING",
              ('assert_read("long block names", &document, None, LONG_NAMES_CEILING, '
               '&[EXPANDED_IDENTIFIERS, INSTANCE_PATHS])',)),
+        Line("the same", "loads", "the load", "LONG_NAMES_LOAD_CEILING",
+             ('assert_at_most("long block names, loaded", loaded.peak, LONG_NAMES_LOAD_CEILING)',)),
+        Line("the same", "loads", "held by the engine", "LONG_NAMES_HELD_CEILING",
+             ('assert_at_most("long block names, held", loaded.held, LONG_NAMES_HELD_CEILING)',)),
         Line("{LISTS[0]} lists of {LISTS[1]} `\"0\"`, which one block lists twice, beside nodes with boxed terms, "
              "8 MiB in all", "refused", "the read", "LISTS_CEILING",
              ('assert_read("lists listed twice", &documents::repeated_lists_beside_boxed_terms(0), '
@@ -342,6 +346,8 @@ BOUND = Section(
              "NAMED_LISTS_CEILING",
              ('assert_read("lists with long names", &documents::repeated_lists_beside_boxed_terms(LISTS_NAME), '
               'Some(DiagCode::ResourceLimitExceeded), NAMED_LISTS_CEILING, &[ELEMENT_NAMES])',)),
+        Line("{FINDINGS} diagnostics of 34 bytes of text, without a document", "listed", "the list",
+             "FINDINGS_CEILING", ('assert_at_most("findings", findings_peak(), FINDINGS_CEILING)',)),
         Line("lists nested in each other, each just past a doubling", "parsed", "the parse", "LIST_SLOTS",
              ('assert_at_most("nested lists, parsed", parse_peak(&documents::nested_lists()), LIST_SLOTS)',)),
         Line("the comprehensions, the array, the prefix and the nested input above, and {EVERYTHING_CROSSED[0]} "
@@ -374,6 +380,9 @@ BOUND = Section(
     ),
     code=(
         "use crate::cxf_node_cost::{assert_at_most, warm_up};",
+        # What the calls on `document` and `loaded` measure.
+        "let document = documents::long_named_blocks();",
+        "let loaded = load(&document, ExecutionMode::Checked);",
         "fn assert_within_terms(what: &str, measured: u64, document: &[u8], terms: &[u64]) { "
         "let share = BYTES_A_DOCUMENT_BYTE * document.len() as u64 + terms.iter().sum::<u64>(); "
         'println!("measured: {what}: {measured} of {share}, its terms"); '
@@ -415,6 +424,7 @@ BOUND = Section(
         "INSTANCE_PATHS == 3 * TEXT_BUDGET",
         "STRING_PARAMETERS == TEXT_BUDGET",
         "DIAGNOSTICS == TEXT_BUDGET + TEXT_BUDGET / 34 * 348",
+        "FINDINGS as u64 == TEXT_BUDGET / 34",
         "READ_BOUND == EXPRESSION + DOCUMENT + ELEMENT_NAMES + BOUNDARY_FAN_OUT + EXPANDED_IDENTIFIERS + "
         "INSTANCE_PATHS + STRING_PARAMETERS + DIAGNOSTICS",
         "WORK_AFTER_THE_READ == 196 * CANONICAL_BUDGET + 4_130 * NODE_BUDGET + (8 * 3 + 4 + 2) * TEXT_BUDGET + "

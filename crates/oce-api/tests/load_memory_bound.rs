@@ -294,6 +294,8 @@ const EXPANDED_CEILING: u64 = 24_000_000;
 /// The blocks of [`documents::long_named_blocks`], and the characters of the prefix of each.
 const LONG_NAMES: [usize; 2] = [34, 40_000];
 const LONG_NAMES_CEILING: u64 = 44_000_000;
+const LONG_NAMES_LOAD_CEILING: u64 = 52_500_000;
+const LONG_NAMES_HELD_CEILING: u64 = 26_300_000;
 
 /// The lists and the elements of [`documents::repeated_lists_beside_boxed_terms`], and the
 /// characters added to each parameter's name: the costliest of the counts and names tried.
@@ -301,6 +303,11 @@ const LISTS: [usize; 2] = [1_024, 1_021];
 const LISTS_NAME: usize = 50;
 const LISTS_CEILING: u64 = 240_500_000;
 const NAMED_LISTS_CEILING: u64 = 291_000_000;
+
+/// The diagnostics of [`findings_peak`], as many of 34 bytes as the text budget holds.
+const FINDINGS: usize = 246_723;
+const _: () = assert!(FINDINGS as u64 == TEXT_BUDGET / 34);
+const FINDINGS_CEILING: u64 = 29_500_000;
 
 /// The room that lists nested in each other may take while they are read: two and a half times
 /// 2^20 slots of 32 bytes, for each open list keeps the room it grew to.
@@ -446,13 +453,12 @@ fn parse_peak(document: &[u8]) -> u64 {
     info.bytes_max
 }
 
-/// What a list of as many findings as the text budget holds peaks at. Each is the shortest message
-/// the resolver raises about a node, and the subject that costs most a byte: three characters and
-/// one that is shown as an escape.
+/// What a list of [`FINDINGS`] peaks at. Each is the shortest message the resolver raises about a
+/// node, with the subject that costs most a byte: three characters and one shown as an escape.
 fn findings_peak() -> u64 {
     let mut list = DiagnosticList::with_displayed_subjects();
     let info = measure(|| {
-        (0..TEXT_BUDGET / 34).for_each(|_| {
+        (0..FINDINGS).for_each(|_| {
             list.push(
                 Diagnostic::error(DiagCode::UnresolvedReference, "boundary node not found")
                     .with_subject(r"a:b\u{0007}"),
@@ -569,6 +575,16 @@ fn long_names_stay_within_their_terms_read_and_loaded() {
     );
     // The program holds three copies of the instance paths and of what the prefix adds.
     let loaded = load(&document, ExecutionMode::Checked);
+    assert_at_most(
+        "long block names, loaded",
+        loaded.peak,
+        LONG_NAMES_LOAD_CEILING,
+    );
+    assert_at_most(
+        "long block names, held",
+        loaded.held,
+        LONG_NAMES_HELD_CEILING,
+    );
     assert_within_terms(
         "long block names, held",
         loaded.held,
@@ -581,6 +597,7 @@ fn long_names_stay_within_their_terms_read_and_loaded() {
 fn findings_stay_within_their_term() {
     // The reader's own tables of shown subjects come on top of the list; the term has 134 bytes a
     // finding for them.
+    assert_at_most("findings", findings_peak(), FINDINGS_CEILING);
     assert_within_terms(
         "findings",
         findings_peak(),

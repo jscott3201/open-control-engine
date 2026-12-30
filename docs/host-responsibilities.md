@@ -2723,8 +2723,8 @@ also the bound of a load.
 holds itself: the document's bytes, the `LoadedModel` of an earlier load, and a snapshot of at most 64 MiB.
 Nothing was measured on a 32-bit target.
 
-**The heaviest documents found.** Each is built in `load_memory_bound/documents.rs`, and a test holds it to
-the ceiling in its line. Another search may find heavier ones, within the bound.
+**The heaviest documents found.** Each is built in `load_memory_bound/documents.rs`, but for the list of
+diagnostics, and a test holds it to the ceiling in its line. Another search may find heavier ones, within the bound.
 
 | Document | Outcome | Cost | At most, bytes | Measured, bytes |
 | --- | --- | --- | ---: | ---: |
@@ -2736,8 +2736,11 @@ the ceiling in its line. Another search may find heavier ones, within the bound.
 | 120 references under a prefix of 65,500 characters | refused | the read | 24,000,000 | 23,741,652 |
 | 254 root inputs that drive one nested input, which drives as many root outputs | refused | the read | 46,000,000 | 45,644,981 |
 | 34 `CalendarTime` blocks under a prefix of 40,000 characters | loads | the read | 44,000,000 | 43,656,095 |
+| the same | loads | the load | 52,500,000 | 51,976,754 |
+| the same | loads | held by the engine | 26,300,000 | 25,998,008 |
 | 1,024 lists of 1,021 `"0"`, which one block lists twice, beside nodes with boxed terms, 8 MiB in all | refused | the read | 240,500,000 | 238,773,513 |
 | the same with 50 characters more in the name of each list | refused | the read | 291,000,000 | 288,986,793 |
+| 246,723 diagnostics of 34 bytes of text, without a document | listed | the list | 29,500,000 | 29,229,111 |
 | lists nested in each other, each just past a doubling | parsed | the parse | 83,886,080 | 83,869,821 |
 | the comprehensions, the array, the prefix and the nested input above, and 215 root inputs connected to 2,400 root outputs | refused | the read | 1,470,000,000 | 1,463,565,566 |
 | 44,500 `CalendarTime` blocks, a `TriggeredMovingMean` with a window of 4,194,300, 195 inputs with a label of 42,000 bytes, a `RealScalarReplicator` of 19,500 outputs, and a root input passed through to a root output | loads | the load | 646,000,000 | 644,331,258 |
