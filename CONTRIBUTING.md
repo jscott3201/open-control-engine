@@ -125,8 +125,8 @@ from its fast schema/projection check. Regeneration is always explicit, never pa
 To reproduce the check `documentation section`, commit your edits and run `section.mjs` of
 open-control-docs from a clean checkout: [the documentation section](docs/ci-and-the-gate.md#the-documentation-section)
 has the commands and what they need. This check is separate from the rows below. `CI OK` requires it
-for `docs/`, `site/`, `scripts/docs/`, the root README, all workspace and engine-lane changes
-(tooling and workflows included), and every release promotion. It never publishes.
+for `docs/`, `site/`, `scripts/docs/`, the root README and all workspace and engine-lane changes
+(tooling and workflows included), and `Release OK` for every release promotion. It never publishes.
 
 Run first-hand, on the final head, fmt, clippy and rustdoc on the crates your PR changes, those
 crates' nextest suites and doctests, and the evidence the issue asks for, and paste the tail of the
@@ -152,8 +152,8 @@ release cell on your machine). The last row adds that, the workspace suite and t
 the two kinds of change nothing lighter checks. If
 you change `.github/workflows/release-gate.yml`, or anything else only `full` or the nightly run
 executes, also run `gh workflow run release-gate.yml --ref <your branch>` and wait for it to
-finish green before the PR merges; the `CI OK` that decides the merge is still the one from the
-`pr-gate` run on your head commit.
+finish green before the PR merges. That run reports `Release OK`; the merge still needs `CI OK`
+from the `pr-gate` run on your head commit.
 
 No row runs every crate's tests. If your change falls outside the suites the per-PR gate names, a
 green PR need not have run its tests, so run the suites of the crates you changed as well:

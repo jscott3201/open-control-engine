@@ -52,7 +52,7 @@ Never ship CI’s private-item docs or assume crates.io or docs.rs availability.
 staged sources and builds the section, browser coverage included; [legacy rendering](../ci-and-the-gate.md) gates promotion and publication.
 Keep classification, including Rust-consumed Markdown
 exceptions. Require the read-only section build under `CI OK` for changes to either
-content tree, examples or API, and on every promotion in `release-gate.yml`.
+content tree, examples or API, and under `Release OK` on every promotion in `release-gate.yml`.
 Keep cheap content checks always on; measure cold/warm assembly cost, cache dependencies only, pin actions,
 Node, browser and Rust, and review lockfile changes and advisories.
 

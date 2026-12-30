@@ -847,7 +847,8 @@ jobs:
 
   # The documentation checks, run on every PR so `CI OK` covers them: docs-pages.yml runs the same
   # sequence but is path-filtered and not a required status, so GitHub #373 merged with it red
-  # under a green `CI OK`. Legacy rendering belongs to promotion and Pages publication.
+  # under a green `CI OK`. The published book is not rendered here: every run of release-gate.yml
+  # does that (`docs-book`), and docs-pages.yml before it publishes.
   docs:
     name: docs (staging, authority, links)
     runs-on: ubuntu-latest

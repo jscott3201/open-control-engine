@@ -71,30 +71,42 @@ python3() { record "$@"; }
             ("pull_request", "refs/pull/1/merge", "main", commands),
             ("push", main, "", commands),
             ("workflow_dispatch", main, "", commands),
-            ("schedule", main, "", []),
-            ("workflow_dispatch", dev, "", []),
-            ("workflow_dispatch", "refs/tags/main", "", []),
+            ("schedule", dev, "", commands),
+            ("workflow_dispatch", dev, "", commands),
+            ("workflow_dispatch", "refs/heads/ci/some-branch", "", commands),
         ):
             with self.subTest(event=event, ref=ref):
                 self.assertEqual(
-                    self.invoke("promotion", event, ref, base), (0, expected)
+                    self.invoke("release", event, ref, base), (0, expected)
                 )
                 status, calls = self.invoke("pages", event, ref, base)
                 publish = event in ("push", "workflow_dispatch") and ref == main
                 self.assertEqual(status == 0, publish)
                 self.assertEqual(calls, commands if publish else [])
-        for event, ref, base in (
-            ("push", dev, ""),
-            ("pull_request", dev, "development"),
-            ("other", main, ""),
+        for event in ("other", ""):
+            status, calls = self.invoke("release", event, main)
+            self.assertNotEqual(status, 0)
+            self.assertEqual(calls, [])
+        # The checkout is the commit of the event, except on a schedule, which names a branch.
+        for mode, event, ref in (
+            ("release", "pull_request", "refs/pull/1/merge"),
+            ("release", "push", main),
+            ("release", "workflow_dispatch", dev),
+            ("pages", "push", main),
+            ("pages", "workflow_dispatch", main),
         ):
-            self.assertNotEqual(self.invoke("promotion", event, ref, base)[0], 0)
-        self.assertNotEqual(self.invoke("promotion", "push", main, sha="wrong")[0], 0)
+            with self.subTest(mode=mode, event=event, checkout="another commit"):
+                status, calls = self.invoke(mode, event, ref, "main", sha="wrong")
+                self.assertNotEqual(status, 0)
+                self.assertEqual(calls, [])
+        self.assertEqual(
+            self.invoke("release", "schedule", dev, sha="wrong"), (0, commands)
+        )
         for command in [*commands, "warning"]:
             with self.subTest(failure=command):
                 failure = "render" if command.startswith("render ") else command
                 status, calls = self.invoke(
-                    "promotion", "pull_request", "refs/pull/1/merge", "main", failure
+                    "release", "schedule", dev, failure=failure
                 )
                 self.assertNotEqual(status, 0)
                 self.assertEqual(

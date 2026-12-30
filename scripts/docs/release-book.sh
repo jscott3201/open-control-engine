@@ -1,13 +1,10 @@
 #!/usr/bin/env bash
 # Validate the legacy artifact in place. No upload or deployment from this script.
 set -euo pipefail
-case "${1:?expected promotion, pages or local}" in
-  promotion)
+case "${1:?expected release, pages or local}" in
+  release)
     case "${GITHUB_EVENT_NAME:?}" in
-      pull_request) [[ ${GITHUB_BASE_REF:?} == main ]] || exit 1 ;;
-      push) [[ ${GITHUB_REF:?} == refs/heads/main ]] || exit 1 ;;
-      workflow_dispatch) [[ ${GITHUB_REF:?} == refs/heads/main ]] || exit 0 ;;
-      schedule) exit 0 ;;
+      pull_request | push | workflow_dispatch | schedule) ;;
       *) exit 1 ;;
     esac ;;
   pages)
@@ -17,7 +14,8 @@ case "${1:?expected promotion, pages or local}" in
   *) exit 2 ;;
 esac
 revision=$(git rev-parse HEAD)
-if [[ $1 != local ]]; then
+# A scheduled run checks out `development` by name, which can be past the commit it was started for.
+if [[ $1 != local && ${GITHUB_EVENT_NAME:?} != schedule ]]; then
   [[ $revision == "${GITHUB_SHA:?}" ]]
 fi
 export PYTHONDONTWRITEBYTECODE=1

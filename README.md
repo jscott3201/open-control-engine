@@ -248,8 +248,9 @@ to a public issue. [CONTRIBUTING.md](CONTRIBUTING.md) explains how changes land,
 [TESTING.md](TESTING.md) sets the bar: this engine drives physical equipment, so a behaviour change
 comes with edge-case tests, exact goldens and oracle checks. Outside contributions are reviewed
 like any other, and AI-assisted work is welcome when the commit discloses it
-([how](CONTRIBUTING.md#commits)). Every pull request runs the CI gate, summarized by one required
-`CI OK` status, but a green check does not by itself mean a change's own tests ran
+([how](CONTRIBUTING.md#commits)). Every pull request runs a CI gate, summarized by one required
+status (`CI OK` into `development`, `Release OK` into `main`), but a green check does not by
+itself mean a change's own tests ran
 ([CI and the gate](docs/ci-and-the-gate.md#dev-light-release-heavy)). Coding agents start from
 [AGENTS.md](AGENTS.md).
 
