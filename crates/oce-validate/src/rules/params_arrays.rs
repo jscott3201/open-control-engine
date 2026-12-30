@@ -16,6 +16,9 @@
 //! index at all (`k_x`, `k_`, `k_1_2` on a vector) names no element of this vector; a parameter
 //! name the class does not declare is GitHub #467's other half, not this check.
 //!
+//! A length that is given twice is in doubt ([`Findings::doubt`]), so no element is refused as past
+//! it. Each element is then judged for its kind, wherever its index is.
+//!
 //! Cost: one pass over the block's parameters per rule, then one ordered lookup per index the
 //! rule judges, with no string built per index. The pass replaced a lookup that scanned every
 //! parameter for each index up to `n`, quadratic in a block's parameters at the 2^20 width.
@@ -30,8 +33,8 @@ use oce_model::{BlockInstance, Value};
 use super::params_absent::{Absent, absent_in};
 use super::params_element_names::is_canonical_index;
 use super::params_flattened::{
-    boolean_value, find_param, integer_param_or_default, integer_value, push_range_error,
-    push_range_error_about, real_value,
+    boolean_value, find_param, integer_param_or_default, integer_value, push_range_error_about,
+    push_sure_error, real_value,
 };
 
 pub(super) struct IntegerArrayRangeRule {
@@ -51,8 +54,11 @@ type Elements<'a> = BTreeMap<usize, (&'a str, &'a Value)>;
 /// The resolved length of a vector whose length parameter is `len`: the block's value, else the
 /// class's literal Integer default. `None` when the value is not a non-negative Integer, or the
 /// default is required or derived: another rule refuses the length parameter itself, and no
-/// element can be judged against an unknown length.
-fn resolved_length(blk: &BlockInstance, len: &str) -> Option<usize> {
+/// element can be judged against an unknown length. Every index is inside a length in doubt.
+fn resolved_length(blk: &BlockInstance, diags: &Findings, len: &str) -> Option<usize> {
+    if diags.is_in_doubt(len) {
+        return Some(usize::MAX);
+    }
     let value = match find_param(&blk.params, len) {
         Some(value) => integer_value(value)?,
         None => class_default_integer(&blk.class_iri, len)?,
@@ -72,14 +78,16 @@ fn class_default_integer(class_iri: &str, name: &str) -> Option<i64> {
 }
 
 /// One pass over `blk`'s parameters for the elements of `base`: refuse each element whose index
-/// is 0 or past `n` (an index too large for `usize` included), and return the rest by index, the
-/// first of a repeated name kept (a repeat is refused as `duplicate-parameter` on its own).
+/// is 0 or past `n` (an index too large for `usize` included), unless the length `len` is in doubt,
+/// and return the rest by index, the first of a repeated name kept (a repeat is refused as
+/// `duplicate-parameter` on its own).
 /// Every name shown here or from the returned map is a catalog base, `_`, and canonical
 /// ASCII digits. Its identifier excerpt needs no escaping and borrows a fitting name.
 fn elements<'a>(
     blk: &'a BlockInstance,
     diags: &mut Findings,
     base: &str,
+    len: &str,
     n: usize,
 ) -> Elements<'a> {
     let mut present = Elements::new();
@@ -97,7 +105,9 @@ fn elements<'a>(
             Ok(idx) if (1..=n).contains(&idx) => {
                 present.entry(idx).or_insert((name.as_ref(), value));
             }
-            _ => push_range_error(
+            _ if diags.is_in_doubt(len) => {}
+            // The index is in the name, so this is true of both values of a repeated element.
+            _ => push_sure_error(
                 blk,
                 diags,
                 format!(
@@ -128,15 +138,16 @@ pub(super) fn check_integer_array_elements(
     base: &str,
     len: &str,
 ) {
-    let Some(n) = resolved_length(blk, len) else {
+    let Some(n) = resolved_length(blk, diags, len) else {
         return;
     };
-    let present = elements(blk, diags, base, n);
+    let present = elements(blk, diags, base, len, n);
     for (name, value) in judged(&present, n) {
         if integer_value(value).is_none() {
-            push_range_error(
+            push_range_error_about(
                 blk,
                 diags,
+                [(*name).into()],
                 format!(
                     "parameter `{name}` on block `{}` must be an integer array element",
                     blk.class_iri,
@@ -152,22 +163,30 @@ pub(super) fn check_integer_array_elements_in_range(
     diags: &mut Findings,
     rule: IntegerArrayRangeRule,
 ) {
-    let Some(n) = integer_param_or_default(&blk.params, rule.len, rule.len_default) else {
-        return;
+    // Every number is inside a limit in doubt, and every index inside a length in doubt.
+    let sure = |name, default| {
+        if diags.is_in_doubt(name) {
+            return Some(i64::MAX);
+        }
+        integer_param_or_default(&blk.params, name, default)
     };
-    let Some(upper) = integer_param_or_default(&blk.params, rule.max, rule.max_default) else {
+    let (Some(n), Some(upper)) = (
+        sure(rule.len, rule.len_default),
+        sure(rule.max, rule.max_default),
+    ) else {
         return;
     };
     let Ok(n) = usize::try_from(n) else {
         return;
     };
-    let present = elements(blk, diags, rule.base, n);
+    let present = elements(blk, diags, rule.base, rule.len, n);
     let judged_len = n.min(MAX_RESOLVED_PORT_WIDTH);
     for &(name, value) in present.range(1..=judged_len).map(|(_, element)| element) {
         let Some(member) = integer_value(value) else {
-            push_range_error(
+            push_range_error_about(
                 blk,
                 diags,
+                [(*name).into()],
                 format!(
                     "parameter `{name}` on block `{}` must be an integer array element",
                     blk.class_iri,
@@ -190,7 +209,12 @@ pub(super) fn check_integer_array_elements_in_range(
             );
         }
     }
-    if rule.default_to_index {
+    // Which elements are left out, and which of their defaults are too large, rests on both.
+    if rule.default_to_index
+        && ![rule.len, rule.max]
+            .iter()
+            .any(|name| diags.is_in_doubt(name))
+    {
         check_defaulted_selectors(blk, diags, &rule, upper, &present, judged_len);
     }
 }
@@ -228,7 +252,7 @@ fn check_defaulted_selectors(
     let base = rule.base;
     match (defaulted.count, defaulted.first.as_slice()) {
         (0, _) => {}
-        (1, &[idx]) => push_range_error(
+        (1, &[idx]) => push_sure_error(
             blk,
             diags,
             format!(
@@ -236,7 +260,7 @@ fn check_defaulted_selectors(
                 blk.class_iri, rule.min
             ),
         ),
-        (count, _) => push_range_error(
+        (count, _) => push_sure_error(
             blk,
             diags,
             format!(
@@ -256,15 +280,16 @@ pub(super) fn check_real_array_elements(
     base: &str,
     len: &str,
 ) {
-    let Some(n) = resolved_length(blk, len) else {
+    let Some(n) = resolved_length(blk, diags, len) else {
         return;
     };
-    let present = elements(blk, diags, base, n);
+    let present = elements(blk, diags, base, len, n);
     for (name, value) in judged(&present, n) {
         if real_value(value).is_none() {
-            push_range_error(
+            push_range_error_about(
                 blk,
                 diags,
+                [(*name).into()],
                 format!(
                     "parameter `{name}` on block `{}` must be a numeric real array element",
                     blk.class_iri,
@@ -281,15 +306,16 @@ pub(super) fn check_boolean_array_elements(
     base: &str,
     len: &str,
 ) {
-    let Some(n) = resolved_length(blk, len) else {
+    let Some(n) = resolved_length(blk, diags, len) else {
         return;
     };
-    let present = elements(blk, diags, base, n);
+    let present = elements(blk, diags, base, len, n);
     for (name, value) in judged(&present, n) {
         if boolean_value(value).is_none() {
-            push_range_error(
+            push_range_error_about(
                 blk,
                 diags,
+                [(*name).into()],
                 format!(
                     "parameter `{name}` on block `{}` must be a Boolean array element",
                     blk.class_iri,

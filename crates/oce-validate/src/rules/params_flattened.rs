@@ -37,7 +37,7 @@ pub(super) fn check_real_matrix_elements(blk: &BlockInstance, diags: &mut Findin
             continue;
         };
         let Some((row, col)) = parse_matrix_element_suffix(suffix) else {
-            push_range_error(
+            push_sure_error(
                 blk,
                 diags,
                 format!(
@@ -50,7 +50,7 @@ pub(super) fn check_real_matrix_elements(blk: &BlockInstance, diags: &mut Findin
             continue;
         };
         if row == 0 || col == 0 {
-            push_range_error(
+            push_sure_error(
                 blk,
                 diags,
                 format!(
@@ -62,9 +62,10 @@ pub(super) fn check_real_matrix_elements(blk: &BlockInstance, diags: &mut Findin
             continue;
         }
         if real_value(value).is_none() {
-            push_range_error(
+            push_range_error_about(
                 blk,
                 diags,
+                [name.into()],
                 format!(
                     "parameter `{name}` on block `{}` must be a numeric real matrix element",
                     blk.class_iri,
@@ -83,7 +84,7 @@ pub(super) fn check_real_matrix_elements(blk: &BlockInstance, diags: &mut Findin
         .checked_mul(n_col)
         .filter(|area| *area <= MAX_RESOLVED_PORT_WIDTH)
     else {
-        push_range_error(
+        push_sure_error(
             blk,
             diags,
             format!(
@@ -101,7 +102,7 @@ pub(super) fn check_real_matrix_elements(blk: &BlockInstance, diags: &mut Findin
         format!("{base}_{row}_{col}")
     };
     if absent.count > 0 {
-        push_range_error(
+        push_sure_error(
             blk,
             diags,
             format!(
@@ -122,8 +123,8 @@ pub(super) fn check_time_table_matrix(
 ) {
     let prefix = format!("{}_", rule.base);
     // The bound cells by (row, column): row-major order, the order every finding about them is
-    // raised in. A repeated name keeps its last binding (a repeat is refused on its own).
-    let mut cells = BTreeMap::<(usize, usize), &Value>::new();
+    // raised in. A cell in doubt has no value: it is given twice, and refused for that on its own.
+    let mut cells = BTreeMap::<(usize, usize), Option<&Value>>::new();
     let mut n_row = 0_usize;
     let mut n_col = 0_usize;
     for (name, value) in &blk.params.values {
@@ -132,7 +133,7 @@ pub(super) fn check_time_table_matrix(
             continue;
         };
         let Some((row, col)) = parse_matrix_element_suffix(suffix) else {
-            push_range_error(
+            push_sure_error(
                 blk,
                 diags,
                 format!(
@@ -146,7 +147,7 @@ pub(super) fn check_time_table_matrix(
             continue;
         };
         if row == 0 || col == 0 {
-            push_range_error(
+            push_sure_error(
                 blk,
                 diags,
                 format!(
@@ -159,10 +160,11 @@ pub(super) fn check_time_table_matrix(
         }
         n_row = n_row.max(row);
         n_col = n_col.max(col);
+        let value = (!diags.is_in_doubt(name)).then_some(value);
         cells.insert((row, col), value);
     }
     if cells.is_empty() {
-        diags.push(
+        diags.push_sure(
             Diagnostic::error(
                 DiagCode::MissingRequiredParameter,
                 format!(
@@ -175,7 +177,7 @@ pub(super) fn check_time_table_matrix(
         return;
     }
     if n_col < 2 {
-        push_range_error(
+        push_sure_error(
             blk,
             diags,
             format!(
@@ -189,7 +191,7 @@ pub(super) fn check_time_table_matrix(
         .checked_mul(n_col)
         .is_none_or(|width| width > MAX_RESOLVED_PORT_WIDTH)
     {
-        push_range_error(
+        push_sure_error(
             blk,
             diags,
             format!(
@@ -210,7 +212,7 @@ pub(super) fn check_time_table_matrix(
     };
     match absent.count {
         0 => {}
-        1 => push_range_error(
+        1 => push_sure_error(
             blk,
             diags,
             format!(
@@ -220,7 +222,7 @@ pub(super) fn check_time_table_matrix(
                 absent.named(cell_name)
             ),
         ),
-        count => push_range_error(
+        count => push_sure_error(
             blk,
             diags,
             format!(
@@ -235,9 +237,16 @@ pub(super) fn check_time_table_matrix(
 
     // The time column as bound, in row order. Its checks below run when every row has a numeric
     // time, whether or not an output cell is absent, as they did when the shape was walked. It
-    // grows with the time cells bound, never with a shape no cell fills.
+    // grows with the time cells bound, never with a shape no cell fills. A time in doubt is NaN, which
+    // each comparison below passes, so that the other rows are still compared. So is a scale in doubt.
     let mut times = Vec::new();
     for (&(row, col), &value) in &cells {
+        let Some(value) = value else {
+            if col == 1 {
+                times.push(f64::NAN);
+            }
+            continue;
+        };
         let Some(value) = real_value(value) else {
             push_range_error_about(
                 blk,
@@ -273,9 +282,13 @@ pub(super) fn check_time_table_matrix(
     if times.len() != n_row {
         return;
     }
-    let time_scale = find_param(&blk.params, rule.time_scale)
-        .map_or(Some(1.0), real_value)
-        .filter(|value| value.is_finite() && *value > 0.0);
+    let time_scale = if diags.is_in_doubt(rule.time_scale) {
+        Some(f64::NAN)
+    } else {
+        find_param(&blk.params, rule.time_scale)
+            .map_or(Some(1.0), real_value)
+            .filter(|value| value.is_finite() && *value > 0.0)
+    };
     let Some(time_scale) = time_scale else {
         return;
     };
@@ -350,7 +363,7 @@ pub(super) fn check_time_table_offset(
             continue;
         };
         let Some(idx) = parse_array_element_suffix(suffix) else {
-            push_range_error(
+            push_sure_error(
                 blk,
                 diags,
                 format!(
@@ -363,7 +376,7 @@ pub(super) fn check_time_table_offset(
             continue;
         };
         if idx == 0 || idx > nout {
-            push_range_error(
+            push_sure_error(
                 blk,
                 diags,
                 format!(
@@ -375,9 +388,10 @@ pub(super) fn check_time_table_offset(
             continue;
         }
         if real_value(value).is_none() {
-            push_range_error(
+            push_range_error_about(
                 blk,
                 diags,
+                [name.into()],
                 format!(
                     "parameter `{name}` on block `{}` must be a numeric Real offset element",
                     blk.class_iri,
@@ -396,6 +410,10 @@ pub(super) fn check_boolean_array_true_count_equals(
     count: &str,
     default: bool,
 ) {
+    // The count rests on all three. A member in doubt is found below, once it is known to be one.
+    if diags.is_in_doubt(len) || diags.is_in_doubt(count) {
+        return;
+    }
     let (Some(len_raw), Some(count_raw)) =
         (find_param(&blk.params, len), find_param(&blk.params, count))
     else {
@@ -423,6 +441,9 @@ pub(super) fn check_boolean_array_true_count_equals(
             .and_then(|index| index.parse::<usize>().ok())
             .filter(|index| (1..=n).contains(index));
         if let Some(index) = index {
+            if diags.is_in_doubt(name) {
+                return;
+            }
             members.entry(index).or_insert(value);
         }
     }
@@ -438,7 +459,7 @@ pub(super) fn check_boolean_array_true_count_equals(
         true_count += (n - members.len()) as i64;
     }
     if true_count != expected {
-        push_range_error(
+        push_sure_error(
             blk,
             diags,
             format!(
@@ -626,6 +647,12 @@ pub(super) fn boolean_value(value: &Value) -> Option<bool> {
 
 pub(super) fn push_range_error(blk: &BlockInstance, diags: &mut Findings, message: String) {
     diags.push(range_error(blk, message));
+}
+
+/// [`push_range_error`] that is true whichever value a parameter given twice has
+/// ([`Findings::push_sure`]).
+pub(super) fn push_sure_error(blk: &BlockInstance, diags: &mut Findings, message: String) {
+    diags.push_sure(range_error(blk, message));
 }
 
 /// [`push_range_error`] about the parameters `names`, where the rule being judged reads others too.
