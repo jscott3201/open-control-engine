@@ -12,7 +12,7 @@ class ReleaseResults(unittest.TestCase):
         workflow = (
             Path(__file__).resolve().parents[2] / ".github/workflows/release-gate.yml"
         )
-        aggregate = workflow.read_text().split("\n  ci-ok:\n")[1]
+        aggregate = workflow.read_text().split("\n  release-ok:\n")[1]
         needs = aggregate.split("    needs:\n")[1].split("    runs-on:")[0]
         self.assertEqual(
             {line.strip().removeprefix("- ") for line in needs.splitlines()},

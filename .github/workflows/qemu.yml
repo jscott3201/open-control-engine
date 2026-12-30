@@ -8,7 +8,7 @@
 # checks), and the verdict. `bash .agents/gate.sh qemu` runs the same script locally.
 #
 # Non-gating: nightly and on manual dispatch only, never on a pull request, and not part of
-# `CI OK`. The per-PR gate builds the images and holds them to their size budget; execution under
+# `CI OK` or `Release OK`. The per-PR gate builds the images and holds them to their size budget; execution under
 # emulation is this workflow's alone (rusty-bacnet's decision D13, which keeps its own emulation
 # workflow manual; this repository runs it nightly as well). QEMU comes from the runner's apt
 # archive, with the installed package versions printed into the log.

@@ -21,10 +21,10 @@
 # NOT A REQUIRED STATUS, AND NOT NAMED `CI OK`. The commit has already landed, so nothing can
 # block on this run: after merging a change that runs the determinism lane, watch it, and a red
 # run is fixed forward or reverted before the next determinism-lane merge (AGENTS.md, "Merge").
-# Its aggregate is `Merge gate OK`. It must not be called `CI OK`: branch protection on `main`
-# requires a status of that name, a release PR's head is the `development` tip this workflow has
-# already reported on, and a same-named check from this short run could stand in for
-# release-gate.yml's. check-workflow-gates.sh refuses that name here and a `pull_request` trigger.
+# Its aggregate is `Merge gate OK`. It must not be called `Release OK`: `main` requires a status of that
+# name, a release PR's head is the `development` tip this workflow has already reported on, and a
+# same-named check from this short run could stand in for release-gate.yml's. Nor `CI OK`, which is
+# pr-gate.yml's. check-workflow-gates.sh refuses both names here and a `pull_request` trigger.
 #
 # WHAT EACH RUN CHECKS OUT. The commit the event names (`github.sha`): the pushed merge commit,
 # or the head of the ref a dispatch names.
@@ -120,7 +120,7 @@ jobs:
 
   # The aggregate. It reports on every run (`always()`) and fails unless every job succeeded. No
   # job has an `if:`, so a skipped job is never legitimate. check-workflow-gates.sh asserts that `needs:` lists every other
-  # job in this file and that the name is not `CI OK` (see the header).
+  # job in this file and that the name is not `CI OK` or `Release OK` (see the header).
   merge-gate-ok:
     name: Merge gate OK
     if: always()

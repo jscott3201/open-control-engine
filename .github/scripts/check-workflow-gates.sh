@@ -455,7 +455,7 @@ workflow_events() {
 
 # The events a workflow runs on, exactly (issue #545). The split of the release gate is a split by
 # event: a `push` trigger gone from release-gate.yml would leave the merged release untested, a
-# `pull_request` one gone would leave the release PR with no `CI OK` at all, a `schedule` one gone
+# `pull_request` one gone would leave the release PR with no `Release OK` at all, a `schedule` one gone
 # would end the nightly run, and a `pull_request` or `schedule` event added to merge-gate.yml would
 # let its short run report where the heavy set must.
 require_workflow_events() {
@@ -607,7 +607,7 @@ BLOCK
 # The debug workspace suite in three nextest slices (issue #1147). release-gate.yml's `test-suite`
 # runs one per cell of its matrix, and the gate script's `full` block runs the same commands one
 # after another (above). A slice runs only its own tests, so a cell that goes missing drops a third
-# of the suite while the other cells and `CI OK`, which reads one result for the whole matrix, stay
+# of the suite while the other cells and `Release OK`, which reads one result for the whole matrix, stay
 # green. So the job's `strategy:` is exactly `fail-fast: false` and the matrix `slice: [1, 2, 3]`;
 # the slice reaches the command through the env of its own step, which holds nothing else; the
 # command is the script's with the slice taken from it; the coverage check, which lists all three
@@ -907,6 +907,20 @@ require_no_job_conditions() {
     echo "FAIL: $path gating job has a job-level if: that $label would read as failure: $gated"
     exit 1
   fi
+}
+
+# Each gating workflow reports one aggregate name and no other workflow's (issue #1472). A required
+# status matches by name, whatever workflow or event reported it, so one name has to mean one set of
+# checks: `CI OK` the per-PR gate, `Merge gate OK` the Windows cell, `Release OK` the release gate.
+require_own_aggregate_name() {
+  path="$1"
+  local aggregate="$2" own="$3" name
+  require_job_pattern "$path" "$aggregate" "^    name: $own\$" "the aggregate is named $own"
+  for name in 'CI OK' 'Merge gate OK' 'Release OK'; do
+    [ "$name" != "$own" ] || continue
+    refuse_pattern "$path" "^[[:space:]]*name:[[:space:]]*[\"']?$name" \
+      "a job named $name; that name is another workflow's aggregate"
+  done
 }
 
 # The exact job ids of a workflow (issue #545). release-gate.yml is the only place the heavy set
@@ -2250,6 +2264,7 @@ require_static_step_conditions "$docs_pages"
 require_job_pattern "$ci" 'ci-ok' '^[[:space:]]*if:[[:space:]]*always\(\)' \
   'CI OK aggregate reports on every run'
 require_job_pattern "$ci" 'ci-ok' 'toJSON\(needs\)' 'CI OK aggregate inspects every needed result'
+require_own_aggregate_name "$ci" ci-ok 'CI OK'
 require_ci_ok_covers_every_job "$ci"
 require_lane_filter "$ci"
 require_pr_trigger_only "$ci"
@@ -2327,7 +2342,7 @@ require_pattern "scripts/ci/strict-bits-cell.sh" 'uname -m' \
 # ── merge-gate.yml: after each merge into `development` (issues #545 and #556) ───────────────
 # Exactly the Windows cell, the one job no pull request runs, on every push to `development` and
 # on dispatch, on the commit the event names, never cancelled in progress, under an aggregate
-# that is not called `CI OK`. A determinism job back in this file fails the job set: those cells
+# of its own name. A determinism job back in this file fails the job set: those cells
 # gate the pull request now, and a copy here would only repeat them on the tree the PR proved.
 require_workflow_events "$merge" 'push workflow_dispatch'
 require_event_branches "$merge" push '[development]' \
@@ -2345,13 +2360,10 @@ require_job_pattern "$merge" 'merge-gate-ok' '^[[:space:]]*if:[[:space:]]*always
   'the merge-gate aggregate reports on every run'
 require_job_pattern "$merge" 'merge-gate-ok' 'toJSON\(needs\)' \
   'the merge-gate aggregate inspects every needed result'
-require_job_pattern "$merge" 'merge-gate-ok' '^    name: Merge gate OK$' \
-  'the merge-gate aggregate is named Merge gate OK'
-# `CI OK` is the required status on `main`, and a release PR's head is a commit this workflow has
-# already reported on: a job of that name here could satisfy branch protection in place of the
-# heavy set's.
-refuse_pattern "$merge" '^[[:space:]]*name:[[:space:]]*["'"'"']?CI OK' \
-  'a job named CI OK; that name is the required status of pr-gate.yml and release-gate.yml'
+# `Release OK` is the required status on `main`, and a release PR's head is a commit this workflow has
+# already reported on: a job of that name here could satisfy the requirement in place of the heavy
+# set's.
+require_own_aggregate_name "$merge" merge-gate-ok 'Merge gate OK'
 require_ci_ok_covers_every_job "$merge" merge-gate-ok 'Merge gate OK'
 require_no_job_conditions "$merge" merge-gate-ok 'Merge gate OK'
 refuse_pattern "$merge" 'continue-on-error' \
@@ -2380,7 +2392,7 @@ require_pattern "$release" "^  cancel-in-progress: \\\$\\{\\{ github\\.event_nam
   'only a superseded release-PR run is cancelled; any other run in progress always finishes'
 # The heavy set, by job id. Each job below is also held to the command that makes it that job.
 require_job_set "$release" \
-  'library-canary docs-section docs-book test-suite fmt file-size-cap no-secret-scan gate-fixtures unused-deps default-no-db golden-gen-firewall clippy build rustdoc deny gate determinism-matrix determinism-compare std-build-windows ci-ok'
+  'library-canary docs-section docs-book test-suite fmt file-size-cap no-secret-scan gate-fixtures unused-deps default-no-db golden-gen-firewall clippy build rustdoc deny gate determinism-matrix determinism-compare std-build-windows release-ok'
 require_pattern "$release" 'nextest@0\.9\.143' 'release gate pinned cargo-nextest 0.9.143 install'
 # Scoped to the `test-suite` job: the determinism cells and the Windows cell in this file carry
 # look-alike lines that must not stand in for the workspace suite's. The job runs the suite in
@@ -2421,14 +2433,15 @@ require_pattern "$release" 'test-check-stale-crate-status\.sh' \
 require_pattern "$release" 'check-stale-crate-status\.sh' 'release gate runs stale crate-status smoke'
 require_job_pattern "$release" 'gate-fixtures' '^[[:space:]]*(- )?run: bash \.github/scripts/test-check-no-secrets\.sh$' \
   'release gate runs the no-secret scan fixtures'
-require_job_pattern "$release" 'ci-ok' '^[[:space:]]*if:[[:space:]]*always\(\)' \
-  'release gate CI OK aggregate reports on every run'
-require_job_pattern "$release" 'ci-ok' 'toJSON\(needs\)' \
-  'release gate CI OK aggregate inspects every needed result'
-require_job_pattern "$release" 'ci-ok' '^    name: CI OK$' \
-  'release gate aggregate is the CI OK status branch protection on main requires'
-require_ci_ok_covers_every_job "$release"
-require_no_job_conditions "$release" ci-ok 'CI OK' library-canary
+require_job_pattern "$release" 'release-ok' '^[[:space:]]*if:[[:space:]]*always\(\)' \
+  'Release OK aggregate reports on every run'
+require_job_pattern "$release" 'release-ok' 'toJSON\(needs\)' \
+  'Release OK aggregate inspects every needed result'
+# `Release OK` is the status `main` requires. pr-gate.yml's `CI OK` on the head of a pull request that
+# is retargeted to `main` must not stand in for it, nor a dispatched release gate for `CI OK`.
+require_own_aggregate_name "$release" release-ok 'Release OK'
+require_ci_ok_covers_every_job "$release" release-ok 'Release OK'
+require_no_job_conditions "$release" release-ok 'Release OK' library-canary
 
 # The documentation section (issue #1376): both workflows call the one workflow of open-control-docs
 # that builds it, at the same full commit, and each job is held to its whole definition. So it cannot
@@ -2466,11 +2479,12 @@ for workflow in "$ci" "$release"; do
     exit 1
   fi
 done
-# The book that docs-pages.yml publishes is rendered and checked before a release merges, not only
-# after it. release-book.sh decides on which events; its own test holds that.
+# The book that docs-pages.yml publishes is rendered and checked on every run of the release gate, so
+# `Release OK` says the same whatever event started it (issue #1472). The job has no condition, and
+# release-book.sh skips on no event; its own test holds that.
 expected_book="$(cat <<'JOB'
   docs-book:
-    name: published book renders (release PRs and main)
+    name: published book renders
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -2478,7 +2492,7 @@ expected_book="$(cat <<'JOB'
         with:
           ref: ${{ env.CHECKOUT_REF }}
           persist-credentials: false
-      - run: bash scripts/docs/release-book.sh promotion
+      - run: bash scripts/docs/release-book.sh release
 JOB
 )"
 if [ "$(job_definition "$release" docs-book)" != "$expected_book" ]; then
@@ -2492,7 +2506,7 @@ fi
 require_job_pattern "$release" library-canary \
   "^    if: contains\\(fromJSON\\('\\[\"schedule\",\"workflow_dispatch\"\\]'\\), github\\.event_name\\)$" \
   'library canary runs only on schedule and dispatch'
-require_job_pattern "$release" ci-ok '^        run: python3 scripts/ci/release_ci_ok\.py$' \
+require_job_pattern "$release" release-ok '^        run: python3 scripts/ci/release_ci_ok\.py$' \
   'run the release result check'
 require_job_pattern "$release" library-canary '^      - uses: actions/checkout@' 'check out the engine for replay'
 require_job_order "$release" library-canary 'run: cargo build --locked -p oce-registry --release --example read_index' \
